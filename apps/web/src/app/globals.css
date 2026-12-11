@@ -174,3 +174,9 @@ th { color: var(--dim); font-weight: 400; }
 .state { padding: 40px; color: var(--text-2); line-height: 1.6; }
 .state.error { color: var(--orange-soft); }
 .state-title { font-size: 18px; font-weight: 600; margin: 0 0 6px; color: var(--text); }
+.btn-x {
+  width: 18px; height: 18px; line-height: 16px; padding: 0; border-radius: 4px; border: 0;
+  background: transparent; color: var(--dim); font-size: 14px; opacity: 0; flex: 0 0 auto;
+}
+.study-item:hover .btn-x, .btn-x:focus-visible { opacity: 1; }
+.btn-x:hover { background: #1e2a36; color: var(--text); }

@@ -229,12 +229,18 @@ export function StackedChart({
   selection = null,
   onSelect,
   onHover,
+  stretch,
+  onStretchChange,
   height,
 }: {
   panes: ChartPane[];
   selection?: SelectedRange | null;
   onSelect?: (range: SelectedRange | null) => void;
   onHover?: (t: Sec | null) => void;
+  /** Saved relative pane heights by pane id (BL-02). */
+  stretch?: Record<string, number>;
+  /** Called after the user drags a pane separator, with every pane's relative height. */
+  onStretchChange?: (stretch: Record<string, number>) => void;
   /** Fixed height in px; omit to fill the parent. */
   height?: number;
 }) {
@@ -244,6 +250,10 @@ export function StackedChart({
   const onSelectRef = useRef(onSelect);
   const onHoverRef = useRef(onHover);
   const selectionRef = useRef(selection);
+  const stretchRef = useRef(stretch);
+  const onStretchRef = useRef(onStretchChange);
+  stretchRef.current = stretch;
+  onStretchRef.current = onStretchChange;
   onSelectRef.current = onSelect;
   onHoverRef.current = onHover;
   selectionRef.current = selection;
@@ -370,7 +380,9 @@ export function StackedChart({
       );
       prim.setSelection(selectionRef.current);
       prims.push(prim);
-      if (panes.length >= 3) paneApi?.setStretchFactor(paneIndex === 0 ? 1.6 : 1);
+      const saved = stretchRef.current?.[pane.id];
+      if (saved) paneApi?.setStretchFactor(saved);
+      else if (panes.length >= 3) paneApi?.setStretchFactor(paneIndex === 0 ? 1.6 : 1);
     });
     primitivesRef.current = prims;
     chart.timeScale().fitContent();
@@ -416,9 +428,19 @@ export function StackedChart({
     };
     let start: { i: number; x: number } | null = null;
     let moved = false;
+    let downInChart = false;
+    const readStretch = () => {
+      const out: Record<string, number> = {};
+      chart.panes().forEach((p, i) => {
+        if (panes[i]) out[panes[i].id] = Number(p.getStretchFactor().toFixed(4));
+      });
+      return out;
+    };
+    let lastStretch = JSON.stringify(readStretch());
     const live = (a: number, b: number): SelectedRange => ({ from: times[Math.min(a, b)], to: times[Math.max(a, b)] });
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
+      downInChart = true;
       const i = indexAt(e.clientX);
       if (i == null) return;
       start = { i, x: e.clientX };
@@ -434,6 +456,18 @@ export function StackedChart({
       for (const p of prims) p.setSelection(sel);
     };
     const onUp = (e: PointerEvent) => {
+      if (downInChart) {
+        downInChart = false;
+        // A separator drag changes the panes' stretch factors; report them so the layout can be saved.
+        requestAnimationFrame(() => {
+          const now = readStretch();
+          const json = JSON.stringify(now);
+          if (json !== lastStretch) {
+            lastStretch = json;
+            onStretchRef.current?.(now);
+          }
+        });
+      }
       if (!start) return;
       if (moved) {
         const i = indexAt(e.clientX) ?? start.i;
