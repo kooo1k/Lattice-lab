@@ -1,15 +1,22 @@
 'use client';
 
-import type { Instrument, Placement, Provenance, StudyDef, StudyResult } from '@contracts';
+import type { Instrument, Placement, Provenance, Series, StudyResult } from '@contracts';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError, type Range } from '@/lib/api';
-import { buildChartModel, seriesToPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
-import { buildRegistry, defaultParams, describePayload, PLACEMENT_HINT, PLACEMENT_LABEL, PLACEMENTS, splitResults, type Registry } from '@/lib/registry';
+import { createHoverStore } from '@/lib/bottomTabs';
+import { buildChartModel, seriesToPane, unionTimes, type ChartPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
+import { buildRegistry, describePayload, PLACEMENT_HINT, PLACEMENT_LABEL, PLACEMENTS, splitResults, type Registry } from '@/lib/registry';
 import { formatDay, lastDays, secToIso } from '@/lib/time';
+import { countByCategory, type CategoryFilter } from '@/lib/catalogue';
+import type { ItemRef, StudyRef } from '@/lib/workspace';
+import { AnalysisCatalogue } from './AnalysisCatalogue';
+import { LensPanel, type LensTab } from './LensPanel';
 import { useReportProvenance } from './ProvenanceProvider';
 import type { SelectedRange } from './StackedChart';
-import { StudyResultView, TestRow, VerdictBadge } from './StudyResultView';
+import { BottomPanel } from './BottomPanel';
+import { VerdictBadge } from './StudyResultView';
+import { useWorkspace } from './useWorkspace';
 
 const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
   ssr: false,
@@ -17,22 +24,25 @@ const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.Stacke
 });
 
 type Load<T> = { status: 'loading' } | { status: 'ok'; value: T } | { status: 'error'; error: string };
+type RunValue = { kind: 'study'; result: StudyResult } | { kind: 'series'; series: Series };
+type Run = Load<RunValue> & { rangeKey: string };
 
 const DEFAULT_RANGE: Range = lastDays(365);
-/** The price pane the demo puts first. Read through GET /series. */
-const PRICE_PANE = { id: 'btc', field: 'price', freq: '1d' } as const;
-/** Lens and test studies re-run on the selected range; panes and overlays keep the full window. */
+/** Lens and test studies run on the selected range; panes and overlays keep the full window. */
 const RANGE_PLACEMENTS: readonly Placement[] = ['lens', 'test'];
 
-export function Workstation() {
+function itemRange(item: ItemRef, selection: SelectedRange | null): Range {
+  if (selection && RANGE_PLACEMENTS.includes(item.placement)) return { from: secToIso(selection.from), to: secToIso(selection.to) };
+  return DEFAULT_RANGE;
+}
+
+export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string }) {
   const [registry, setRegistry] = useState<Load<Registry>>({ status: 'loading' });
   const [instruments, setInstruments] = useState<Instrument[]>([]);
-  const [runs, setRuns] = useState<Record<string, Load<StudyResult>>>({});
-  const [price, setPrice] = useState<Load<PaneSource & { provenance: Provenance }>>({ status: 'loading' });
-  const [selection, setSelection] = useState<SelectedRange | null>(null);
-  const runSeq = useRef(0);
+  const [runs, setRuns] = useState<Record<string, Run>>({});
+  const wanted = useRef<Record<string, string>>({});
+  const [catalogue, setCatalogue] = useState<{ open: boolean; category: CategoryFilter }>({ open: false, category: 'all' });
 
-  // Catalogue, instruments and the price pane.
   useEffect(() => {
     let alive = true;
     api
@@ -43,78 +53,138 @@ export function Workstation() {
       .instruments()
       .then((xs) => alive && setInstruments(xs))
       .catch(() => {});
-    api
-      .series({ ids: [PRICE_PANE.id], field: PRICE_PANE.field, freq: PRICE_PANE.freq, ...DEFAULT_RANGE })
-      .then((list) => {
-        if (!alive) return;
-        const s = list[0];
-        if (!s || s.points.length === 0) throw new Error('GET /series returned no points for btc');
-        setPrice({ status: 'ok', value: { ...seriesToPane(s, 'BTC'), provenance: s.provenance } });
-      })
-      .catch((e) => alive && setPrice({ status: 'error', error: describeError(e) }));
     return () => {
       alive = false;
     };
   }, []);
 
-  const run = useCallback((defs: StudyDef[], range: Range) => {
-    const seq = ++runSeq.current;
-    setRuns((r) => {
-      const next = { ...r };
-      for (const d of defs) next[d.id] = { status: 'loading' };
-      return next;
-    });
-    for (const d of defs) {
-      api
-        .runStudy({ studyId: d.id, params: defaultParams(d), range })
-        .then((res) => {
-          if (seq !== runSeq.current && RANGE_PLACEMENTS.includes(d.placement)) return; // superseded by a newer range
-          setRuns((r) => ({ ...r, [d.id]: { status: 'ok', value: res } }));
-        })
-        .catch((e) => setRuns((r) => ({ ...r, [d.id]: { status: 'error', error: describeError(e) } })));
-    }
-  }, []);
-
-  // First run: every study in the catalogue, on the default window. The "+ Analysis" picker (BL-05) will replace this.
-  useEffect(() => {
-    if (registry.status === 'ok') run(registry.value.defs, DEFAULT_RANGE);
-  }, [registry, run]);
-
-  const onSelect = useCallback(
-    (sel: SelectedRange | null) => {
-      setSelection(sel);
-      if (registry.status !== 'ok') return;
-      const defs = registry.value.defs.filter((d) => RANGE_PLACEMENTS.includes(d.placement));
-      run(defs, sel ? { from: secToIso(sel.from), to: secToIso(sel.to) } : DEFAULT_RANGE);
-    },
-    [registry, run],
-  );
-
-  const results = useMemo(
-    () => Object.values(runs).flatMap((r) => (r.status === 'ok' ? [r.value] : [])),
-    [runs],
-  );
-  const split = useMemo(() => splitResults(results), [results]);
-
-  const model = useMemo(() => {
-    const panes: PaneSource[] = [];
-    if (price.status === 'ok') panes.push(price.value);
-    for (const r of split.panes) panes.push({ id: `study:${r.studyId}`, studyId: r.studyId, payload: r.payload });
-    const overlays: OverlaySource[] = split.overlays.map((r) => ({ studyId: r.studyId, payload: r.payload }));
-    return buildChartModel(panes, overlays);
-  }, [price, split]);
-
-  const provenance = useMemo(() => {
-    const all = results.flatMap((r) => r.provenance);
-    if (price.status === 'ok') all.push(price.value.provenance);
-    return all;
-  }, [results, price]);
-  useReportProvenance('workstation', provenance);
+  const reg = registry.status === 'ok' ? registry.value : null;
+  const { doc, dispatch, reset, restored, storageError } = useWorkspace(workspaceId, reg);
+  const selection = doc?.selection ?? null;
 
   const symbol = useCallback((id: unknown) => instruments.find((i) => i.id === id)?.symbol ?? String(id ?? '—'), [instruments]);
-  const firstPaneDef = registry.status === 'ok' ? registry.value.defs.find((d) => d.inputs.some((i) => i.name === 'y')) : undefined;
-  const pair = firstPaneDef ? defaultParams(firstPaneDef) : null;
-  const days = selection ? Math.round((selection.to - selection.from) / 86400) : null;
+
+  // Run each item that has no result for the range it needs. Late answers for an older range are dropped.
+  useEffect(() => {
+    if (!doc) return;
+    for (const item of doc.items) {
+      const range = itemRange(item, doc.selection);
+      const rk = `${range.from}|${range.to}`;
+      if (wanted.current[item.key] === rk) continue;
+      wanted.current[item.key] = rk;
+      setRuns((r) => ({ ...r, [item.key]: { status: 'loading', rangeKey: rk } }));
+      const p: Promise<RunValue> =
+        item.source === 'series'
+          ? api.series({ ids: [item.instrumentId], field: item.field, freq: item.freq, ...range }).then((list) => {
+              const s = list.find((x) => x.instrumentId === item.instrumentId) ?? list[0];
+              if (!s || s.points.length === 0) throw new Error(`GET /series returned no points for ${item.instrumentId}`);
+              return { kind: 'series', series: s };
+            })
+          : api.runStudy({ studyId: item.studyId, params: item.params, range }).then((result) => ({ kind: 'study', result }));
+      p.then((value) => {
+        if (wanted.current[item.key] === rk) setRuns((r) => ({ ...r, [item.key]: { status: 'ok', value, rangeKey: rk } }));
+      }).catch((e) => {
+        if (wanted.current[item.key] === rk) setRuns((r) => ({ ...r, [item.key]: { status: 'error', error: describeError(e), rangeKey: rk } }));
+      });
+    }
+  }, [doc]);
+
+  const items = useMemo(() => doc?.items ?? [], [doc]);
+
+  /** Study results of the current items, in document order. */
+  const results = useMemo(
+    () =>
+      items.flatMap((i) => {
+        const r = runs[i.key];
+        return r?.status === 'ok' && r.value.kind === 'study' ? [{ key: i.key, item: i, result: r.value.result }] : [];
+      }),
+    [items, runs],
+  );
+  const split = useMemo(() => splitResults(results.map((r) => r.result)), [results]);
+
+  // Only pane and overlay results feed the chart. Keep the model (and so the chart) unchanged when only lens or
+  // test results change, e.g. after a range selection, so the chart is not rebuilt under the pointer.
+  const chartInputs = useMemo(() => {
+    const out: { item: ItemRef; value: RunValue }[] = [];
+    for (const i of items) {
+      const r = runs[i.key];
+      if (r?.status !== 'ok') continue;
+      if (r.value.kind === 'series' || r.value.result.payload.kind === 'pane' || r.value.result.payload.kind === 'overlay')
+        out.push({ item: i, value: r.value });
+    }
+    return out;
+  }, [items, runs]);
+  const modelCache = useRef<{ deps: unknown[]; model: ChartPane[] } | null>(null);
+  const model = useMemo(() => {
+    const deps: unknown[] = [symbol, ...chartInputs.flatMap(({ item, value }) => [item, value])];
+    const prev = modelCache.current;
+    if (prev && prev.deps.length === deps.length && prev.deps.every((d, k) => d === deps[k])) return prev.model;
+    const panes: PaneSource[] = [];
+    const overlays: OverlaySource[] = [];
+    for (const { item: i, value } of chartInputs) {
+      if (value.kind === 'series') {
+        panes.push({ ...seriesToPane(value.series, symbol(i.source === 'series' ? i.instrumentId : '')), id: i.key });
+        continue;
+      }
+      const res = value.result;
+      if (res.payload.kind === 'pane') panes.push({ id: i.key, studyId: res.studyId, payload: res.payload });
+      else if (res.payload.kind === 'overlay')
+        overlays.push({ studyId: res.studyId, payload: res.payload, target: i.source === 'study' ? i.target : undefined });
+    }
+    const built = buildChartModel(panes, overlays);
+    modelCache.current = { deps, model: built };
+    return built;
+  }, [chartInputs, symbol]);
+
+  const provenance = useMemo(() => {
+    const all: Provenance[] = [];
+    for (const i of items) {
+      const r = runs[i.key];
+      if (r?.status !== 'ok') continue;
+      if (r.value.kind === 'series') all.push(r.value.series.provenance);
+      else all.push(...r.value.result.provenance);
+    }
+    return all;
+  }, [items, runs]);
+  useReportProvenance('workstation', provenance);
+
+  const onSelect = useCallback((sel: SelectedRange | null) => dispatch({ type: 'select', range: sel }), [dispatch]);
+  const [hover] = useState(createHoverStore);
+  const nameOf = useCallback(
+    (i: ItemRef) => (i.source === 'series' ? `${symbol(i.instrumentId)} ${i.field}` : (reg?.byId.get(i.studyId)?.name ?? i.studyId)),
+    [symbol, reg],
+  );
+  const cleaning = useMemo(
+    () =>
+      items.flatMap((i) => {
+        const run = runs[i.key];
+        if (run?.status !== 'ok') return [];
+        return [{ usedBy: nameOf(i), provenance: run.value.kind === 'series' ? [run.value.series.provenance] : run.value.result.provenance }];
+      }),
+    [items, runs, nameOf],
+  );
+  const lastT = useMemo(() => {
+    const ts = unionTimes(model);
+    return ts.length ? ts[ts.length - 1] : null;
+  }, [model]);
+  const openCatalogue = useCallback((category: CategoryFilter = 'all') => setCatalogue({ open: true, category }), []);
+  const closeCatalogue = useCallback(() => setCatalogue((c) => ({ ...c, open: false })), []);
+  const onAdd = useCallback((ref: StudyRef) => dispatch({ type: 'add', ref }), [dispatch]);
+  const activeKeys = useMemo(() => new Set(items.map((i) => i.key)), [items]);
+  const lensTabs = useMemo<LensTab[]>(
+    () =>
+      items
+        .filter((i) => i.placement === 'lens')
+        .map((i) => {
+          const run = runs[i.key];
+          const name = i.source === 'study' ? (reg?.byId.get(i.studyId)?.name ?? i.studyId) : i.key;
+          if (run?.status === 'ok' && run.value.kind === 'study') return { key: i.key, name, run: { status: 'ok', result: run.value.result } };
+          if (run?.status === 'error') return { key: i.key, name, run: { status: 'error', error: run.error } };
+          return { key: i.key, name, run: { status: 'loading' } };
+        }),
+    [items, runs, reg],
+  );
+  const onStretch = useCallback((stretch: Record<string, number>) => dispatch({ type: 'paneStretch', stretch }), [dispatch]);
 
   if (registry.status === 'loading') return <div className="state">Loading the study catalogue…</div>;
   if (registry.status === 'error')
@@ -124,24 +194,33 @@ export function Workstation() {
         <div className="muted small">Is the API running on {process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'}?</div>
       </div>
     );
+  if (!doc) return <div className="state">Opening the workspace…</div>;
 
-  const reg = registry.value;
+  const r = registry.value;
+  const pairItem = items.find((i): i is Extract<ItemRef, { source: 'study' }> => i.source === 'study' && 'y' in i.params && 'x' in i.params);
+  const days = selection ? Math.round((selection.to - selection.from) / 86400) : null;
+  const subOf = (i: ItemRef) => (i.source === 'series' ? `GET /series · ${i.field} ${i.freq}` : (r.byId.get(i.studyId)?.method ?? ''));
+  const testErrors = items.flatMap((i) => {
+    const run = runs[i.key];
+    return i.placement === 'test' && run?.status === 'error' ? [{ key: i.key, id: i.source === 'study' ? i.studyId : 'series', error: run.error }] : [];
+  });
+
   return (
     <div className="ws">
       <div className="toolbar">
-        {pair && (
+        {pairItem && (
           <>
-            <span className="chip mono">{symbol(pair.y)}</span>
+            <span className="chip mono">{symbol(pairItem.params.y)}</span>
             <span className="muted">vs</span>
-            <span className="chip mono">{symbol(pair.x)}</span>
+            <span className="chip mono">{symbol(pairItem.params.x)}</span>
             <span className="vsep" />
           </>
         )}
-        <button type="button" className="btn-primary" disabled title="The analysis catalogue is not built yet">
+        <button type="button" className="btn-primary" onClick={() => openCatalogue()} aria-haspopup="dialog">
           ＋ Analysis
         </button>
         <span className="mono muted">
-          {reg.defs.length} analyses · {PLACEMENTS.filter((p) => reg.byPlacement[p].length).length} placements
+          {r.defs.length} analyses · {Object.entries(countByCategory(r.defs)).filter(([c, n]) => c !== 'all' && n > 0).length} categories
         </span>
         <span className="toolbar-right mono">
           {selection ? (
@@ -154,107 +233,105 @@ export function Workstation() {
           ) : (
             <span className="muted">Drag across the chart to select a range · double-click clears</span>
           )}
+          <span className="vsep" />
+          <span className={storageError ? 'error' : 'muted'} title={storageError ?? 'Saved in this browser (localStorage) after every change'}>
+            {storageError ? 'Not saved' : restored ? 'Restored' : 'Autosaved'}
+          </span>
+          <button type="button" className="btn-ghost" onClick={reset} title="Replace this workspace with the default one">
+            Reset
+          </button>
         </span>
       </div>
 
       <div className="ws-body">
         <aside className="side" aria-label="Active studies">
           <div className="side-head">Active studies</div>
-          <StudyStatus
-            name="BTC price"
-            sub={`GET /series · ${PRICE_PANE.field} ${PRICE_PANE.freq}`}
-            placement="pane"
-            load={price.status === 'ok' ? { status: 'ok', value: null } : price}
-          />
-          {PLACEMENTS.map((pl) =>
-            reg.byPlacement[pl].length ? (
+          {PLACEMENTS.map((pl) => {
+            const group = items.filter((i) => i.placement === pl);
+            if (!group.length) return null;
+            return (
               <div key={pl} className="side-group">
                 <div className="side-sub" title={PLACEMENT_HINT[pl]}>
                   {PLACEMENT_LABEL[pl]}
                 </div>
-                {reg.byPlacement[pl].map((d) => (
-                  <StudyStatus key={d.id} name={d.name} sub={d.method} placement={pl} load={runs[d.id] ?? { status: 'loading' }} />
+                {group.map((i) => (
+                  <StudyStatus
+                    key={i.key}
+                    name={nameOf(i)}
+                    sub={subOf(i)}
+                    run={runs[i.key]}
+                    onRemove={() => dispatch({ type: 'remove', key: i.key })}
+                  />
                 ))}
               </div>
-            ) : null,
+            );
+          })}
+          {items.length === 0 && (
+            <div className="muted small pad">Nothing in this workspace yet. Use ＋ Analysis, or Reset for the default studies.</div>
           )}
         </aside>
 
         <main className="center">
           <div className="chart-area">
-            <StackedChart panes={model} selection={selection} onSelect={onSelect} />
+            <StackedChart
+              panes={model}
+              selection={selection}
+              onSelect={onSelect}
+              onHover={hover.set}
+              stretch={doc.layout.paneStretch}
+              onStretchChange={onStretch}
+            />
           </div>
-          <section className="bottom" aria-label="Tests">
-            <div className="bottom-head">
-              <span className="tab is-active">Tests</span>
-              <span className="mono muted">{selection ? 'on the selected range' : 'on the full window'}</span>
-            </div>
-            <div role="table" className="tests">
-              <div className="test-row mono head" role="row">
-                <span role="columnheader">Test</span>
-                <span role="columnheader">Question</span>
-                <span role="columnheader">Statistic</span>
-                <span role="columnheader">p / q</span>
-                <span role="columnheader" className="right">
-                  Verdict
-                </span>
-              </div>
-              {split.tests.map((r) => (
-                <TestRow key={r.studyId} result={r} />
-              ))}
-              {reg.byPlacement.test
-                .filter((d) => runs[d.id]?.status === 'error')
-                .map((d) => (
-                  <div key={d.id} className="test-row mono error" role="row">
-                    <span role="cell">{d.id}</span>
-                    <span role="cell" className="span-rest">
-                      {(runs[d.id] as { error: string }).error}
-                    </span>
-                  </div>
-                ))}
-              {reg.byPlacement.test.length === 0 && <div className="muted small pad">No tests in the catalogue.</div>}
-            </div>
-          </section>
+          <BottomPanel
+            tab={doc.layout.bottomTab}
+            onTab={(tab) => dispatch({ type: 'bottomTab', tab })}
+            tests={split.tests}
+            testErrors={testErrors}
+            hasTests={items.some((i) => i.placement === 'test')}
+            selected={selection != null}
+            model={model}
+            hover={hover}
+            fallbackT={selection?.to ?? lastT}
+            cleaning={cleaning}
+          />
         </main>
 
-        <aside className="lens" aria-label="Lens results">
-          <div className="side-head">Lenses {selection && <span className="muted">· selected range</span>}</div>
-          <div className="lens-list">
-            {split.lenses.map((r) => (
-              <StudyResultView key={r.studyId} result={r} />
-            ))}
-            {split.unknown.map((r) => (
-              <StudyResultView key={r.studyId} result={r} />
-            ))}
-            {split.lenses.length === 0 && <div className="muted small pad">No lens results yet.</div>}
-          </div>
-        </aside>
+        <LensPanel
+          tabs={lensTabs}
+          active={doc.lensTab}
+          onTab={(key) => dispatch({ type: 'lensTab', key })}
+          onAdd={() => openCatalogue('lens')}
+          selected={selection != null}
+        />
       </div>
+      <AnalysisCatalogue
+        open={catalogue.open}
+        initialCategory={catalogue.category}
+        defs={r.defs}
+        activeKeys={activeKeys}
+        panes={items.filter((i) => i.placement === 'pane').map((i) => ({ key: i.key, name: nameOf(i) }))}
+        onAdd={onAdd}
+        onClose={closeCatalogue}
+      />
     </div>
   );
 }
 
-function StudyStatus({
-  name,
-  sub,
-  placement,
-  load,
-}: {
-  name: string;
-  sub: string;
-  placement: Placement;
-  load: Load<StudyResult | null>;
-}) {
-  const result = load.status === 'ok' ? load.value : null;
+function StudyStatus({ name, sub, run, onRemove }: { name: string; sub: string; run?: Run; onRemove: () => void }) {
+  const status = run?.status ?? 'loading';
+  const result = run?.status === 'ok' && run.value.kind === 'study' ? run.value.result : null;
   return (
-    <div className={`study-item status-${load.status}`} data-placement={placement}>
+    <div className={`study-item status-${status}`}>
       <div className="study-line">
         <span className="study-name">{name}</span>
-        {load.status === 'loading' && <span className="muted small">running…</span>}
-        {load.status === 'error' && <span className="tag-error">error</span>}
+        {status === 'loading' && <span className="muted small">running…</span>}
+        {status === 'error' && <span className="tag-error">error</span>}
         {result?.verdict && <VerdictBadge verdict={result.verdict} />}
+        <button type="button" className="btn-x" onClick={onRemove} aria-label={`Remove ${name}`} title="Remove from workspace">
+          ×
+        </button>
       </div>
-      <div className="mono muted small">{load.status === 'error' ? load.error : result ? describePayload(result) : sub}</div>
+      <div className="mono muted small">{run?.status === 'error' ? run.error : result ? describePayload(result) : sub}</div>
     </div>
   );
 }

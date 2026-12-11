@@ -8,7 +8,8 @@ import { useMemo } from 'react';
 import { buildChartModel } from '@/lib/chartModel';
 import { fmtNum, fmtP, statParts, verdictInfo } from '@/lib/format';
 import { SOURCE_LABEL } from '@/lib/provenance';
-import { describeLens, isLens, isOverlay, isPane, isTest } from '@/lib/registry';
+import { LensPlot } from './LensPlot';
+import { isLens, isOverlay, isPane, isTest } from '@/lib/registry';
 import { formatClock, formatDay } from '@/lib/time';
 
 const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
@@ -82,60 +83,7 @@ function OverlayBody({ payload }: { payload: OverlayPayload }) {
 }
 
 function LensBody({ payload }: { payload: LensPayload }) {
-  const d = payload.data ?? {};
-  if (payload.lens === 'table') {
-    const columns = (d.columns as string[] | undefined) ?? [];
-    const rows = (d.rows as (string | number | null)[][] | undefined) ?? [];
-    return (
-      <div className="table-wrap">
-        <table className="mono">
-          <thead>
-            <tr>
-              {columns.map((c) => (
-                <th key={c}>{c}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={i}>
-                {r.map((c, j) => (
-                  <td key={j}>{c == null ? '—' : typeof c === 'number' ? fmtNum(c) : c}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-  }
-  const fits =
-    payload.lens === 'scatter'
-      ? ((d.fits as { group: string; slope: number; intercept: number; ci?: [number, number] | null }[] | undefined) ?? [])
-      : [];
-  return (
-    <div className="lens-body">
-      <div className="mono muted">
-        {payload.lens} · {describeLens(payload)}
-      </div>
-      {fits.length > 0 && (
-        <ul className="stats mono">
-          {fits.map((f) => (
-            <li key={f.group}>
-              <span className="muted">{f.group} slope</span> {fmtNum(f.slope)}
-              {f.ci && (
-                <span className="muted">
-                  {' '}
-                  [{fmtNum(f.ci[0])}, {fmtNum(f.ci[1])}]
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="hint">The interactive chart for this lens comes with the lens panel (BL-07).</div>
-    </div>
-  );
+  return <LensPlot payload={payload} height={220} />;
 }
 
 /** One row of the Tests table. */

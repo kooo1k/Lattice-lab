@@ -1,0 +1,231 @@
+// Workspace document (BL-02): what is on screen, saved to localStorage and restored on reload.
+// Pure data and pure functions; the React hook lives in components/useWorkspace.ts.
+import type { Field, Freq, Placement, StudyDef } from '@contracts';
+import { defaultParams, type Registry } from './registry';
+import type { Sec } from './time';
+
+export const WORKSPACE_VERSION = 1;
+
+export type BottomTab = 'tests' | 'data' | 'cleaning';
+export const BOTTOM_TABS: readonly BottomTab[] = ['tests', 'data', 'cleaning'];
+
+export interface StudyRef {
+  key: string;
+  source: 'study';
+  studyId: string;
+  placement: Placement;
+  params: Record<string, string | number>;
+  /** Overlays only: the key of the pane to draw on. Absent means the first pane. */
+  target?: string;
+}
+
+export interface SeriesRef {
+  key: string;
+  source: 'series';
+  placement: 'pane';
+  instrumentId: string;
+  field: Field;
+  freq: Freq;
+}
+
+export type ItemRef = StudyRef | SeriesRef;
+
+export interface WorkspaceDoc {
+  version: typeof WORKSPACE_VERSION;
+  id: string;
+  name: string;
+  /** In display order: panes top to bottom, lens tabs left to right. */
+  items: ItemRef[];
+  /** Key of the active lens tab. */
+  lensTab: string | null;
+  selection: { from: Sec; to: Sec } | null;
+  layout: {
+    bottomTab: BottomTab;
+    /** Relative pane heights, by pane key (from dragging the pane separators). */
+    paneStretch: Record<string, number>;
+  };
+}
+
+export function studyKey(studyId: string, params: Record<string, string | number>): string {
+  const p = Object.keys(params)
+    .sort()
+    .map((k) => `${k}=${params[k]}`)
+    .join(',');
+  return p ? `${studyId}(${p})` : studyId;
+}
+
+export function seriesKey(instrumentId: string, field: Field, freq: Freq): string {
+  return `series:${instrumentId}:${field}:${freq}`;
+}
+
+export function refFromDef(def: StudyDef, params = defaultParams(def)): StudyRef {
+  return { key: studyKey(def.id, params), source: 'study', studyId: def.id, placement: def.placement, params };
+}
+
+/** Studies the macro-liquidity workspace opens with (DEMO.md 0:15–1:15), where the catalogue has them. */
+export const DEFAULT_STUDY_IDS = ['rolling_beta', 'regime_shading', 'regime_scatter', 'corr_surface', 'granger'];
+export const DEFAULT_SERIES: Omit<SeriesRef, 'key'> = {
+  source: 'series',
+  placement: 'pane',
+  instrumentId: 'btc',
+  field: 'price',
+  freq: '1d',
+};
+
+export function defaultWorkspace(reg: Registry, id = 'macro', name = 'Macro liquidity'): WorkspaceDoc {
+  const items: ItemRef[] = [{ ...DEFAULT_SERIES, key: seriesKey(DEFAULT_SERIES.instrumentId, DEFAULT_SERIES.field, DEFAULT_SERIES.freq) }];
+  for (const sid of DEFAULT_STUDY_IDS) {
+    const def = reg.byId.get(sid);
+    if (def) items.push(refFromDef(def));
+  }
+  const firstLens = items.find((i) => i.placement === 'lens');
+  return {
+    version: WORKSPACE_VERSION,
+    id,
+    name,
+    items,
+    lensTab: firstLens?.key ?? null,
+    selection: null,
+    layout: { bottomTab: 'tests', paneStretch: {} },
+  };
+}
+
+// ---------- parsing (localStorage is untrusted input: an old version, a hand edit, another tab) ----------
+
+const PLACEMENT_SET = new Set<Placement>(['pane', 'overlay', 'lens', 'test']);
+const FIELDS = new Set<Field>(['price', 'return', 'level', 'yield', 'volume', 'liquidity']);
+const FREQS = new Set<Freq>(['1h', '1d', '1w']);
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function parseParams(v: unknown): Record<string, string | number> | null {
+  if (!isObj(v)) return null;
+  const out: Record<string, string | number> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x))) out[k] = x;
+    else return null;
+  }
+  return out;
+}
+
+function parseItem(v: unknown): ItemRef | null {
+  if (!isObj(v) || typeof v.key !== 'string' || !v.key) return null;
+  if (v.source === 'series') {
+    if (typeof v.instrumentId !== 'string' || !FIELDS.has(v.field as Field) || !FREQS.has(v.freq as Freq)) return null;
+    return { key: v.key, source: 'series', placement: 'pane', instrumentId: v.instrumentId, field: v.field as Field, freq: v.freq as Freq };
+  }
+  if (v.source === 'study') {
+    const params = parseParams(v.params);
+    if (typeof v.studyId !== 'string' || !PLACEMENT_SET.has(v.placement as Placement) || !params) return null;
+    const ref: StudyRef = { key: v.key, source: 'study', studyId: v.studyId, placement: v.placement as Placement, params };
+    if (typeof v.target === 'string') ref.target = v.target;
+    return ref;
+  }
+  return null;
+}
+
+/** A valid document from stored JSON, or null. Bad items are dropped, not fatal. */
+export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
+  let v = raw;
+  if (typeof v === 'string') {
+    try {
+      v = JSON.parse(v);
+    } catch {
+      return null;
+    }
+  }
+  if (!isObj(v) || v.version !== WORKSPACE_VERSION || typeof v.id !== 'string' || !Array.isArray(v.items)) return null;
+  const seen = new Set<string>();
+  const items: ItemRef[] = [];
+  for (const it of v.items) {
+    const ref = parseItem(it);
+    if (ref && !seen.has(ref.key)) {
+      seen.add(ref.key);
+      items.push(ref);
+    }
+  }
+  let selection: WorkspaceDoc['selection'] = null;
+  if (isObj(v.selection) && Number.isFinite(v.selection.from) && Number.isFinite(v.selection.to)) {
+    const a = v.selection.from as number;
+    const b = v.selection.to as number;
+    if (a !== b) selection = { from: Math.min(a, b), to: Math.max(a, b) };
+  }
+  const layout = isObj(v.layout) ? v.layout : {};
+  const bottomTab = BOTTOM_TABS.includes(layout.bottomTab as BottomTab) ? (layout.bottomTab as BottomTab) : 'tests';
+  const paneStretch: Record<string, number> = {};
+  if (isObj(layout.paneStretch))
+    for (const [k, x] of Object.entries(layout.paneStretch)) if (typeof x === 'number' && x > 0 && Number.isFinite(x)) paneStretch[k] = x;
+  const lensTab = typeof v.lensTab === 'string' && seen.has(v.lensTab) ? v.lensTab : null;
+  return {
+    version: WORKSPACE_VERSION,
+    id: v.id,
+    name: typeof v.name === 'string' ? v.name : v.id,
+    items,
+    lensTab,
+    selection,
+    layout: { bottomTab, paneStretch },
+  };
+}
+
+/** Drop studies the catalogue no longer has, and fix a dangling lens tab or overlay target. */
+export function reconcile(doc: WorkspaceDoc, reg: Registry): WorkspaceDoc {
+  const items = doc.items.filter((i) => i.source === 'series' || reg.byId.has(i.studyId));
+  const paneKeys = new Set(items.filter((i) => i.placement === 'pane').map((i) => i.key));
+  const fixed = items.map((i) => (i.source === 'study' && i.target && !paneKeys.has(i.target) ? { ...i, target: undefined } : i));
+  const lensKeys = fixed.filter((i) => i.placement === 'lens').map((i) => i.key);
+  const lensTab = doc.lensTab && lensKeys.includes(doc.lensTab) ? doc.lensTab : (lensKeys[0] ?? null);
+  return { ...doc, items: fixed, lensTab };
+}
+
+// ---------- edits ----------
+
+export type WorkspaceAction =
+  | { type: 'add'; ref: ItemRef }
+  | { type: 'remove'; key: string }
+  | { type: 'select'; range: WorkspaceDoc['selection'] }
+  | { type: 'lensTab'; key: string }
+  | { type: 'bottomTab'; tab: BottomTab }
+  | { type: 'paneStretch'; stretch: Record<string, number> }
+  | { type: 'reset'; doc: WorkspaceDoc };
+
+export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): WorkspaceDoc {
+  switch (a.type) {
+    case 'add': {
+      if (doc.items.some((i) => i.key === a.ref.key)) {
+        return a.ref.placement === 'lens' ? { ...doc, lensTab: a.ref.key } : doc;
+      }
+      return { ...doc, items: [...doc.items, a.ref], lensTab: a.ref.placement === 'lens' ? a.ref.key : doc.lensTab };
+    }
+    case 'remove': {
+      const items = doc.items
+        .filter((i) => i.key !== a.key)
+        .map((i) => (i.source === 'study' && i.target === a.key ? { ...i, target: undefined } : i));
+      let lensTab = doc.lensTab;
+      if (lensTab === a.key) {
+        const lenses = doc.items.filter((i) => i.placement === 'lens');
+        const idx = lenses.findIndex((i) => i.key === a.key);
+        const next = lenses[idx + 1] ?? lenses[idx - 1];
+        lensTab = next && next.key !== a.key ? next.key : null;
+      }
+      const paneStretch = { ...doc.layout.paneStretch };
+      delete paneStretch[a.key];
+      return { ...doc, items, lensTab, layout: { ...doc.layout, paneStretch } };
+    }
+    case 'select':
+      return { ...doc, selection: a.range };
+    case 'lensTab':
+      return doc.items.some((i) => i.key === a.key && i.placement === 'lens') ? { ...doc, lensTab: a.key } : doc;
+    case 'bottomTab':
+      return { ...doc, layout: { ...doc.layout, bottomTab: a.tab } };
+    case 'paneStretch':
+      return { ...doc, layout: { ...doc.layout, paneStretch: { ...doc.layout.paneStretch, ...a.stretch } } };
+    case 'reset':
+      return a.doc;
+  }
+}
+
+export function storageKey(id: string): string {
+  return `lattice.workspace.v${WORKSPACE_VERSION}.${id}`;
+}

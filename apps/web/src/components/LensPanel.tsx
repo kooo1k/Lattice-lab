@@ -1,0 +1,115 @@
+'use client';
+
+// Lens panel (BL-07): one tab per lens study in the workspace; each recomputes on the selected range.
+import type { StudyResult } from '@contracts';
+import { formatDay } from '@/lib/time';
+import { LensPlot } from './LensPlot';
+import { ProvenanceLine, StatList, VerdictBadge } from './StudyResultView';
+
+export type LensRun = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
+
+export interface LensTab {
+  key: string;
+  name: string;
+  run: LensRun;
+}
+
+export function LensPanel({
+  tabs,
+  active,
+  onTab,
+  onAdd,
+  selected,
+}: {
+  tabs: LensTab[];
+  active: string | null;
+  onTab: (key: string) => void;
+  onAdd: () => void;
+  /** True when a range is selected on the chart. */
+  selected: boolean;
+}) {
+  const tab = tabs.find((t) => t.key === active) ?? tabs[0];
+  return (
+    <aside className="lens" aria-label="Lens">
+      <div role="tablist" aria-label="Lenses" className="lens-tabs">
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            id={`lens-tab-${t.key}`}
+            aria-selected={t.key === tab?.key}
+            aria-controls="lens-tabpanel"
+            className="tab"
+            onClick={() => onTab(t.key)}
+          >
+            {t.name}
+            {t.run.status === 'loading' && <span className="tab-dot" aria-label="running" />}
+            {t.run.status === 'error' && <span className="tab-dot is-error" aria-label="error" />}
+          </button>
+        ))}
+        <button type="button" className="tab tab-add" onClick={onAdd} aria-label="Add a lens" title="Add a lens">
+          +
+        </button>
+      </div>
+      <div id="lens-tabpanel" role="tabpanel" aria-labelledby={tab ? `lens-tab-${tab.key}` : undefined} className="lens-body-wrap">
+        {!tab && (
+          <div className="lens-empty muted">
+            No lens yet. Lenses show a view of the selected range: scatter, distribution, 3D surface, eigenvalues, heatmap.
+            <button type="button" className="btn-ghost" onClick={onAdd}>
+              Add a lens
+            </button>
+          </div>
+        )}
+        {tab?.run.status === 'loading' && <div className="lens-empty muted">Computing {tab.name} {selected ? 'on the selected range' : ''}…</div>}
+        {tab?.run.status === 'error' && <LensError message={tab.run.error} />}
+        {tab?.run.status === 'ok' && <LensResult result={tab.run.result} selected={selected} />}
+      </div>
+    </aside>
+  );
+}
+
+function LensError({ message }: { message: string }) {
+  const insufficient = message.includes('insufficient_data');
+  return (
+    <div className="lens-error">
+      {insufficient ? 'Not enough data in the selected range for this lens. Select a longer range. ' : 'This lens failed. '}
+      <span className="mono small">{message}</span>
+    </div>
+  );
+}
+
+function LensResult({ result, selected }: { result: StudyResult; selected: boolean }) {
+  if (result.payload.kind !== 'lens') return <div className="lens-error">This study returned a {result.payload.kind}, not a lens.</div>;
+  const p = result.payload;
+  return (
+    <div className="lens-result">
+      <div className="lens-title">
+        <h3>{p.title}</h3>
+        <VerdictBadge verdict={result.verdict} />
+      </div>
+      <div className="mono muted small">
+        {selected ? 'selected range' : 'full window'} · computed on {formatDay(result.range.from, false)} → {formatDay(result.range.to)}
+      </div>
+      <LensPlot payload={p} height={p.lens === 'surface3d' ? 340 : 330} />
+      <StatList stats={result.stats} />
+      {result.method.assumptions.length > 0 && (
+        <ul className="assumptions small">
+          {result.method.assumptions.map((a) => (
+            <li key={a.name}>
+              <span className={a.ok ? 'ok' : 'warn'} aria-label={a.ok ? 'holds' : 'does not hold'}>
+                {a.ok ? '✓' : '!'}
+              </span>{' '}
+              {a.name}: <span className="muted">{a.detail}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mono dim small">
+        {result.method.model} v{result.method.version}
+        {result.method.formula ? ` · ${result.method.formula}` : ''}
+      </div>
+      <ProvenanceLine provenance={result.provenance} />
+    </div>
+  );
+}
