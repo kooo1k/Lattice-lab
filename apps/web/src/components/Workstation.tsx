@@ -7,7 +7,9 @@ import { api, describeError, type Range } from '@/lib/api';
 import { buildChartModel, seriesToPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
 import { buildRegistry, describePayload, PLACEMENT_HINT, PLACEMENT_LABEL, PLACEMENTS, splitResults, type Registry } from '@/lib/registry';
 import { formatDay, lastDays, secToIso } from '@/lib/time';
-import type { ItemRef } from '@/lib/workspace';
+import { countByCategory, type CategoryFilter } from '@/lib/catalogue';
+import type { ItemRef, StudyRef } from '@/lib/workspace';
+import { AnalysisCatalogue } from './AnalysisCatalogue';
 import { useReportProvenance } from './ProvenanceProvider';
 import type { SelectedRange } from './StackedChart';
 import { StudyResultView, TestRow, VerdictBadge } from './StudyResultView';
@@ -36,6 +38,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [runs, setRuns] = useState<Record<string, Run>>({});
   const wanted = useRef<Record<string, string>>({});
+  const [catalogue, setCatalogue] = useState<{ open: boolean; category: CategoryFilter }>({ open: false, category: 'all' });
 
   useEffect(() => {
     let alive = true;
@@ -128,6 +131,10 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   useReportProvenance('workstation', provenance);
 
   const onSelect = useCallback((sel: SelectedRange | null) => dispatch({ type: 'select', range: sel }), [dispatch]);
+  const openCatalogue = useCallback((category: CategoryFilter = 'all') => setCatalogue({ open: true, category }), []);
+  const closeCatalogue = useCallback(() => setCatalogue((c) => ({ ...c, open: false })), []);
+  const onAdd = useCallback((ref: StudyRef) => dispatch({ type: 'add', ref }), [dispatch]);
+  const activeKeys = useMemo(() => new Set(items.map((i) => i.key)), [items]);
   const onStretch = useCallback((stretch: Record<string, number>) => dispatch({ type: 'paneStretch', stretch }), [dispatch]);
 
   if (registry.status === 'loading') return <div className="state">Loading the study catalogue…</div>;
@@ -158,11 +165,11 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             <span className="vsep" />
           </>
         )}
-        <button type="button" className="btn-primary" disabled title="The analysis catalogue is not built yet">
+        <button type="button" className="btn-primary" onClick={() => openCatalogue()} aria-haspopup="dialog">
           ＋ Analysis
         </button>
         <span className="mono muted">
-          {r.defs.length} analyses · {PLACEMENTS.filter((p) => r.byPlacement[p].length).length} placements
+          {r.defs.length} analyses · {Object.entries(countByCategory(r.defs)).filter(([c, n]) => c !== 'all' && n > 0).length} categories
         </span>
         <span className="toolbar-right mono">
           {selection ? (
@@ -208,7 +215,9 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
               </div>
             );
           })}
-          {items.length === 0 && <div className="muted small pad">Nothing in this workspace. Reset restores the default studies.</div>}
+          {items.length === 0 && (
+            <div className="muted small pad">Nothing in this workspace yet. Use ＋ Analysis, or Reset for the default studies.</div>
+          )}
         </aside>
 
         <main className="center">
@@ -262,6 +271,15 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
           </div>
         </aside>
       </div>
+      <AnalysisCatalogue
+        open={catalogue.open}
+        initialCategory={catalogue.category}
+        defs={r.defs}
+        activeKeys={activeKeys}
+        panes={items.filter((i) => i.placement === 'pane').map((i) => ({ key: i.key, name: nameOf(i) }))}
+        onAdd={onAdd}
+        onClose={closeCatalogue}
+      />
     </div>
   );
 }
