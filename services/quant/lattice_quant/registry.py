@@ -5,11 +5,10 @@ and never touch the network: the API passes them pandas Series already cleaned a
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Callable, Mapping
 
 import pandas as pd
-
 from lattice_contracts.models import Provenance, StudyDef, StudyResult
 
 
