@@ -24,8 +24,15 @@ from lattice_data.coingecko_client import (
     CoinGeckoClient,
     format_iso_utc,
 )
+from lattice_data.monday_open import (
+    MondayOpenWindow,
+    ProxyMetric,
+    extract_monday_open_windows,
+    monday_open_proxy_series,
+)
 
 DEFAULT_DAILY_LOOKBACK_DAYS = 730
+RWA_MAX_HOURLY_DAYS = 100
 _HOURLY_RANGE_CHUNK_DAYS = 90
 
 _MAJOR_COIN_SPECS: tuple[tuple[str, str, str, str], ...] = (
@@ -199,6 +206,49 @@ class CoinGeckoAdapter(Adapter):
         start_dt = end_dt - timedelta(days=DEFAULT_DAILY_LOOKBACK_DAYS)
         return self.fetch(inst, field=field, freq="1d", start=start_dt, end=end_dt)
 
+    def fetch_monday_open_windows(
+        self,
+        instrument: Instrument | str,
+        start: datetime,
+        end: datetime,
+        *,
+        respect_nyse_holidays: bool = True,
+        include_recent_5m: bool = False,
+    ) -> list[MondayOpenWindow]:
+        """Fetch hourly (and optional recent 5m) tokenized-stock prices and extract weekend windows."""
+        inst = self.get_instrument(instrument) if isinstance(instrument, str) else instrument
+        series = self._fetch_intraday_rwa_for_proxy(
+            inst,
+            start=_to_utc(start),
+            end=_to_utc(end),
+            include_recent_5m=include_recent_5m,
+        )
+        return extract_monday_open_windows(series, respect_nyse_holidays=respect_nyse_holidays)
+
+    def fetch_monday_open_proxy(
+        self,
+        instrument: Instrument | str,
+        start: datetime,
+        end: datetime,
+        *,
+        metric: ProxyMetric = "monday_open_price",
+        respect_nyse_holidays: bool = True,
+        include_recent_5m: bool = False,
+    ) -> Series:
+        """Fetch weekly Monday-open proxy / weekend-gap aligned Series for a tokenized stock (DA-28)."""
+        inst = self.get_instrument(instrument) if isinstance(instrument, str) else instrument
+        series = self._fetch_intraday_rwa_for_proxy(
+            inst,
+            start=_to_utc(start),
+            end=_to_utc(end),
+            include_recent_5m=include_recent_5m,
+        )
+        return monday_open_proxy_series(
+            series,
+            metric=metric,
+            respect_nyse_holidays=respect_nyse_holidays,
+        )
+
     def fetch(
         self,
         instrument: Instrument,
@@ -320,40 +370,29 @@ class CoinGeckoAdapter(Adapter):
         start: datetime,
         end: datetime,
     ) -> Series:
-        if freq not in ("1d", "1w"):
-            raise ValueError(f"RWA frequency {freq!r} is not supported here")
-
         rwa_id = self._resolve_rwa_id(instrument)
         path = f"/rwas/{rwa_id}/market_chart"
         template = "/rwas/{id}/market_chart"
 
-        pad = timedelta(days=7 if freq == "1w" else 1) if field == "return" else timedelta(0)
-        q_start = _floor_day(start) - pad
-        ref_now = max(_ceil_day(end), _floor_day(self._now_fn()))
-        span_days = math.ceil((ref_now - q_start).total_seconds() / 86400.0)
-        days_param = str(DEFAULT_DAILY_LOOKBACK_DAYS) if span_days <= DEFAULT_DAILY_LOOKBACK_DAYS else "max"
+        if freq == "1h":
+            params = {"days": str(RWA_MAX_HOURLY_DAYS), "interval": "hourly"}
+        else:
+            pad = timedelta(days=7 if freq == "1w" else 1) if field == "return" else timedelta(0)
+            q_start = _floor_day(start) - pad
+            ref_now = max(_ceil_day(end), _floor_day(self._now_fn()))
+            span_days = math.ceil((ref_now - q_start).total_seconds() / 86400.0)
+            days_param = (
+                str(DEFAULT_DAILY_LOOKBACK_DAYS) if span_days <= DEFAULT_DAILY_LOOKBACK_DAYS else "max"
+            )
+            params = {"days": days_param, "interval": "daily"}
 
         resp = self._client.get_with_meta(
             path,
-            params={"days": days_param, "interval": "daily"},
+            params=params,
             endpoint_template=template,
         )
 
-        raw_pairs: list[Any] = []
-        if isinstance(resp.data, dict):
-            if field == "volume":
-                raw_pairs = (
-                    resp.data.get("tokenized_total_volumes")
-                    or resp.data.get("total_volumes")
-                    or []
-                )
-            else:
-                raw_pairs = (
-                    resp.data.get("tokenized_prices")
-                    or resp.data.get("prices")
-                    or []
-                )
-
+        raw_pairs = self._extract_rwa_pairs(resp.data, field=field)
         points = self._transform_raw_points(
             raw_pairs,
             field=field,
@@ -376,6 +415,54 @@ class CoinGeckoAdapter(Adapter):
                 sample=False,
             ),
         )
+
+    def _fetch_intraday_rwa_for_proxy(
+        self,
+        instrument: Instrument,
+        *,
+        start: datetime,
+        end: datetime,
+        include_recent_5m: bool,
+    ) -> Series:
+        hourly = self.fetch(instrument, field="price", freq="1h", start=start, end=end)
+        if not include_recent_5m:
+            return hourly
+
+        rwa_id = self._resolve_rwa_id(instrument)
+        resp_5m = self._client.get_with_meta(
+            f"/rwas/{rwa_id}/market_chart",
+            params={"days": "1"},
+            endpoint_template="/rwas/{id}/market_chart",
+        )
+        pts_5m = self._transform_raw_points(
+            self._extract_rwa_pairs(resp_5m.data, field="price"),
+            field="price",
+            freq="1h",
+            start=start,
+            end=end,
+        )
+        merged = dict(hourly.points)
+        merged.update(dict(pts_5m))
+        ordered_pts = sorted(merged.items(), key=lambda pair: pair[0])
+        prov = hourly.provenance.model_copy(deep=True)
+        prov.fetched_at = resp_5m.fetched_at
+        if ordered_pts:
+            prov.as_of = ordered_pts[-1][0]
+        return Series(
+            instrument_id=instrument.id,
+            field="price",
+            freq="1h",
+            points=ordered_pts,
+            provenance=prov,
+        )
+
+    @staticmethod
+    def _extract_rwa_pairs(data: Any, *, field: FieldName) -> list[Any]:
+        if not isinstance(data, dict):
+            return []
+        if field == "volume":
+            return data.get("tokenized_total_volumes") or data.get("total_volumes") or []
+        return data.get("tokenized_prices") or data.get("prices") or []
 
     def _fetch_coin_series(
         self,
