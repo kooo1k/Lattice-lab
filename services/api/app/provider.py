@@ -8,10 +8,13 @@ from typing import get_args
 from lattice_contracts.models import FieldName, Freq, Instrument, Series
 from lattice_data.adapters.base import Adapter
 from lattice_data.adapters.coingecko import CoinGeckoAdapter
+from lattice_data.adapters.fred import FredAdapter
 from lattice_data.coingecko_client import CoinGeckoAPIError, load_dotenv
+from lattice_data.fred_client import FredAPIError
 from lattice_data.recorded_fixtures import (
     RECORDED_AS_OF,
     make_recorded_coingecko_adapter,
+    make_recorded_fred_adapter,
 )
 
 _VALID_FIELDS: set[str] = set(get_args(FieldName))
@@ -145,7 +148,7 @@ class DataProvider:
                 )
             except ValueError as exc:
                 raise ApiError(400, "invalid_params", str(exc)) from exc
-            except CoinGeckoAPIError as exc:
+            except (CoinGeckoAPIError, FredAPIError) as exc:
                 status = 404 if exc.status_code == 404 else 502
                 raise ApiError(status, "upstream_error", str(exc)) from exc
 
@@ -162,9 +165,12 @@ _PROVIDERS: dict[bool, DataProvider] = {}
 
 def build_default_provider(*, fixture_mode: bool) -> DataProvider:
     if fixture_mode:
-        return DataProvider([make_recorded_coingecko_adapter()], fixture_mode=True)
+        return DataProvider(
+            [make_recorded_coingecko_adapter(), make_recorded_fred_adapter()],
+            fixture_mode=True,
+        )
     load_dotenv()
-    return DataProvider([CoinGeckoAdapter()], fixture_mode=False)
+    return DataProvider([CoinGeckoAdapter(), FredAdapter()], fixture_mode=False)
 
 
 def get_provider() -> DataProvider:

@@ -12,7 +12,9 @@ from pathlib import Path
 import httpx
 
 from lattice_data.adapters.coingecko import CoinGeckoAdapter
+from lattice_data.adapters.fred import FredAdapter
 from lattice_data.coingecko_client import CoinGeckoClient
+from lattice_data.fred_client import FredClient
 
 FIXTURES_ROOT = Path(__file__).resolve().parents[1] / "fixtures"
 RECORDED_AS_OF = datetime(2026, 12, 11, 14, 31, 0, tzinfo=UTC)
@@ -88,3 +90,36 @@ def make_recorded_coingecko_adapter(
         now_fn=lambda: RECORDED_AS_OF,
     )
     return CoinGeckoAdapter(client, now_fn=lambda: RECORDED_AS_OF)
+
+
+def make_recorded_fred_transport(
+    fixtures_dir: Path | None = None,
+) -> httpx.MockTransport:
+    """Create an httpx.MockTransport backed by services/data/fixtures/fred/."""
+    fred_dir = (fixtures_dir or FIXTURES_ROOT) / "fred"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/series/observations"):
+            series_id = (request.url.params.get("series_id") or "").upper()
+            target = fred_dir / f"{series_id}.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+        return httpx.Response(
+            404,
+            json={"error_code": 404, "error_message": f"No recorded FRED fixture for {request.url.path}"},
+        )
+
+    return httpx.MockTransport(handler)
+
+
+def make_recorded_fred_adapter(
+    fixtures_dir: Path | None = None,
+) -> FredAdapter:
+    """Build a FredAdapter backed by recorded responses under services/data/fixtures."""
+    client = FredClient(
+        api_key="recorded-fixture-mode",
+        transport=make_recorded_fred_transport(fixtures_dir),
+        now_fn=lambda: RECORDED_AS_OF,
+    )
+    return FredAdapter(client, now_fn=lambda: RECORDED_AS_OF)
+

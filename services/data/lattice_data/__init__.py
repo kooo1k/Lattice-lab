@@ -5,6 +5,11 @@ from lattice_data.adapters.coingecko import (
     RWA_MAX_HOURLY_DAYS,
     CoinGeckoAdapter,
 )
+from lattice_data.adapters.fred import (
+    FRED_INSTRUMENTS,
+    FredAdapter,
+    FredObservation,
+)
 from lattice_data.coingecko_client import (
     PRO_BASE_URL,
     CoinGeckoAPIError,
@@ -12,6 +17,13 @@ from lattice_data.coingecko_client import (
     CoinGeckoRateLimitError,
     CoinGeckoResponse,
     load_dotenv,
+)
+from lattice_data.fred_client import (
+    FRED_BASE_URL,
+    FredAPIError,
+    FredClient,
+    FredRateLimitError,
+    FredResponse,
 )
 from lattice_data.monday_open import (
     MONDAY_OPEN_ASSUMPTION,
@@ -24,6 +36,8 @@ from lattice_data.monday_open import (
 )
 
 __all__ = [
+    "FRED_BASE_URL",
+    "FRED_INSTRUMENTS",
     "MAJOR_COINS",
     "MONDAY_OPEN_ASSUMPTION",
     "PRO_BASE_URL",
@@ -34,6 +48,12 @@ __all__ = [
     "CoinGeckoClient",
     "CoinGeckoRateLimitError",
     "CoinGeckoResponse",
+    "FredAPIError",
+    "FredAdapter",
+    "FredClient",
+    "FredObservation",
+    "FredRateLimitError",
+    "FredResponse",
     "MondayOpenWindow",
     "ProxyMetric",
     "extract_monday_open_windows",
