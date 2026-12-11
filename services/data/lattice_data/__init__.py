@@ -34,8 +34,16 @@ from lattice_data.monday_open import (
     monday_open_proxy_series,
     nyse_holidays,
 )
+from lattice_data.storage import (
+    DEFAULT_DATA_DIR,
+    BackfillReport,
+    SeriesStore,
+    StoredObservation,
+    default_field_for_instrument,
+)
 
 __all__ = [
+    "DEFAULT_DATA_DIR",
     "FRED_BASE_URL",
     "FRED_INSTRUMENTS",
     "MAJOR_COINS",
@@ -43,6 +51,7 @@ __all__ = [
     "PRO_BASE_URL",
     "RWA_INSTRUMENTS",
     "RWA_MAX_HOURLY_DAYS",
+    "BackfillReport",
     "CoinGeckoAPIError",
     "CoinGeckoAdapter",
     "CoinGeckoClient",
@@ -56,6 +65,9 @@ __all__ = [
     "FredResponse",
     "MondayOpenWindow",
     "ProxyMetric",
+    "SeriesStore",
+    "StoredObservation",
+    "default_field_for_instrument",
     "extract_monday_open_windows",
     "is_nyse_trading_day",
     "load_dotenv",

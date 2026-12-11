@@ -16,6 +16,7 @@ from lattice_data.recorded_fixtures import (
     make_recorded_coingecko_adapter,
     make_recorded_fred_adapter,
 )
+from lattice_data.storage import SeriesStore
 
 _VALID_FIELDS: set[str] = set(get_args(FieldName))
 _VALID_FREQS: set[str] = set(get_args(Freq))
@@ -61,16 +62,18 @@ def parse_query_timestamp(raw: str | None, *, is_end: bool) -> datetime | None:
 
 
 class DataProvider:
-    """Resolves instruments and fetches series across configured source adapters."""
+    """Resolves instruments, reads/writes DuckDB+Parquet storage, and fetches via adapters."""
 
     def __init__(
         self,
         adapters: list[Adapter],
         *,
         fixture_mode: bool,
+        store: SeriesStore | None = None,
     ) -> None:
         self._adapters = list(adapters)
         self._fixture_mode = fixture_mode
+        self._store = store
         self._instrument_map: dict[str, tuple[Instrument, Adapter]] = {}
         for adapter in self._adapters:
             for inst in adapter.instruments():
@@ -85,6 +88,10 @@ class DataProvider:
     def adapters(self) -> list[Adapter]:
         return list(self._adapters)
 
+    @property
+    def store(self) -> SeriesStore | None:
+        return self._store
+
     def instruments(self) -> list[Instrument]:
         return [pair[0].model_copy(deep=True) for pair in self._instrument_map.values()]
 
@@ -98,6 +105,46 @@ class DataProvider:
             )
         return found
 
+    def load_or_fetch_series(
+        self,
+        instrument_id: str,
+        *,
+        field: FieldName,
+        freq: Freq,
+        start: datetime,
+        end: datetime,
+    ) -> Series:
+        """Load a series from DuckDB/Parquet if covered, else fetch from its adapter and store."""
+        inst, adapter = self.resolve_instrument(instrument_id)
+
+        if self._store is not None and self._store.covers_range(inst.id, field, freq, start, end):
+            stored = self._store.load_series(inst.id, field, freq, start, end)
+            if stored is not None:
+                return stored
+
+        try:
+            series = adapter.fetch(
+                inst,
+                field=field,
+                freq=freq,
+                start=start,
+                end=end,
+            )
+        except ValueError as exc:
+            raise ApiError(400, "invalid_params", str(exc)) from exc
+        except (CoinGeckoAPIError, FredAPIError) as exc:
+            status = 404 if exc.status_code == 404 else 502
+            raise ApiError(status, "upstream_error", str(exc)) from exc
+
+        if self._fixture_mode:
+            series = series.model_copy(deep=True)
+            series.provenance.sample = True
+
+        if self._store is not None and series.points:
+            self._store.put_series(series, requested_start=start, requested_end=end)
+
+        return series
+
     def get_series(
         self,
         *,
@@ -109,7 +156,11 @@ class DataProvider:
     ) -> list[Series]:
         ids = [part.strip() for part in ids_raw.split(",") if part.strip()]
         if not ids:
-            raise ApiError(400, "invalid_params", "Query parameter 'ids' must list at least one instrument id")
+            raise ApiError(
+                400,
+                "invalid_params",
+                "Query parameter 'ids' must list at least one instrument id",
+            )
         if field_raw not in _VALID_FIELDS:
             raise ApiError(
                 400,
@@ -135,29 +186,16 @@ class DataProvider:
                 f"Range 'from' ({start_dt.isoformat()}) must be <= 'to' ({end_dt.isoformat()})",
             )
 
-        results: list[Series] = []
-        for inst_id in ids:
-            inst, adapter = self.resolve_instrument(inst_id)
-            try:
-                series = adapter.fetch(
-                    inst,
-                    field=field_raw,
-                    freq=freq_raw,
-                    start=start_dt,
-                    end=end_dt,
-                )
-            except ValueError as exc:
-                raise ApiError(400, "invalid_params", str(exc)) from exc
-            except (CoinGeckoAPIError, FredAPIError) as exc:
-                status = 404 if exc.status_code == 404 else 502
-                raise ApiError(status, "upstream_error", str(exc)) from exc
-
-            if self._fixture_mode:
-                series = series.model_copy(deep=True)
-                series.provenance.sample = True
-            results.append(series)
-
-        return results
+        return [
+            self.load_or_fetch_series(
+                inst_id,
+                field=field_raw,  # type: ignore[arg-type]
+                freq=freq_raw,  # type: ignore[arg-type]
+                start=start_dt,
+                end=end_dt,
+            )
+            for inst_id in ids
+        ]
 
 
 _PROVIDERS: dict[bool, DataProvider] = {}
@@ -168,9 +206,14 @@ def build_default_provider(*, fixture_mode: bool) -> DataProvider:
         return DataProvider(
             [make_recorded_coingecko_adapter(), make_recorded_fred_adapter()],
             fixture_mode=True,
+            store=SeriesStore(prefix="fixture__"),
         )
     load_dotenv()
-    return DataProvider([CoinGeckoAdapter(), FredAdapter()], fixture_mode=False)
+    return DataProvider(
+        [CoinGeckoAdapter(), FredAdapter()],
+        fixture_mode=False,
+        store=SeriesStore(),
+    )
 
 
 def get_provider() -> DataProvider:
