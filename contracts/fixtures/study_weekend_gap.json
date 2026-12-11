@@ -1,0 +1,333 @@
+{
+ "studyId": "weekend_gap",
+ "params": {
+  "asset": "nvdax"
+ },
+ "range": {
+  "from": "2025-12-12T14:31:00Z",
+  "to": "2026-12-11T14:31:00Z"
+ },
+ "verdict": "significant",
+ "stats": [
+  {
+   "name": "beta",
+   "value": 0.71,
+   "ci": [
+    0.48,
+    0.94
+   ],
+   "p": 0.0001,
+   "q": null
+  },
+  {
+   "name": "walk_forward_hit",
+   "value": 0.66,
+   "ci": null,
+   "p": null,
+   "q": null
+  }
+ ],
+ "payload": {
+  "kind": "lens",
+  "lens": "scatter",
+  "title": "Weekend gap: NVDAx",
+  "data": {
+   "points": [
+    {
+     "x": -0.803,
+     "y": -1.77,
+     "group": "weekend"
+    },
+    {
+     "x": -1.32,
+     "y": -0.842,
+     "group": "weekend"
+    },
+    {
+     "x": -1.901,
+     "y": -1.807,
+     "group": "weekend"
+    },
+    {
+     "x": -4.961,
+     "y": -2.332,
+     "group": "weekend"
+    },
+    {
+     "x": -0.737,
+     "y": -1.345,
+     "group": "weekend"
+    },
+    {
+     "x": 1.974,
+     "y": 0.831,
+     "group": "weekend"
+    },
+    {
+     "x": 0.838,
+     "y": 2.17,
+     "group": "weekend"
+    },
+    {
+     "x": -1.322,
+     "y": 1.971,
+     "group": "weekend"
+    },
+    {
+     "x": -0.033,
+     "y": 2.575,
+     "group": "weekend"
+    },
+    {
+     "x": 1.665,
+     "y": 1.264,
+     "group": "weekend"
+    },
+    {
+     "x": -6.073,
+     "y": -4.027,
+     "group": "weekend"
+    },
+    {
+     "x": -0.274,
+     "y": 1.799,
+     "group": "weekend"
+    },
+    {
+     "x": 1.195,
+     "y": 0.687,
+     "group": "weekend"
+    },
+    {
+     "x": 1.501,
+     "y": -0.204,
+     "group": "weekend"
+    },
+    {
+     "x": 3.742,
+     "y": 2.808,
+     "group": "weekend"
+    },
+    {
+     "x": 2.497,
+     "y": 2.36,
+     "group": "weekend"
+    },
+    {
+     "x": 0.688,
+     "y": -0.59,
+     "group": "weekend"
+    },
+    {
+     "x": 0.664,
+     "y": -1.668,
+     "group": "weekend"
+    },
+    {
+     "x": 1.731,
+     "y": -0.639,
+     "group": "weekend"
+    },
+    {
+     "x": -1.187,
+     "y": 0.023,
+     "group": "weekend"
+    },
+    {
+     "x": -0.088,
+     "y": -1.049,
+     "group": "weekend"
+    },
+    {
+     "x": 1.994,
+     "y": 1.232,
+     "group": "weekend"
+    },
+    {
+     "x": 4.306,
+     "y": 3.334,
+     "group": "weekend"
+    },
+    {
+     "x": -0.35,
+     "y": 0.556,
+     "group": "weekend"
+    },
+    {
+     "x": -0.106,
+     "y": -0.511,
+     "group": "weekend"
+    },
+    {
+     "x": 0.437,
+     "y": 0.958,
+     "group": "weekend"
+    },
+    {
+     "x": 2.955,
+     "y": 0.941,
+     "group": "weekend"
+    },
+    {
+     "x": -0.067,
+     "y": -0.518,
+     "group": "weekend"
+    },
+    {
+     "x": 3.233,
+     "y": 0.963,
+     "group": "weekend"
+    },
+    {
+     "x": -2.127,
+     "y": -0.039,
+     "group": "weekend"
+    },
+    {
+     "x": -0.409,
+     "y": -0.326,
+     "group": "weekend"
+    },
+    {
+     "x": -0.436,
+     "y": -1.271,
+     "group": "weekend"
+    },
+    {
+     "x": 1.73,
+     "y": 0.77,
+     "group": "weekend"
+    },
+    {
+     "x": 2.3,
+     "y": 1.344,
+     "group": "weekend"
+    },
+    {
+     "x": -3.321,
+     "y": -1.447,
+     "group": "weekend"
+    },
+    {
+     "x": -2.013,
+     "y": -3.504,
+     "group": "weekend"
+    },
+    {
+     "x": 0.741,
+     "y": -0.822,
+     "group": "weekend"
+    },
+    {
+     "x": -1.449,
+     "y": -1.52,
+     "group": "weekend"
+    },
+    {
+     "x": -3.349,
+     "y": 0.914,
+     "group": "weekend"
+    },
+    {
+     "x": 2.285,
+     "y": 2.864,
+     "group": "weekend"
+    },
+    {
+     "x": 1.087,
+     "y": 0.627,
+     "group": "weekend"
+    },
+    {
+     "x": 1.085,
+     "y": 1.696,
+     "group": "weekend"
+    },
+    {
+     "x": -1.046,
+     "y": 1.932,
+     "group": "weekend"
+    },
+    {
+     "x": 2.264,
+     "y": 1.303,
+     "group": "weekend"
+    },
+    {
+     "x": -0.528,
+     "y": -0.851,
+     "group": "weekend"
+    },
+    {
+     "x": 2.412,
+     "y": 3.288,
+     "group": "weekend"
+    },
+    {
+     "x": -2.006,
+     "y": -0.782,
+     "group": "weekend"
+    },
+    {
+     "x": -1.879,
+     "y": -0.461,
+     "group": "weekend"
+    },
+    {
+     "x": 0.45,
+     "y": -0.341,
+     "group": "weekend"
+    },
+    {
+     "x": -1.545,
+     "y": 1.404,
+     "group": "weekend"
+    },
+    {
+     "x": 1.486,
+     "y": 3.278,
+     "group": "weekend"
+    },
+    {
+     "x": 0.572,
+     "y": 1.142,
+     "group": "weekend"
+    }
+   ],
+   "fits": [
+    {
+     "group": "weekend",
+     "slope": 0.71,
+     "intercept": 0.0,
+     "ci": [
+      0.48,
+      0.94
+     ]
+    }
+   ]
+  }
+ },
+ "method": {
+  "model": "weekend_gap",
+  "version": "0.1.0",
+  "formula": null,
+  "assumptions": [
+   {
+    "name": "Monday open proxy",
+    "ok": true,
+    "detail": "tokenized price at 09:35 ET; Friday close at 16:00 ET"
+   }
+  ]
+ },
+ "provenance": [
+  {
+   "source": "coingecko",
+   "endpoint": "/rwas/{id}/market_chart",
+   "fetchedAt": "2026-12-11T14:31:00Z",
+   "asOf": "2026-12-11T14:31:00Z",
+   "cleaning": [],
+   "sample": true
+  }
+ ],
+ "pythonSnippet": null
+}

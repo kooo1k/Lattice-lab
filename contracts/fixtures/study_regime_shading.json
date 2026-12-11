@@ -1,0 +1,71 @@
+{
+ "studyId": "regime_shading",
+ "params": {
+  "series": "btc,us10y_real,reserves"
+ },
+ "range": {
+  "from": "2025-12-12T14:31:00Z",
+  "to": "2026-12-11T14:31:00Z"
+ },
+ "verdict": null,
+ "stats": [],
+ "payload": {
+  "kind": "overlay",
+  "shading": [
+   {
+    "from": "2025-12-12T14:31:00Z",
+    "to": "2026-05-01T14:31:00Z",
+    "state": "calm",
+    "probability": 0.78
+   },
+   {
+    "from": "2026-05-02T14:31:00Z",
+    "to": "2026-10-25T14:31:00Z",
+    "state": "normal",
+    "probability": 0.64
+   },
+   {
+    "from": "2026-10-26T14:31:00Z",
+    "to": "2026-12-11T14:31:00Z",
+    "state": "stressed",
+    "probability": 0.81
+   }
+  ],
+  "markers": [
+   {
+    "t": "2026-10-30T14:31:00Z",
+    "label": "break 29 Oct",
+    "kind": "break"
+   }
+  ],
+  "lines": null
+ },
+ "method": {
+  "model": "regime_shading",
+  "version": "0.1.0",
+  "formula": null,
+  "assumptions": [
+   {
+    "name": "residuals stationary",
+    "ok": true,
+    "detail": "ADF p 0.01"
+   },
+   {
+    "name": "heteroskedasticity",
+    "ok": false,
+    "detail": "White p 0.004, so HAC errors are used"
+   }
+  ]
+ },
+ "provenance": [
+  {
+   "source": "derived",
+   "endpoint": "lattice_quant",
+   "fetchedAt": "2026-12-11T14:31:00Z",
+   "asOf": "2026-12-11T14:31:00Z",
+   "cleaning": [],
+   "sample": true
+  }
+ ],
+ "pythonSnippet": null
+}

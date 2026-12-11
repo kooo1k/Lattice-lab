@@ -1,0 +1,6 @@
+# Shared tools only. Agents add dependencies to their own service's requirements.txt, never here.
+pydantic>=2.8
+pytest>=8
+ruff>=0.6
+-r services/quant/requirements.txt
+-r services/data/requirements.txt

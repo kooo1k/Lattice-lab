@@ -1,0 +1,93 @@
+[
+ {
+  "id": "btc",
+  "symbol": "BTC",
+  "name": "Bitcoin",
+  "assetClass": "crypto",
+  "calendar": "24x7",
+  "ids": {
+   "coingecko": "bitcoin",
+   "solanaMint": null,
+   "fred": null,
+   "underlying": null
+  }
+ },
+ {
+  "id": "eth",
+  "symbol": "ETH",
+  "name": "Ether",
+  "assetClass": "crypto",
+  "calendar": "24x7",
+  "ids": {
+   "coingecko": "ethereum",
+   "solanaMint": null,
+   "fred": null,
+   "underlying": null
+  }
+ },
+ {
+  "id": "sol",
+  "symbol": "SOL",
+  "name": "Solana",
+  "assetClass": "crypto",
+  "calendar": "24x7",
+  "ids": {
+   "coingecko": "solana",
+   "solanaMint": null,
+   "fred": null,
+   "underlying": null
+  }
+ },
+ {
+  "id": "nvdax",
+  "symbol": "NVDAx",
+  "name": "Tokenized NVIDIA",
+  "assetClass": "tokenized_stock",
+  "calendar": "24x7",
+  "ids": {
+   "coingecko": null,
+   "solanaMint": null,
+   "fred": null,
+   "underlying": "NVDA"
+  }
+ },
+ {
+  "id": "tslax",
+  "symbol": "TSLAx",
+  "name": "Tokenized Tesla",
+  "assetClass": "tokenized_stock",
+  "calendar": "24x7",
+  "ids": {
+   "coingecko": null,
+   "solanaMint": null,
+   "fred": null,
+   "underlying": "TSLA"
+  }
+ },
+ {
+  "id": "us10y_real",
+  "symbol": "US10Y_real",
+  "name": "10-year TIPS yield",
+  "assetClass": "rate",
+  "calendar": "release",
+  "ids": {
+   "coingecko": null,
+   "solanaMint": null,
+   "fred": "DFII10",
+   "underlying": null
+  }
+ },
+ {
+  "id": "reserves",
+  "symbol": "Reserves",
+  "name": "Bank reserves at the Fed",
+  "assetClass": "liquidity",
+  "calendar": "release",
+  "ids": {
+   "coingecko": null,
+   "solanaMint": null,
+   "fred": "WRESBAL",
+   "underlying": null
+  }
+ }
+]

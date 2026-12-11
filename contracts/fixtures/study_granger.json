@@ -1,0 +1,62 @@
+{
+ "studyId": "granger",
+ "params": {
+  "x": "us10y_real",
+  "y": "btc",
+  "lag": 2.0
+ },
+ "range": {
+  "from": "2025-12-12T14:31:00Z",
+  "to": "2026-12-11T14:31:00Z"
+ },
+ "verdict": "significant",
+ "stats": [
+  {
+   "name": "F",
+   "value": 4.1,
+   "ci": null,
+   "p": 0.017,
+   "q": 0.031
+  }
+ ],
+ "payload": {
+  "kind": "test",
+  "question": "Do past yield moves improve the BTC forecast?",
+  "statistic": {
+   "name": "F",
+   "value": 4.1
+  },
+  "p": 0.017,
+  "q": 0.031,
+  "verdict": "significant",
+  "note": null
+ },
+ "method": {
+  "model": "granger",
+  "version": "0.1.0",
+  "formula": null,
+  "assumptions": [
+   {
+    "name": "residuals stationary",
+    "ok": true,
+    "detail": "ADF p 0.01"
+   },
+   {
+    "name": "heteroskedasticity",
+    "ok": false,
+    "detail": "White p 0.004, so HAC errors are used"
+   }
+  ]
+ },
+ "provenance": [
+  {
+   "source": "derived",
+   "endpoint": "lattice_quant",
+   "fetchedAt": "2026-12-11T14:31:00Z",
+   "asOf": "2026-12-11T14:31:00Z",
+   "cleaning": [],
+   "sample": true
+  }
+ ],
+ "pythonSnippet": null
+}

@@ -1,0 +1,38 @@
+[
+ {
+  "source": "coingecko",
+  "status": "live",
+  "lastSuccess": "2026-12-11T14:31:00Z",
+  "freshnessSeconds": 4.0,
+  "usagePct": 31.0,
+  "feeds": [
+   "prices",
+   "onchain pools",
+   "RWA",
+   "wallets"
+  ]
+ },
+ {
+  "source": "fred",
+  "status": "live",
+  "lastSuccess": "2026-12-11T14:31:00Z",
+  "freshnessSeconds": 3600.0,
+  "usagePct": 2.0,
+  "feeds": [
+   "DFII10",
+   "DGS10",
+   "WRESBAL"
+  ]
+ },
+ {
+  "source": "solana",
+  "status": "live",
+  "lastSuccess": "2026-12-11T14:31:00Z",
+  "freshnessSeconds": 1.0,
+  "usagePct": null,
+  "feeds": [
+   "wallet sign-in",
+   "Actions"
+  ]
+ }
+]

@@ -1,0 +1,170 @@
+[
+ {
+  "id": "rolling_beta",
+  "name": "Rolling beta with HAC errors",
+  "category": "time_series",
+  "placement": "pane",
+  "question": "How much does Y move per unit of X right now?",
+  "method": "OLS \u00b7 Newey-West \u00b7 95% CI",
+  "inputs": [
+   {
+    "name": "x",
+    "kind": "instrument",
+    "default": "us10y_real",
+    "options": null
+   },
+   {
+    "name": "y",
+    "kind": "instrument",
+    "default": "btc",
+    "options": null
+   },
+   {
+    "name": "window",
+    "kind": "window",
+    "default": "60D",
+    "options": null
+   }
+  ]
+ },
+ {
+  "id": "regime_shading",
+  "name": "Regime shading",
+  "category": "overlay",
+  "placement": "overlay",
+  "question": "Which market state was in force on each day?",
+  "method": "3-state Markov-switching",
+  "inputs": [
+   {
+    "name": "x",
+    "kind": "instrument",
+    "default": "us10y_real",
+    "options": null
+   },
+   {
+    "name": "y",
+    "kind": "instrument",
+    "default": "btc",
+    "options": null
+   },
+   {
+    "name": "window",
+    "kind": "window",
+    "default": "60D",
+    "options": null
+   }
+  ]
+ },
+ {
+  "id": "regime_scatter",
+  "name": "Regime-split sensitivity",
+  "category": "lens",
+  "placement": "lens",
+  "question": "Is the sensitivity different in stressed periods?",
+  "method": "OLS by regime \u00b7 Chow test",
+  "inputs": [
+   {
+    "name": "x",
+    "kind": "instrument",
+    "default": "us10y_real",
+    "options": null
+   },
+   {
+    "name": "y",
+    "kind": "instrument",
+    "default": "btc",
+    "options": null
+   },
+   {
+    "name": "window",
+    "kind": "window",
+    "default": "60D",
+    "options": null
+   }
+  ]
+ },
+ {
+  "id": "corr_surface",
+  "name": "Correlation term-structure surface",
+  "category": "lens",
+  "placement": "lens",
+  "question": "How does the link differ across horizons and time?",
+  "method": "rho_w(t), w = 7..180D",
+  "inputs": [
+   {
+    "name": "x",
+    "kind": "instrument",
+    "default": "us10y_real",
+    "options": null
+   },
+   {
+    "name": "y",
+    "kind": "instrument",
+    "default": "btc",
+    "options": null
+   },
+   {
+    "name": "window",
+    "kind": "window",
+    "default": "60D",
+    "options": null
+   }
+  ]
+ },
+ {
+  "id": "granger",
+  "name": "Granger causality",
+  "category": "test",
+  "placement": "test",
+  "question": "Does X help forecast Y beyond Y's own past?",
+  "method": "VAR lag by BIC \u00b7 F-test",
+  "inputs": [
+   {
+    "name": "x",
+    "kind": "instrument",
+    "default": "us10y_real",
+    "options": null
+   },
+   {
+    "name": "y",
+    "kind": "instrument",
+    "default": "btc",
+    "options": null
+   },
+   {
+    "name": "window",
+    "kind": "window",
+    "default": "60D",
+    "options": null
+   }
+  ]
+ },
+ {
+  "id": "weekend_gap",
+  "name": "Weekend gap",
+  "category": "lens",
+  "placement": "lens",
+  "question": "Does weekend tokenized trading predict Monday's open?",
+  "method": "OLS \u00b7 walk-forward hit rate",
+  "inputs": [
+   {
+    "name": "x",
+    "kind": "instrument",
+    "default": "us10y_real",
+    "options": null
+   },
+   {
+    "name": "y",
+    "kind": "instrument",
+    "default": "btc",
+    "options": null
+   },
+   {
+    "name": "window",
+    "kind": "window",
+    "default": "60D",
+    "options": null
+   }
+  ]
+ }
+]

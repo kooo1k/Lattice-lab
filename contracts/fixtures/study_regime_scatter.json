@@ -1,0 +1,691 @@
+{
+ "studyId": "regime_scatter",
+ "params": {
+  "x": "us10y_real",
+  "y": "btc"
+ },
+ "range": {
+  "from": "2025-12-12T14:31:00Z",
+  "to": "2026-12-11T14:31:00Z"
+ },
+ "verdict": "significant",
+ "stats": [
+  {
+   "name": "beta_stressed",
+   "value": -3.4,
+   "ci": [
+    -4.6,
+    -2.2
+   ],
+   "p": null,
+   "q": null
+  },
+  {
+   "name": "beta_calm",
+   "value": -0.9,
+   "ci": [
+    -1.7,
+    -0.1
+   ],
+   "p": null,
+   "q": null
+  }
+ ],
+ "payload": {
+  "kind": "lens",
+  "lens": "scatter",
+  "title": "Regime-split sensitivity",
+  "data": {
+   "points": [
+    {
+     "x": 1.94,
+     "y": -2.454,
+     "group": "stressed"
+    },
+    {
+     "x": -9.733,
+     "y": -0.351,
+     "group": "calm"
+    },
+    {
+     "x": -7.045,
+     "y": -0.15,
+     "group": "calm"
+    },
+    {
+     "x": 4.273,
+     "y": -3.879,
+     "group": "stressed"
+    },
+    {
+     "x": 3.531,
+     "y": 0.291,
+     "group": "calm"
+    },
+    {
+     "x": -0.75,
+     "y": 0.819,
+     "group": "calm"
+    },
+    {
+     "x": -8.55,
+     "y": 1.95,
+     "group": "stressed"
+    },
+    {
+     "x": -1.857,
+     "y": -1.051,
+     "group": "calm"
+    },
+    {
+     "x": -3.394,
+     "y": 0.047,
+     "group": "calm"
+    },
+    {
+     "x": 3.184,
+     "y": 0.927,
+     "group": "stressed"
+    },
+    {
+     "x": 11.289,
+     "y": -3.757,
+     "group": "calm"
+    },
+    {
+     "x": 1.085,
+     "y": 0.357,
+     "group": "calm"
+    },
+    {
+     "x": -3.897,
+     "y": -0.131,
+     "group": "stressed"
+    },
+    {
+     "x": -5.853,
+     "y": 1.568,
+     "group": "calm"
+    },
+    {
+     "x": -0.28,
+     "y": -0.94,
+     "group": "calm"
+    },
+    {
+     "x": -0.884,
+     "y": -0.096,
+     "group": "stressed"
+    },
+    {
+     "x": -5.758,
+     "y": -0.734,
+     "group": "calm"
+    },
+    {
+     "x": 0.582,
+     "y": -0.942,
+     "group": "calm"
+    },
+    {
+     "x": -5.755,
+     "y": 4.565,
+     "group": "stressed"
+    },
+    {
+     "x": 5.561,
+     "y": 0.138,
+     "group": "calm"
+    },
+    {
+     "x": 5.313,
+     "y": -0.935,
+     "group": "calm"
+    },
+    {
+     "x": 5.424,
+     "y": -3.605,
+     "group": "stressed"
+    },
+    {
+     "x": -2.37,
+     "y": -1.448,
+     "group": "calm"
+    },
+    {
+     "x": 2.573,
+     "y": -0.632,
+     "group": "calm"
+    },
+    {
+     "x": -0.66,
+     "y": 0.22,
+     "group": "stressed"
+    },
+    {
+     "x": -1.944,
+     "y": 0.134,
+     "group": "calm"
+    },
+    {
+     "x": -1.696,
+     "y": 0.099,
+     "group": "calm"
+    },
+    {
+     "x": -6.499,
+     "y": 0.857,
+     "group": "stressed"
+    },
+    {
+     "x": -7.219,
+     "y": 0.72,
+     "group": "calm"
+    },
+    {
+     "x": 3.972,
+     "y": -0.464,
+     "group": "calm"
+    },
+    {
+     "x": -0.956,
+     "y": 2.455,
+     "group": "stressed"
+    },
+    {
+     "x": 1.082,
+     "y": 1.563,
+     "group": "calm"
+    },
+    {
+     "x": 5.009,
+     "y": -0.664,
+     "group": "calm"
+    },
+    {
+     "x": -8.666,
+     "y": 2.31,
+     "group": "stressed"
+    },
+    {
+     "x": -3.921,
+     "y": 0.365,
+     "group": "calm"
+    },
+    {
+     "x": 0.877,
+     "y": -0.642,
+     "group": "calm"
+    },
+    {
+     "x": 1.96,
+     "y": -1.988,
+     "group": "stressed"
+    },
+    {
+     "x": -1.885,
+     "y": 0.151,
+     "group": "calm"
+    },
+    {
+     "x": 5.146,
+     "y": -1.495,
+     "group": "calm"
+    },
+    {
+     "x": 1.052,
+     "y": 0.541,
+     "group": "stressed"
+    },
+    {
+     "x": -6.067,
+     "y": 0.562,
+     "group": "calm"
+    },
+    {
+     "x": -4.654,
+     "y": 0.728,
+     "group": "calm"
+    },
+    {
+     "x": 4.027,
+     "y": -1.936,
+     "group": "stressed"
+    },
+    {
+     "x": 2.319,
+     "y": -0.905,
+     "group": "calm"
+    },
+    {
+     "x": -9.495,
+     "y": 0.172,
+     "group": "calm"
+    },
+    {
+     "x": 6.739,
+     "y": -3.129,
+     "group": "stressed"
+    },
+    {
+     "x": 2.99,
+     "y": -0.817,
+     "group": "calm"
+    },
+    {
+     "x": 6.717,
+     "y": -0.515,
+     "group": "calm"
+    },
+    {
+     "x": -1.919,
+     "y": 0.776,
+     "group": "stressed"
+    },
+    {
+     "x": -1.479,
+     "y": -1.066,
+     "group": "calm"
+    },
+    {
+     "x": -5.632,
+     "y": 0.669,
+     "group": "calm"
+    },
+    {
+     "x": 12.685,
+     "y": -7.324,
+     "group": "stressed"
+    },
+    {
+     "x": -0.877,
+     "y": -0.46,
+     "group": "calm"
+    },
+    {
+     "x": 7.938,
+     "y": -1.122,
+     "group": "calm"
+    },
+    {
+     "x": -3.236,
+     "y": -2.0,
+     "group": "stressed"
+    },
+    {
+     "x": 0.819,
+     "y": -0.006,
+     "group": "calm"
+    },
+    {
+     "x": -8.357,
+     "y": 1.038,
+     "group": "calm"
+    },
+    {
+     "x": -1.914,
+     "y": 0.528,
+     "group": "stressed"
+    },
+    {
+     "x": 4.919,
+     "y": -0.913,
+     "group": "calm"
+    },
+    {
+     "x": -6.259,
+     "y": 0.34,
+     "group": "calm"
+    },
+    {
+     "x": 5.361,
+     "y": -3.75,
+     "group": "stressed"
+    },
+    {
+     "x": 1.686,
+     "y": -0.425,
+     "group": "calm"
+    },
+    {
+     "x": -5.22,
+     "y": 0.066,
+     "group": "calm"
+    },
+    {
+     "x": -2.508,
+     "y": 1.17,
+     "group": "stressed"
+    },
+    {
+     "x": -2.295,
+     "y": -0.836,
+     "group": "calm"
+    },
+    {
+     "x": -0.248,
+     "y": 0.239,
+     "group": "calm"
+    },
+    {
+     "x": -2.681,
+     "y": 1.323,
+     "group": "stressed"
+    },
+    {
+     "x": -4.136,
+     "y": 0.319,
+     "group": "calm"
+    },
+    {
+     "x": -1.523,
+     "y": -0.231,
+     "group": "calm"
+    },
+    {
+     "x": -5.134,
+     "y": 2.979,
+     "group": "stressed"
+    },
+    {
+     "x": -6.448,
+     "y": -0.802,
+     "group": "calm"
+    },
+    {
+     "x": -0.241,
+     "y": 0.44,
+     "group": "calm"
+    },
+    {
+     "x": 4.414,
+     "y": -1.412,
+     "group": "stressed"
+    },
+    {
+     "x": -7.647,
+     "y": 1.081,
+     "group": "calm"
+    },
+    {
+     "x": 0.018,
+     "y": 0.343,
+     "group": "calm"
+    },
+    {
+     "x": -3.25,
+     "y": 0.28,
+     "group": "stressed"
+    },
+    {
+     "x": -4.886,
+     "y": 0.294,
+     "group": "calm"
+    },
+    {
+     "x": 4.267,
+     "y": 0.112,
+     "group": "calm"
+    },
+    {
+     "x": -2.591,
+     "y": 1.746,
+     "group": "stressed"
+    },
+    {
+     "x": 7.492,
+     "y": -0.623,
+     "group": "calm"
+    },
+    {
+     "x": -3.899,
+     "y": -0.942,
+     "group": "calm"
+    },
+    {
+     "x": 1.933,
+     "y": 0.072,
+     "group": "stressed"
+    },
+    {
+     "x": -1.136,
+     "y": 1.175,
+     "group": "calm"
+    },
+    {
+     "x": -3.77,
+     "y": 1.316,
+     "group": "calm"
+    },
+    {
+     "x": 2.938,
+     "y": -0.825,
+     "group": "stressed"
+    },
+    {
+     "x": -0.775,
+     "y": -1.318,
+     "group": "calm"
+    },
+    {
+     "x": 3.016,
+     "y": 0.523,
+     "group": "calm"
+    },
+    {
+     "x": -0.236,
+     "y": -0.139,
+     "group": "stressed"
+    },
+    {
+     "x": -5.429,
+     "y": -1.693,
+     "group": "calm"
+    },
+    {
+     "x": -0.51,
+     "y": 0.395,
+     "group": "calm"
+    },
+    {
+     "x": 0.26,
+     "y": -2.493,
+     "group": "stressed"
+    },
+    {
+     "x": 4.792,
+     "y": -1.684,
+     "group": "calm"
+    },
+    {
+     "x": -4.531,
+     "y": -0.082,
+     "group": "calm"
+    },
+    {
+     "x": -0.197,
+     "y": 2.116,
+     "group": "stressed"
+    },
+    {
+     "x": -8.609,
+     "y": 0.596,
+     "group": "calm"
+    },
+    {
+     "x": 3.257,
+     "y": -0.108,
+     "group": "calm"
+    },
+    {
+     "x": -5.407,
+     "y": 5.003,
+     "group": "stressed"
+    },
+    {
+     "x": -9.032,
+     "y": 2.41,
+     "group": "calm"
+    },
+    {
+     "x": -0.296,
+     "y": -0.061,
+     "group": "calm"
+    },
+    {
+     "x": 5.528,
+     "y": -2.642,
+     "group": "stressed"
+    },
+    {
+     "x": -7.622,
+     "y": -0.312,
+     "group": "calm"
+    },
+    {
+     "x": -5.44,
+     "y": -0.037,
+     "group": "calm"
+    },
+    {
+     "x": -3.716,
+     "y": 2.197,
+     "group": "stressed"
+    },
+    {
+     "x": -5.647,
+     "y": 0.966,
+     "group": "calm"
+    },
+    {
+     "x": 1.897,
+     "y": -0.106,
+     "group": "calm"
+    },
+    {
+     "x": -4.037,
+     "y": 3.239,
+     "group": "stressed"
+    },
+    {
+     "x": -3.608,
+     "y": -0.306,
+     "group": "calm"
+    },
+    {
+     "x": 2.917,
+     "y": -0.365,
+     "group": "calm"
+    },
+    {
+     "x": -3.778,
+     "y": 2.711,
+     "group": "stressed"
+    },
+    {
+     "x": 2.164,
+     "y": 0.292,
+     "group": "calm"
+    },
+    {
+     "x": -4.857,
+     "y": 1.488,
+     "group": "calm"
+    },
+    {
+     "x": -6.061,
+     "y": 3.108,
+     "group": "stressed"
+    },
+    {
+     "x": -9.177,
+     "y": 0.713,
+     "group": "calm"
+    },
+    {
+     "x": 9.306,
+     "y": -0.679,
+     "group": "calm"
+    },
+    {
+     "x": -1.601,
+     "y": -0.951,
+     "group": "stressed"
+    },
+    {
+     "x": 1.22,
+     "y": -1.607,
+     "group": "calm"
+    },
+    {
+     "x": -0.155,
+     "y": 0.539,
+     "group": "calm"
+    },
+    {
+     "x": 0.8,
+     "y": -0.415,
+     "group": "stressed"
+    },
+    {
+     "x": 0.248,
+     "y": 0.251,
+     "group": "calm"
+    },
+    {
+     "x": 9.541,
+     "y": -2.558,
+     "group": "calm"
+    }
+   ],
+   "fits": [
+    {
+     "group": "stressed",
+     "slope": -0.41,
+     "intercept": 0.0,
+     "ci": [
+      -0.55,
+      -0.26
+     ]
+    },
+    {
+     "group": "calm",
+     "slope": -0.11,
+     "intercept": 0.0,
+     "ci": [
+      -0.2,
+      -0.01
+     ]
+    }
+   ]
+  }
+ },
+ "method": {
+  "model": "regime_scatter",
+  "version": "0.1.0",
+  "formula": null,
+  "assumptions": [
+   {
+    "name": "residuals stationary",
+    "ok": true,
+    "detail": "ADF p 0.01"
+   },
+   {
+    "name": "heteroskedasticity",
+    "ok": false,
+    "detail": "White p 0.004, so HAC errors are used"
+   }
+  ]
+ },
+ "provenance": [
+  {
+   "source": "derived",
+   "endpoint": "lattice_quant",
+   "fetchedAt": "2026-12-11T14:31:00Z",
+   "asOf": "2026-12-11T14:31:00Z",
+   "cleaning": [],
+   "sample": true
+  }
+ ],
+ "pythonSnippet": null
+}
