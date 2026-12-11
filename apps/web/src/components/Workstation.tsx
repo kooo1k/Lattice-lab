@@ -4,7 +4,8 @@ import type { Instrument, Placement, Provenance, Series, StudyResult } from '@co
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError, type Range } from '@/lib/api';
-import { buildChartModel, seriesToPane, type ChartPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
+import { createHoverStore } from '@/lib/bottomTabs';
+import { buildChartModel, seriesToPane, unionTimes, type ChartPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
 import { buildRegistry, describePayload, PLACEMENT_HINT, PLACEMENT_LABEL, PLACEMENTS, splitResults, type Registry } from '@/lib/registry';
 import { formatDay, lastDays, secToIso } from '@/lib/time';
 import { countByCategory, type CategoryFilter } from '@/lib/catalogue';
@@ -13,7 +14,8 @@ import { AnalysisCatalogue } from './AnalysisCatalogue';
 import { LensPanel, type LensTab } from './LensPanel';
 import { useReportProvenance } from './ProvenanceProvider';
 import type { SelectedRange } from './StackedChart';
-import { TestRow, VerdictBadge } from './StudyResultView';
+import { BottomPanel } from './BottomPanel';
+import { VerdictBadge } from './StudyResultView';
 import { useWorkspace } from './useWorkspace';
 
 const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
@@ -99,7 +101,6 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
     [items, runs],
   );
   const split = useMemo(() => splitResults(results.map((r) => r.result)), [results]);
-  const keyOf = useMemo(() => new Map(results.map((r) => [r.result, r.key])), [results]);
 
   // Only pane and overlay results feed the chart. Keep the model (and so the chart) unchanged when only lens or
   // test results change, e.g. after a range selection, so the chart is not rebuilt under the pointer.
@@ -148,6 +149,24 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   useReportProvenance('workstation', provenance);
 
   const onSelect = useCallback((sel: SelectedRange | null) => dispatch({ type: 'select', range: sel }), [dispatch]);
+  const [hover] = useState(createHoverStore);
+  const nameOf = useCallback(
+    (i: ItemRef) => (i.source === 'series' ? `${symbol(i.instrumentId)} ${i.field}` : (reg?.byId.get(i.studyId)?.name ?? i.studyId)),
+    [symbol, reg],
+  );
+  const cleaning = useMemo(
+    () =>
+      items.flatMap((i) => {
+        const run = runs[i.key];
+        if (run?.status !== 'ok') return [];
+        return [{ usedBy: nameOf(i), provenance: run.value.kind === 'series' ? [run.value.series.provenance] : run.value.result.provenance }];
+      }),
+    [items, runs, nameOf],
+  );
+  const lastT = useMemo(() => {
+    const ts = unionTimes(model);
+    return ts.length ? ts[ts.length - 1] : null;
+  }, [model]);
   const openCatalogue = useCallback((category: CategoryFilter = 'all') => setCatalogue({ open: true, category }), []);
   const closeCatalogue = useCallback(() => setCatalogue((c) => ({ ...c, open: false })), []);
   const onAdd = useCallback((ref: StudyRef) => dispatch({ type: 'add', ref }), [dispatch]);
@@ -180,9 +199,11 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const r = registry.value;
   const pairItem = items.find((i): i is Extract<ItemRef, { source: 'study' }> => i.source === 'study' && 'y' in i.params && 'x' in i.params);
   const days = selection ? Math.round((selection.to - selection.from) / 86400) : null;
-  const nameOf = (i: ItemRef) => (i.source === 'series' ? `${symbol(i.instrumentId)} ${i.field}` : (r.byId.get(i.studyId)?.name ?? i.studyId));
   const subOf = (i: ItemRef) => (i.source === 'series' ? `GET /series · ${i.field} ${i.freq}` : (r.byId.get(i.studyId)?.method ?? ''));
-  const testErrors = items.filter((i) => i.placement === 'test' && runs[i.key]?.status === 'error');
+  const testErrors = items.flatMap((i) => {
+    const run = runs[i.key];
+    return i.placement === 'test' && run?.status === 'error' ? [{ key: i.key, id: i.source === 'study' ? i.studyId : 'series', error: run.error }] : [];
+  });
 
   return (
     <div className="ws">
@@ -256,39 +277,23 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
               panes={model}
               selection={selection}
               onSelect={onSelect}
+              onHover={hover.set}
               stretch={doc.layout.paneStretch}
               onStretchChange={onStretch}
             />
           </div>
-          <section className="bottom" aria-label="Tests">
-            <div className="bottom-head">
-              <span className="tab is-active">Tests</span>
-              <span className="mono muted">{selection ? 'on the selected range' : 'on the full window'}</span>
-            </div>
-            <div role="table" className="tests">
-              <div className="test-row mono head" role="row">
-                <span role="columnheader">Test</span>
-                <span role="columnheader">Question</span>
-                <span role="columnheader">Statistic</span>
-                <span role="columnheader">p / q</span>
-                <span role="columnheader" className="right">
-                  Verdict
-                </span>
-              </div>
-              {split.tests.map((t) => (
-                <TestRow key={keyOf.get(t)} result={t} />
-              ))}
-              {testErrors.map((i) => (
-                <div key={i.key} className="test-row mono error" role="row">
-                  <span role="cell">{i.source === 'study' ? i.studyId : i.key}</span>
-                  <span role="cell" className="span-rest">
-                    {(runs[i.key] as { error: string }).error}
-                  </span>
-                </div>
-              ))}
-              {items.every((i) => i.placement !== 'test') && <div className="muted small pad">No tests in this workspace.</div>}
-            </div>
-          </section>
+          <BottomPanel
+            tab={doc.layout.bottomTab}
+            onTab={(tab) => dispatch({ type: 'bottomTab', tab })}
+            tests={split.tests}
+            testErrors={testErrors}
+            hasTests={items.some((i) => i.placement === 'test')}
+            selected={selection != null}
+            model={model}
+            hover={hover}
+            fallbackT={selection?.to ?? lastT}
+            cleaning={cleaning}
+          />
         </main>
 
         <LensPanel

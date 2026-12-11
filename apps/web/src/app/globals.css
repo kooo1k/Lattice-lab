@@ -114,7 +114,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .bottom-head { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid #161c22; }
 .tab { padding: 4px 10px; border-radius: 5px; font-size: 11px; color: var(--muted); }
 .tab.is-active { background: #1e2a36; color: var(--text); }
-.tests { overflow: auto; padding: 0 10px; }
+.tests { padding: 0 10px; }
 .test-row {
   display: grid; grid-template-columns: 160px minmax(0, 1fr) 120px 140px 110px; gap: 8px;
   padding: 6px 0; border-top: 1px solid #161c22; align-items: center;
@@ -238,3 +238,21 @@ th { color: var(--dim); font-weight: 400; }
 .assumptions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; color: var(--text-2); }
 .assumptions .ok { color: #6fd3a9; }
 .assumptions .warn { color: var(--orange-soft); font-weight: 600; }
+
+/* Bottom tabs (BL-08) */
+.bottom-tabs { display: flex; gap: 2px; }
+.bottom-tabs .tab { border: 0; background: transparent; display: inline-flex; align-items: center; gap: 6px; }
+.bottom-tabs .tab[aria-selected='true'] { background: #1e2a36; color: var(--text); }
+.bottom-tabs .tab:hover { color: var(--text); }
+.tab-count { font-size: 10px; color: var(--dim); }
+.bottom-head { justify-content: space-between; }
+.bottom-body { flex: 1; min-height: 0; overflow: auto; }
+.datawin { padding: 6px 10px; }
+.datawin-head { display: flex; gap: 12px; padding-bottom: 6px; }
+.datawin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; }
+.datawin-row { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; border-bottom: 1px solid #161c22; }
+.datawin-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cleanlog { padding: 0 10px; font-size: 11px; }
+.clean-row { display: grid; grid-template-columns: 150px 50px minmax(0, 1.6fr) minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; padding: 5px 0; border-top: 1px solid #161c22; align-items: baseline; }
+.clean-row.head { color: var(--dim); border-top: 0; }
+.datawin-row > .right { white-space: nowrap; flex: 0 0 auto; }
