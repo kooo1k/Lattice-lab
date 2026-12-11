@@ -410,7 +410,8 @@ export function StackedChart({
     });
 
     // Drag to select a range on the shared time axis.
-    const indexAt = (clientX: number): number | null => {
+    /** Bar index under clientX. With clamp, a pointer past either edge snaps to the first or last bar. */
+    const indexAt = (clientX: number, clamp = false): number | null => {
       const rect = el.getBoundingClientRect();
       let left = 0;
       chart.panes().forEach((_, i) => {
@@ -420,8 +421,10 @@ export function StackedChart({
           /* pane without a left scale */
         }
       });
-      const x = clientX - rect.left - left;
-      if (x < 0 || x > chart.timeScale().width()) return null;
+      const w = chart.timeScale().width();
+      let x = clientX - rect.left - left;
+      if (clamp) x = Math.max(0, Math.min(w, x));
+      else if (x < 0 || x > w) return null;
       const logical = chart.timeScale().coordinateToLogical(x);
       if (logical == null || times.length === 0) return null;
       return Math.max(0, Math.min(times.length - 1, Math.round(logical)));
@@ -451,7 +454,7 @@ export function StackedChart({
       if (!moved && Math.abs(e.clientX - start.x) < 4) return;
       moved = true;
       setDragging(true);
-      const i = indexAt(Math.max(el.getBoundingClientRect().left, e.clientX)) ?? start.i;
+      const i = indexAt(e.clientX, true) ?? start.i;
       const sel = live(start.i, i);
       for (const p of prims) p.setSelection(sel);
     };
@@ -470,7 +473,7 @@ export function StackedChart({
       }
       if (!start) return;
       if (moved) {
-        const i = indexAt(e.clientX) ?? start.i;
+        const i = indexAt(e.clientX, true) ?? start.i;
         const sel = live(start.i, i);
         if (sel.to > sel.from) onSelectRef.current?.(sel);
         else for (const p of prims) p.setSelection(selectionRef.current);

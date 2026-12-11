@@ -4,15 +4,16 @@ import type { Instrument, Placement, Provenance, Series, StudyResult } from '@co
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError, type Range } from '@/lib/api';
-import { buildChartModel, seriesToPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
+import { buildChartModel, seriesToPane, type ChartPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
 import { buildRegistry, describePayload, PLACEMENT_HINT, PLACEMENT_LABEL, PLACEMENTS, splitResults, type Registry } from '@/lib/registry';
 import { formatDay, lastDays, secToIso } from '@/lib/time';
 import { countByCategory, type CategoryFilter } from '@/lib/catalogue';
 import type { ItemRef, StudyRef } from '@/lib/workspace';
 import { AnalysisCatalogue } from './AnalysisCatalogue';
+import { LensPanel, type LensTab } from './LensPanel';
 import { useReportProvenance } from './ProvenanceProvider';
 import type { SelectedRange } from './StackedChart';
-import { StudyResultView, TestRow, VerdictBadge } from './StudyResultView';
+import { TestRow, VerdictBadge } from './StudyResultView';
 import { useWorkspace } from './useWorkspace';
 
 const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
@@ -100,23 +101,39 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const split = useMemo(() => splitResults(results.map((r) => r.result)), [results]);
   const keyOf = useMemo(() => new Map(results.map((r) => [r.result, r.key])), [results]);
 
-  const model = useMemo(() => {
-    const panes: PaneSource[] = [];
-    const overlays: OverlaySource[] = [];
+  // Only pane and overlay results feed the chart. Keep the model (and so the chart) unchanged when only lens or
+  // test results change, e.g. after a range selection, so the chart is not rebuilt under the pointer.
+  const chartInputs = useMemo(() => {
+    const out: { item: ItemRef; value: RunValue }[] = [];
     for (const i of items) {
       const r = runs[i.key];
       if (r?.status !== 'ok') continue;
-      if (r.value.kind === 'series') {
-        panes.push({ ...seriesToPane(r.value.series, symbol(i.source === 'series' ? i.instrumentId : '')), id: i.key });
+      if (r.value.kind === 'series' || r.value.result.payload.kind === 'pane' || r.value.result.payload.kind === 'overlay')
+        out.push({ item: i, value: r.value });
+    }
+    return out;
+  }, [items, runs]);
+  const modelCache = useRef<{ deps: unknown[]; model: ChartPane[] } | null>(null);
+  const model = useMemo(() => {
+    const deps: unknown[] = [symbol, ...chartInputs.flatMap(({ item, value }) => [item, value])];
+    const prev = modelCache.current;
+    if (prev && prev.deps.length === deps.length && prev.deps.every((d, k) => d === deps[k])) return prev.model;
+    const panes: PaneSource[] = [];
+    const overlays: OverlaySource[] = [];
+    for (const { item: i, value } of chartInputs) {
+      if (value.kind === 'series') {
+        panes.push({ ...seriesToPane(value.series, symbol(i.source === 'series' ? i.instrumentId : '')), id: i.key });
         continue;
       }
-      const res = r.value.result;
+      const res = value.result;
       if (res.payload.kind === 'pane') panes.push({ id: i.key, studyId: res.studyId, payload: res.payload });
       else if (res.payload.kind === 'overlay')
         overlays.push({ studyId: res.studyId, payload: res.payload, target: i.source === 'study' ? i.target : undefined });
     }
-    return buildChartModel(panes, overlays);
-  }, [items, runs, symbol]);
+    const built = buildChartModel(panes, overlays);
+    modelCache.current = { deps, model: built };
+    return built;
+  }, [chartInputs, symbol]);
 
   const provenance = useMemo(() => {
     const all: Provenance[] = [];
@@ -135,6 +152,19 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const closeCatalogue = useCallback(() => setCatalogue((c) => ({ ...c, open: false })), []);
   const onAdd = useCallback((ref: StudyRef) => dispatch({ type: 'add', ref }), [dispatch]);
   const activeKeys = useMemo(() => new Set(items.map((i) => i.key)), [items]);
+  const lensTabs = useMemo<LensTab[]>(
+    () =>
+      items
+        .filter((i) => i.placement === 'lens')
+        .map((i) => {
+          const run = runs[i.key];
+          const name = i.source === 'study' ? (reg?.byId.get(i.studyId)?.name ?? i.studyId) : i.key;
+          if (run?.status === 'ok' && run.value.kind === 'study') return { key: i.key, name, run: { status: 'ok', result: run.value.result } };
+          if (run?.status === 'error') return { key: i.key, name, run: { status: 'error', error: run.error } };
+          return { key: i.key, name, run: { status: 'loading' } };
+        }),
+    [items, runs, reg],
+  );
   const onStretch = useCallback((stretch: Record<string, number>) => dispatch({ type: 'paneStretch', stretch }), [dispatch]);
 
   if (registry.status === 'loading') return <div className="state">Loading the study catalogue…</div>;
@@ -261,15 +291,13 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
           </section>
         </main>
 
-        <aside className="lens" aria-label="Lens results">
-          <div className="side-head">Lenses {selection && <span className="muted">· selected range</span>}</div>
-          <div className="lens-list">
-            {split.lenses.map((l) => (
-              <StudyResultView key={keyOf.get(l)} result={l} />
-            ))}
-            {split.lenses.length === 0 && <div className="muted small pad">No lens results yet.</div>}
-          </div>
-        </aside>
+        <LensPanel
+          tabs={lensTabs}
+          active={doc.lensTab}
+          onTab={(key) => dispatch({ type: 'lensTab', key })}
+          onAdd={() => openCatalogue('lens')}
+          selected={selection != null}
+        />
       </div>
       <AnalysisCatalogue
         open={catalogue.open}
