@@ -13,6 +13,7 @@ from lattice_contracts.models import (
     StudyResult,
 )
 from numpy.typing import ArrayLike
+from scipy.stats import norm
 
 from lattice_quant.helpers import positive_integer
 from lattice_quant.registry import Model, ModelContext, register
@@ -56,14 +57,44 @@ def run(ctx: ModelContext) -> StudyResult:
     window = ctx.params.get("window", "60D")
     points, lows, highs = [], [], []
     slices = window_slices(frame.index, window, 30)
+    # Batch windows of equal length. The slope's influence is centered_x * residual / Sxx;
+    # its Bartlett-weighted autocovariances equal the slope entry of X'X HAC X'X.
+    values = frame.to_numpy()
+    fitted = {}
+    for size in sorted({end - start for start, end in slices}):
+        group = [(start, end) for start, end in slices if end - start == size]
+        rows = np.array([start for start, _ in group])[:, None] + np.arange(size)
+        x, y = values[rows, 0], values[rows, 1]
+        centered = x - x.mean(axis=1, keepdims=True)
+        sxx = (centered ** 2).sum(axis=1)
+        valid = sxx > 0
+        for i in np.flatnonzero(~valid):
+            if group[i][1] == len(frame):
+                raise ValueError("OLS requires a full-rank design (nonconstant x)")
+        safe_sxx = np.where(valid, sxx, 1)
+        beta = (centered * (y - y.mean(axis=1, keepdims=True))).sum(axis=1) / safe_sxx
+        intercept = y.mean(axis=1) - beta * x.mean(axis=1)
+        residual = y - intercept[:, None] - beta[:, None] * x
+        influence = centered * residual / safe_sxx[:, None]
+        variance = (influence ** 2).sum(axis=1)
+        lags = int(np.floor(4 * (size / 100) ** (2 / 9)))
+        for lag in range(1, lags + 1):
+            variance += 2 * (1 - lag / (lags + 1)) * (
+                influence[:, lag:] * influence[:, :-lag]).sum(axis=1)
+        se = np.sqrt(np.maximum(variance, 0) * size / (size - 2))
+        for i, (_, end) in enumerate(group):
+            if valid[i] and se[i] > 0 and np.isfinite(se[i]):
+                ci = (float(beta[i] - norm.ppf(0.975) * se[i]),
+                      float(beta[i] + norm.ppf(0.975) * se[i]))
+                fitted[end] = OLSResult(float(intercept[i]), float(beta[i]), float(se[i]),
+                                        ci, float(2 * norm.sf(abs(beta[i] / se[i]))), lags)
     latest = None
     for start, end in slices:
-        try:
-            result = ols_hac(frame.x.iloc[start:end], frame.y.iloc[start:end])
-        except ValueError:
+        result = fitted.get(end)
+        if result is None:
             # Undefined historical windows produce gaps; never carry a coefficient forward.
             if end == len(frame):
-                raise
+                raise ValueError("OLS uncertainty is undefined on this sample")
             continue
         t = frame.index[end - 1].isoformat()
         points.append((t, result.beta))
