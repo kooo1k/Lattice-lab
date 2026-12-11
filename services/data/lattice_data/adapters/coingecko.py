@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, get_args
 
 from lattice_contracts.models import (
+    AssetClass,
     FieldName,
     Freq,
     Instrument,
@@ -52,12 +53,43 @@ MAJOR_COINS: tuple[Instrument, ...] = tuple(
     for inst_id, symbol, name, cg_id in _MAJOR_COIN_SPECS
 )
 
+_RWA_SPECS: tuple[tuple[str, str, str, AssetClass, str, str], ...] = (
+    ("nvdax", "NVDAx", "Tokenized NVIDIA", "tokenized_stock", "nvidia", "NVDA"),
+    ("tslax", "TSLAx", "Tokenized Tesla", "tokenized_stock", "tesla", "TSLA"),
+    ("aaplx", "AAPLx", "Tokenized Apple", "tokenized_stock", "apple", "AAPL"),
+    ("msftx", "MSFTx", "Tokenized Microsoft", "tokenized_stock", "microsoft", "MSFT"),
+    ("spyx", "SPYx", "Tokenized S&P 500 ETF", "tokenized_stock", "spdr-s-p-500-etf-trust", "SPY"),
+    ("qqqx", "QQQx", "Tokenized Nasdaq-100 ETF", "tokenized_stock", "invesco-qqq-etf", "QQQ"),
+    ("gold", "XAU", "Tokenized Gold", "tokenized_commodity", "gold", "XAU"),
+)
+
+RWA_INSTRUMENTS: tuple[Instrument, ...] = tuple(
+    Instrument(
+        id=inst_id,
+        symbol=symbol,
+        name=name,
+        asset_class=asset_class,
+        calendar="24x7",
+        ids=InstrumentIds(coingecko=rwa_id, underlying=underlying),
+    )
+    for inst_id, symbol, name, asset_class, rwa_id, underlying in _RWA_SPECS
+)
+
 _COIN_ID_BY_INSTRUMENT: dict[str, str] = {
     inst.id: inst.ids.coingecko for inst in MAJOR_COINS if inst.ids.coingecko is not None
+}
+_RWA_ID_BY_INSTRUMENT: dict[str, str] = {
+    inst.id: inst.ids.coingecko for inst in RWA_INSTRUMENTS if inst.ids.coingecko is not None
+}
+_RWA_ID_BY_UNDERLYING: dict[str, str] = {
+    inst.ids.underlying.upper(): inst.ids.coingecko
+    for inst in RWA_INSTRUMENTS
+    if inst.ids.underlying is not None and inst.ids.coingecko is not None
 }
 
 _VALID_FREQS: set[str] = set(get_args(Freq))
 _SUPPORTED_FIELDS: set[str] = {"price", "volume", "return", "level"}
+_RWA_ASSET_CLASSES: set[str] = {"tokenized_stock", "tokenized_commodity"}
 
 
 def _to_utc(dt: datetime) -> datetime:
@@ -117,8 +149,8 @@ class CoinGeckoAdapter(Adapter):
         return self._client
 
     def instruments(self) -> list[Instrument]:
-        """Return all instruments served by this adapter."""
-        return [inst.model_copy(deep=True) for inst in MAJOR_COINS]
+        """Return all crypto and RWA instruments served by this adapter."""
+        return [inst.model_copy(deep=True) for inst in (*MAJOR_COINS, *RWA_INSTRUMENTS)]
 
     def get_instrument(self, instrument_id: str) -> Instrument:
         """Look up a configured CoinGecko instrument by internal id."""
@@ -126,6 +158,33 @@ class CoinGeckoAdapter(Adapter):
             if inst.id == instrument_id:
                 return inst
         raise KeyError(f"Unknown CoinGecko instrument id: {instrument_id!r}")
+
+    def list_rwas(self, *, asset_type: str | None = None) -> list[dict[str, Any]]:
+        """List supported CoinGecko Real-World Assets via GET /rwas/list (DA-25)."""
+        data = self._client.get("/rwas/list", endpoint_template="/rwas/list")
+        items = [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+        if asset_type is not None:
+            wanted = asset_type.lower()
+            items = [row for row in items if str(row.get("asset_type", "")).lower() == wanted]
+        return items
+
+    def fetch_rwa_markets(
+        self,
+        *,
+        asset_type: str | None = None,
+        per_page: int | None = None,
+        page: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Query live market snapshots for tokenized RWAs via GET /rwas/markets (DA-25)."""
+        params: dict[str, Any] = {}
+        if asset_type is not None:
+            params["asset_type"] = asset_type
+        if per_page is not None:
+            params["per_page"] = per_page
+        if page is not None:
+            params["page"] = page
+        data = self._client.get("/rwas/markets", params=params, endpoint_template="/rwas/markets")
+        return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
 
     def fetch_coin_2y_daily(
         self,
@@ -170,11 +229,20 @@ class CoinGeckoAdapter(Adapter):
                 end=end_utc,
             )
 
+        if instrument.asset_class in _RWA_ASSET_CLASSES:
+            return self._fetch_rwa_series(
+                instrument,
+                field=field,  # type: ignore[arg-type]
+                freq=freq,  # type: ignore[arg-type]
+                start=start_utc,
+                end=end_utc,
+            )
+
         raise ValueError(f"Unsupported asset_class for CoinGeckoAdapter: {instrument.asset_class!r}")
 
     def health(self) -> SourceHealth:
         """Report CoinGecko connectivity, freshness, and plan quota usage."""
-        feeds = ["prices"]
+        feeds = ["prices", "RWA"]
         if not self._client.has_api_key and self._client.last_success_at is None:
             return SourceHealth(
                 source="coingecko",
@@ -222,6 +290,92 @@ class CoinGeckoAdapter(Adapter):
         if mapped:
             return mapped
         raise ValueError(f"Missing CoinGecko coin id for instrument {instrument.id!r}")
+
+    def _resolve_rwa_id(self, instrument: Instrument) -> str:
+        if instrument.ids.coingecko:
+            return instrument.ids.coingecko
+        by_inst = _RWA_ID_BY_INSTRUMENT.get(instrument.id)
+        if by_inst:
+            return by_inst
+        if instrument.ids.underlying:
+            by_und = _RWA_ID_BY_UNDERLYING.get(instrument.ids.underlying.upper())
+            if by_und:
+                return by_und
+
+        target_symbol = (instrument.ids.underlying or instrument.symbol).rstrip("xX").upper()
+        for row in self.list_rwas():
+            row_id = str(row.get("id", ""))
+            row_sym = str(row.get("symbol", "")).upper()
+            if row_id == instrument.id or (target_symbol and row_sym == target_symbol):
+                return row_id
+
+        raise ValueError(f"Unable to resolve CoinGecko RWA id for instrument {instrument.id!r}")
+
+    def _fetch_rwa_series(
+        self,
+        instrument: Instrument,
+        *,
+        field: FieldName,
+        freq: Freq,
+        start: datetime,
+        end: datetime,
+    ) -> Series:
+        if freq not in ("1d", "1w"):
+            raise ValueError(f"RWA frequency {freq!r} is not supported here")
+
+        rwa_id = self._resolve_rwa_id(instrument)
+        path = f"/rwas/{rwa_id}/market_chart"
+        template = "/rwas/{id}/market_chart"
+
+        pad = timedelta(days=7 if freq == "1w" else 1) if field == "return" else timedelta(0)
+        q_start = _floor_day(start) - pad
+        ref_now = max(_ceil_day(end), _floor_day(self._now_fn()))
+        span_days = math.ceil((ref_now - q_start).total_seconds() / 86400.0)
+        days_param = str(DEFAULT_DAILY_LOOKBACK_DAYS) if span_days <= DEFAULT_DAILY_LOOKBACK_DAYS else "max"
+
+        resp = self._client.get_with_meta(
+            path,
+            params={"days": days_param, "interval": "daily"},
+            endpoint_template=template,
+        )
+
+        raw_pairs: list[Any] = []
+        if isinstance(resp.data, dict):
+            if field == "volume":
+                raw_pairs = (
+                    resp.data.get("tokenized_total_volumes")
+                    or resp.data.get("total_volumes")
+                    or []
+                )
+            else:
+                raw_pairs = (
+                    resp.data.get("tokenized_prices")
+                    or resp.data.get("prices")
+                    or []
+                )
+
+        points = self._transform_raw_points(
+            raw_pairs,
+            field=field,
+            freq=freq,
+            start=start,
+            end=end,
+        )
+        as_of = points[-1][0] if points else resp.fetched_at
+        return Series(
+            instrument_id=instrument.id,
+            field=field,
+            freq=freq,
+            points=points,
+            provenance=Provenance(
+                source="coingecko",
+                endpoint=template,
+                fetched_at=resp.fetched_at,
+                as_of=as_of,
+                cleaning=[],
+                sample=False,
+            ),
+        )
 
     def _fetch_coin_series(
         self,
