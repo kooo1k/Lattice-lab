@@ -52,3 +52,16 @@ def test_constant_rejected(context):
     with pytest.raises(ValueError):
         get("rolling_corr_multi").run(replace(context, inputs={
             "x": context.inputs["x"] * 0, "y": context.inputs["y"]}))
+
+
+def test_instrument_mapping_and_no_future_leak(context):
+    inputs = {"factor": context.inputs["x"], "asset": context.inputs["y"]}
+    params = {"x": "factor", "y": "asset", "window": 30}
+    cut = context.inputs["x"].index[-100].isoformat()
+    ctx = replace(context, inputs=inputs, params=params, range_to=cut)
+    before = get("rolling_corr_multi").run(ctx)
+    changed = {key: series.copy() for key, series in inputs.items()}
+    changed["asset"].iloc[-99:] = 100000
+    after = get("rolling_corr_multi").run(replace(ctx, inputs=changed))
+    assert before == after
+    assert before.params == params

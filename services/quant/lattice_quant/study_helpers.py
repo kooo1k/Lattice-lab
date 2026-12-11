@@ -3,7 +3,14 @@ import re
 
 import numpy as np
 import pandas as pd
-from lattice_contracts.models import Assumption, MethodInfo, Range, StudyResult
+from lattice_contracts.models import (
+    Assumption,
+    MethodInfo,
+    PaneLine,
+    Range,
+    Stat,
+    StudyResult,
+)
 
 from lattice_quant.helpers import aligned_frame, positive_integer
 from lattice_quant.registry import ModelContext, verdict_from_q
@@ -30,7 +37,9 @@ def pair(ctx: ModelContext) -> pd.DataFrame:
     return frame
 
 
-def window_slices(index: pd.DatetimeIndex, window: object, min_obs: int):
+def window_slices(
+    index: pd.DatetimeIndex, window: object, min_obs: int,
+) -> list[tuple[int, int]]:
     """Calendar windows are right-closed; numeric windows count observations."""
     if isinstance(window, str):
         if not re.fullmatch(r"[1-9][0-9]*[DdhH]", window):
@@ -46,12 +55,18 @@ def window_slices(index: pd.DatetimeIndex, window: object, min_obs: int):
             if end + 1 - start >= required]
 
 
-def study_result(ctx, study_id, params, lines, stats, formula, assumptions, snippet):
+def study_result(
+    ctx: ModelContext, study_id: str, params: dict[str, str | float],
+    lines: list[PaneLine], stats: list[Stat], formula: str,
+    assumptions: list[Assumption], snippet: str,
+) -> StudyResult:
     from lattice_contracts.models import PanePayload, RefLine
 
     q = max(stat.q for stat in stats)
     return StudyResult(
-        study_id=study_id, params=params,
+        study_id=study_id,
+        params={**{role: str(ctx.params[role]) for role in ("x", "y") if role in ctx.params},
+                **params},
         range=Range(from_=ctx.range_from, to=ctx.range_to),
         verdict=verdict_from_q(q, all(s.ci[0] > 0 or s.ci[1] < 0 for s in stats)),
         stats=stats,

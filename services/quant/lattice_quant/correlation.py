@@ -2,7 +2,15 @@
 from dataclasses import dataclass
 
 import numpy as np
-from lattice_contracts.models import Assumption, PaneLine, Stat, StudyDef, StudyInput
+from lattice_contracts.models import (
+    Assumption,
+    PaneLine,
+    Stat,
+    StudyDef,
+    StudyInput,
+    StudyResult,
+)
+from numpy.typing import ArrayLike, NDArray
 from scipy import stats
 from statsmodels.stats.multitest import multipletests
 
@@ -17,7 +25,7 @@ class Correlation:
     p: float
 
 
-def correlation_suite(x, y) -> dict[str, Correlation]:
+def correlation_suite(x: ArrayLike, y: ArrayLike) -> dict[str, Correlation]:
     """Pearson, Spearman and Kendall; nominal p-values assume independent rows."""
     x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
     if (x.ndim != 1 or x.shape != y.shape or len(x) < 3
@@ -30,14 +38,14 @@ def correlation_suite(x, y) -> dict[str, Correlation]:
             for name, method in methods.items() for r in [method(x, y)]}
 
 
-def _rho(values):
+def _rho(values: NDArray[np.float64]) -> float:
     x, y = values[:, 0], values[:, 1]
     if np.ptp(x) == 0 or np.ptp(y) == 0:
         return np.nan
     return float(np.corrcoef(x, y)[0, 1])
 
 
-def run(ctx: ModelContext):
+def run(ctx: ModelContext) -> StudyResult:
     frame = pair(ctx)
     windows = str(ctx.params.get("window", "7D,30D,60D")).split(",")
     # A numeric contract window counts observations; a comma list uses durations.
