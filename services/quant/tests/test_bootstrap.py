@@ -34,3 +34,14 @@ def test_bad_options(kwargs):
 def test_undefined_statistic():
     with pytest.raises(ValueError, match="undefined"):
         stationary_interval(np.arange(30.0), lambda a: np.nan, reps=9)
+
+
+def test_vectorized_matches_scalar_reference():
+    values = np.random.default_rng(66).normal(size=(80, 2))
+    scalar = stationary_interval(values, lambda a: np.corrcoef(a.T)[0, 1], reps=199)
+    from lattice_quant.correlation import _rho_batch
+
+    vectorized = stationary_interval(values, lambda a: np.corrcoef(a.T)[0, 1], reps=199,
+                                     vectorized_statistic=_rho_batch)
+    np.testing.assert_allclose(vectorized.draws, scalar.draws, atol=1e-14)
+    np.testing.assert_allclose(vectorized.ci, scalar.ci, atol=1e-14)

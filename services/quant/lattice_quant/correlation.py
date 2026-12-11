@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
 from lattice_contracts.models import (
     Assumption,
     PaneLine,
@@ -45,6 +46,14 @@ def _rho(values: NDArray[np.float64]) -> float:
     return float(np.corrcoef(x, y)[0, 1])
 
 
+def _rho_batch(values: NDArray[np.float64]) -> NDArray[np.float64]:
+    centered = values - values.mean(axis=1, keepdims=True)
+    x, y = centered[:, :, 0], centered[:, :, 1]
+    denominator = np.sqrt((x ** 2).sum(axis=1) * (y ** 2).sum(axis=1))
+    return np.divide((x * y).sum(axis=1), denominator,
+                     out=np.full(len(values), np.nan), where=denominator > 0)
+
+
 def run(ctx: ModelContext) -> StudyResult:
     frame = pair(ctx)
     windows = str(ctx.params.get("window", "7D,30D,60D")).split(",")
@@ -56,16 +65,19 @@ def run(ctx: ModelContext) -> StudyResult:
     lines, statistics, ps = [], [], []
     for window in windows:
         slices = window_slices(frame.index, window, 3)
-        points = []
-        for start, end in slices:
-            value = _rho(frame.iloc[start:end].to_numpy())
-            if np.isfinite(value):
-                points.append((frame.index[end - 1].isoformat(), value))
+        if isinstance(window, str):
+            duration = pd.Timedelta(window[:-1] + ("D" if window[-1].lower() == "d" else "h"))
+            rolling = frame.x.rolling(duration, min_periods=3).corr(frame.y)
+        else:
+            rolling = frame.x.rolling(int(window), min_periods=int(window)).corr(frame.y)
+        rolling = rolling[np.isfinite(rolling)]
+        points = [(t.isoformat(), float(value)) for t, value in rolling.items()]
         if not points or points[-1][0] != frame.index[-1].isoformat():
             raise ValueError("insufficient_data: latest correlation window is undefined")
         start, end = slices[-1]
         values = frame.iloc[start:end].to_numpy()
-        interval = stationary_interval(values, _rho, block_size=min(5, len(values)), reps=399)
+        interval = stationary_interval(values, _rho, block_size=min(5, len(values)), reps=399,
+                                       vectorized_statistic=_rho_batch)
         # Centered two-sided bootstrap test of zero correlation, with add-one correction.
         p = float((1 + np.count_nonzero(np.abs(interval.draws - interval.estimate)
                                         >= abs(interval.estimate))) / (len(interval.draws) + 1))

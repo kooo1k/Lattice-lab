@@ -24,11 +24,13 @@ def stationary_interval(
     reps: int = 999,
     confidence: float = 0.95,
     seed: int = 0,
+    vectorized_statistic: Callable[[NDArray[np.float64]], NDArray[np.float64]] | None = None,
 ) -> BootstrapResult:
     """Resample rows together; percentile interval, deterministic local RNG.
 
     Columns represent aligned variables. Nonfinite bootstrap statistics cause an
     explicit failure rather than silently discarding degenerate resamples.
+    Optional vectorized_statistic accepts (reps, n, ...) and returns (reps,).
     """
     values = np.asarray(data, dtype=float)
     if values.ndim not in (1, 2) or len(values) < 3 or not np.isfinite(values).all():
@@ -40,7 +42,13 @@ def stationary_interval(
         raise ValueError("confidence must lie strictly between 0 and 1")
     estimate = float(statistic(values))
     bootstrap = StationaryBootstrap(block_size, values, seed=seed)
-    draws = bootstrap.apply(statistic, reps=reps).reshape(-1)
+    if vectorized_statistic is None:
+        draws = bootstrap.apply(statistic, reps=reps).reshape(-1)
+    else:
+        samples = np.stack([sample[0][0] for sample in bootstrap.bootstrap(reps)])
+        draws = np.asarray(vectorized_statistic(samples), dtype=float)
+        if draws.shape != (reps,):
+            raise ValueError("vectorized statistic must return one value per bootstrap sample")
     if not np.isfinite(estimate) or not np.isfinite(draws).all():
         raise ValueError("statistic is undefined on the data or a bootstrap resample")
     tail = (1 - confidence) / 2
