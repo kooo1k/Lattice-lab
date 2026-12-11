@@ -61,6 +61,7 @@ def run(ctx: ModelContext) -> StudyResult:
     # its Bartlett-weighted autocovariances equal the slope entry of X'X HAC X'X.
     values = frame.to_numpy()
     fitted = {}
+    critical = float(norm.ppf(0.975))
     for size in sorted({end - start for start, end in slices}):
         group = [(start, end) for start, end in slices if end - start == size]
         rows = np.array([start for start, _ in group])[:, None] + np.arange(size)
@@ -82,12 +83,14 @@ def run(ctx: ModelContext) -> StudyResult:
             variance += 2 * (1 - lag / (lags + 1)) * (
                 influence[:, lag:] * influence[:, :-lag]).sum(axis=1)
         se = np.sqrt(np.maximum(variance, 0) * size / (size - 2))
+        valid &= (se > 0) & np.isfinite(se)
+        pvalues = 2 * norm.sf(np.abs(beta / np.where(valid, se, 1)))
+        low, high = beta - critical * se, beta + critical * se
         for i, (_, end) in enumerate(group):
-            if valid[i] and se[i] > 0 and np.isfinite(se[i]):
-                ci = (float(beta[i] - norm.ppf(0.975) * se[i]),
-                      float(beta[i] + norm.ppf(0.975) * se[i]))
+            if valid[i]:
+                ci = (float(low[i]), float(high[i]))
                 fitted[end] = OLSResult(float(intercept[i]), float(beta[i]), float(se[i]),
-                                        ci, float(2 * norm.sf(abs(beta[i] / se[i]))), lags)
+                                        ci, float(pvalues[i]), lags)
     latest = None
     for start, end in slices:
         result = fitted.get(end)
