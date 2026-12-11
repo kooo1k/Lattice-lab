@@ -9,12 +9,14 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.provider import ApiError, get_provider, is_fixture_mode
+from app.studies import catalogue_definitions, get_study_evaluator
 
 FIX = Path(__file__).resolve().parents[3] / "contracts" / "fixtures"
 
@@ -40,6 +42,29 @@ def fixture(name: str):
     if not path.exists():
         raise ApiError(404, "no_fixture", name)
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _evaluate_study_item(body: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(body, dict):
+        raise ApiError(400, "invalid_params", "Request body must be a JSON object")
+    study_id = str(body.get("studyId", "")).strip()
+    if not study_id:
+        raise ApiError(400, "invalid_params", "Field 'studyId' is required")
+
+    evaluator = get_study_evaluator()
+    if study_id in evaluator.registered_ids():
+        result = evaluator.run(
+            get_provider(),
+            study_id=study_id,
+            raw_params=body.get("params"),
+            raw_range=body.get("range"),
+        )
+        return result.model_dump(by_alias=True, mode="json")
+
+    if is_fixture_mode() and (FIX / f"study_{study_id}.json").is_file():
+        return fixture(f"study_{study_id}")
+
+    raise ApiError(404, "unknown_study", f"Unknown study id: {study_id}")
 
 
 @app.get("/health")
@@ -73,26 +98,29 @@ def series(
 
 @app.get("/studies")
 def studies():
-    return fixture("studies")
+    return [d.model_dump(by_alias=True, mode="json") for d in catalogue_definitions()]
 
 
 @app.post("/studies/run")
-def run_study(body: dict):
-    return fixture(f"study_{body.get('studyId', '')}")
+def run_study(body: dict[str, Any]):
+    return _evaluate_study_item(body)
 
 
 @app.post("/studies/run-batch")
-def run_batch(body: dict):
-    return [fixture(f"study_{item.get('studyId', '')}") for item in body.get("items", [])]
+def run_batch(body: dict[str, Any]):
+    raw_items = body.get("items", [])
+    if not isinstance(raw_items, list):
+        raise ApiError(400, "invalid_params", "Field 'items' must be a list")
+    return [_evaluate_study_item(item) for item in raw_items]
 
 
 @app.post("/hypothesis/parse")
-def parse(body: dict):
+def parse(body: dict[str, Any]):
     return fixture("hypothesis_spec")
 
 
 @app.post("/hypothesis/run")
-def run_hypothesis(body: dict):
+def run_hypothesis(body: dict[str, Any]):
     return fixture("hypothesis_result")
 
 
