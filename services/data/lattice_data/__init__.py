@@ -1,4 +1,5 @@
 """Lattice data package (owned by Agent A)."""
+from lattice_data.adapters.coingecko import MAJOR_COINS, CoinGeckoAdapter
 from lattice_data.coingecko_client import (
     PRO_BASE_URL,
     CoinGeckoAPIError,
@@ -9,8 +10,10 @@ from lattice_data.coingecko_client import (
 )
 
 __all__ = [
+    "MAJOR_COINS",
     "PRO_BASE_URL",
     "CoinGeckoAPIError",
+    "CoinGeckoAdapter",
     "CoinGeckoClient",
     "CoinGeckoRateLimitError",
     "CoinGeckoResponse",
