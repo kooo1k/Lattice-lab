@@ -47,3 +47,38 @@ provenance. References cover arch percentile intervals, SciPy correlations,
 pandas rolling correlations and statsmodels HAC regression. Both registered
 studies validate against the frozen contract and must run in under two seconds
 on 730 daily observations (after module imports).
+
+## Additional registered studies
+
+All tests preserve provenance and the selected inclusive range. Their `stats`
+and test payload carry the same p, q and verdict. Each is a single prespecified
+test (`q=p`); running several different studies does not provide family-wide
+false-discovery control. Significance indicates rejection of the stated null,
+not causation or proof of model assumptions. Unestablished calibration conditions
+are explicit in `method.assumptions`. Snippets expect range-filtered inputs.
+
+| Task | Study | Method and defaults |
+| --- | --- | --- |
+| QE-20 | `unusualness` | Latest y versus earlier observations; ddof=1 z-score, weak ECDF, conservative two-sided add-one tail p, exact binomial 95% percentile CI. Latest observation excluded from historical estimates. |
+| QE-07 | `granger` | VAR with intercept; BIC selects lag 0..`maxlags=5`; directional X-to-Y F-test. Lag zero reports no lagged evidence (F=0, p=1). |
+| QE-08 | `structural_break_test` | Bai-Perron fixed-count regression segmentation using installed ruptures Dynp/CostLinear; statsmodels residual CUSUM p-value. Defaults `n_breaks=1`, `min_segment=30`, `jump=5`. |
+| QE-08 | `structural_breaks` | Same fit and CUSUM evidence, with overlay markers at the first observation of each new segment. |
+| QE-09 | `walk_forward` | Expanding one-step forecasts; AR(1) versus AR(1)+lagged X. `train_size=120` usable lagged pairs and at least 30 held-out observations (151 total). One-sided Clark-West HAC test with normal 95% CI. Requires positive raw MSE improvement before assigning significant/weak verdict. |
+| QE-33 | `placebo` | Lag-one Pearson correlation; enumerate circular shifts, excluding offsets within `guard=5` observations of zero in either direction. Absolute-tail add-one p; preserves series order, with intentional wraparound. |
+| residual diagnostic | `adf_residuals` | OLS y~1+x, residual ADF without deterministic term, BIC up to `maxlags=5`; Engle-Granger/MacKinnon p-value accounts for estimated residuals. |
+
+Granger's F p-values are nominal after lag selection and require stationary
+transforms and suitable innovations. Lags count observations. Break locations
+are descriptive fixed-count SSR minimizers, with no location confidence interval;
+CUSUM supplies the separate global instability test and can miss pure slope
+changes. A small CUSUM p means instability, not stability. Walk-forward training
+uses only past targets. Placebo p-values use a stationary-shift surrogate null
+and are approximate when nearby shifts are excluded. Residual ADF significance
+means rejecting a unit root, while cointegration interpretation additionally
+requires I(1) input levels. No model automatically differences supplied data.
+
+Reference tests additionally cover brute-force multi-break OLS searches,
+statsmodels CUSUM/VAR/ADF/Engle-Granger, per-origin statsmodels forecasts,
+Clark-West HAC inference, exhaustive NumPy circular shifts, textbook z-scores,
+SciPy ECDF and exact beta-distribution interval bounds. Every new registry entry
+has contract, provenance, range/future-exclusion and two-second runtime checks.

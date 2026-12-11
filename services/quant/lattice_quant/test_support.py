@@ -14,7 +14,7 @@ from lattice_contracts.models import (
     TestStatistic,
 )
 
-from lattice_quant.registry import Model, ModelContext, register, verdict_from_q
+from lattice_quant.registry import Model, ModelContext, RunFn, register, verdict_from_q
 from lattice_quant.study_helpers import VERSION
 
 
@@ -52,5 +52,5 @@ def result(ctx: ModelContext, study_id: str, question: str, statistic: Stat,
         provenance=ctx.provenance, python_snippet=snippet)
 
 
-def install(study: StudyDef, run) -> None:
+def install(study: StudyDef, run: RunFn) -> None:
     register(Model(study, VERSION, run))
