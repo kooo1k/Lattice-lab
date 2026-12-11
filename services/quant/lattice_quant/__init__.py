@@ -2,6 +2,7 @@
 from lattice_quant import breaks as breaks
 from lattice_quant import correlation as correlation
 from lattice_quant import granger as granger
+from lattice_quant import placebo as placebo
 from lattice_quant import rolling_ols as rolling_ols
 from lattice_quant import unusualness as unusualness
 from lattice_quant import walk_forward as walk_forward
