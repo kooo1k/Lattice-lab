@@ -3,10 +3,18 @@
 // Renders any StudyResult by payload.kind (BL-01). Pane results draw in the stacked chart; this view also gives
 // a standalone card for every kind so nothing the API returns is dropped.
 import type { LensPayload, OverlayPayload, Provenance, Stat, StudyResult, TestPayload } from '@contracts';
+import dynamic from 'next/dynamic';
+import { useMemo } from 'react';
+import { buildChartModel } from '@/lib/chartModel';
 import { fmtNum, fmtP, statParts, verdictInfo } from '@/lib/format';
 import { SOURCE_LABEL } from '@/lib/provenance';
-import { describeLens, describePayload, isLens, isOverlay, isPane, isTest } from '@/lib/registry';
+import { describeLens, isLens, isOverlay, isPane, isTest } from '@/lib/registry';
 import { formatClock, formatDay } from '@/lib/time';
+
+const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
+  ssr: false,
+  loading: () => <div className="chart-loading">Loading chart…</div>,
+});
 
 export function VerdictBadge({ verdict }: { verdict?: string | null }) {
   const v = verdictInfo(verdict);
@@ -157,7 +165,11 @@ export function TestRow({ result }: { result: StudyResult & { payload: TestPaylo
 }
 
 function PaneBody({ result }: { result: StudyResult }) {
-  return <div className="mono muted">{describePayload(result)}</div>;
+  const model = useMemo(
+    () => (isPane(result) ? buildChartModel([{ id: result.studyId, studyId: result.studyId, payload: result.payload }]) : []),
+    [result],
+  );
+  return <StackedChart panes={model} height={180} />;
 }
 
 /** Standalone card for any StudyResult. */

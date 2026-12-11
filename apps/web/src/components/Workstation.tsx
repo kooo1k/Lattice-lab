@@ -1,14 +1,20 @@
 'use client';
 
 import type { Instrument, Placement, Provenance, StudyDef, StudyResult } from '@contracts';
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError, type Range } from '@/lib/api';
+import { buildChartModel, seriesToPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
 import { buildRegistry, defaultParams, describePayload, PLACEMENT_HINT, PLACEMENT_LABEL, PLACEMENTS, splitResults, type Registry } from '@/lib/registry';
-import { formatDay, lastDays, secToIso, type Sec } from '@/lib/time';
-
-type SelectedRange = { from: Sec; to: Sec };
+import { formatDay, lastDays, secToIso } from '@/lib/time';
 import { useReportProvenance } from './ProvenanceProvider';
+import type { SelectedRange } from './StackedChart';
 import { StudyResultView, TestRow, VerdictBadge } from './StudyResultView';
+
+const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
+  ssr: false,
+  loading: () => <div className="chart-loading">Loading chart…</div>,
+});
 
 type Load<T> = { status: 'loading' } | { status: 'ok'; value: T } | { status: 'error'; error: string };
 
@@ -22,7 +28,7 @@ export function Workstation() {
   const [registry, setRegistry] = useState<Load<Registry>>({ status: 'loading' });
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [runs, setRuns] = useState<Record<string, Load<StudyResult>>>({});
-  const [price, setPrice] = useState<Load<{ provenance: Provenance }>>({ status: 'loading' });
+  const [price, setPrice] = useState<Load<PaneSource & { provenance: Provenance }>>({ status: 'loading' });
   const [selection, setSelection] = useState<SelectedRange | null>(null);
   const runSeq = useRef(0);
 
@@ -43,7 +49,7 @@ export function Workstation() {
         if (!alive) return;
         const s = list[0];
         if (!s || s.points.length === 0) throw new Error('GET /series returned no points for btc');
-        setPrice({ status: 'ok', value: { provenance: s.provenance } });
+        setPrice({ status: 'ok', value: { ...seriesToPane(s, 'BTC'), provenance: s.provenance } });
       })
       .catch((e) => alive && setPrice({ status: 'error', error: describeError(e) }));
     return () => {
@@ -89,6 +95,14 @@ export function Workstation() {
     [runs],
   );
   const split = useMemo(() => splitResults(results), [results]);
+
+  const model = useMemo(() => {
+    const panes: PaneSource[] = [];
+    if (price.status === 'ok') panes.push(price.value);
+    for (const r of split.panes) panes.push({ id: `study:${r.studyId}`, studyId: r.studyId, payload: r.payload });
+    const overlays: OverlaySource[] = split.overlays.map((r) => ({ studyId: r.studyId, payload: r.payload }));
+    return buildChartModel(panes, overlays);
+  }, [price, split]);
 
   const provenance = useMemo(() => {
     const all = results.flatMap((r) => r.provenance);
@@ -138,7 +152,7 @@ export function Workstation() {
               </button>
             </>
           ) : (
-            <span className="muted">Full window · {formatDay(DEFAULT_RANGE.from, false)} → {formatDay(DEFAULT_RANGE.to, false)}</span>
+            <span className="muted">Drag across the chart to select a range · double-click clears</span>
           )}
         </span>
       </div>
@@ -167,11 +181,8 @@ export function Workstation() {
         </aside>
 
         <main className="center">
-          <div className="chart-area cards">
-            {/* The stacked-pane chart (BL-04) replaces these cards. */}
-            {[...split.panes, ...split.overlays].map((r) => (
-              <StudyResultView key={r.studyId} result={r} />
-            ))}
+          <div className="chart-area">
+            <StackedChart panes={model} selection={selection} onSelect={onSelect} />
           </div>
           <section className="bottom" aria-label="Tests">
             <div className="bottom-head">

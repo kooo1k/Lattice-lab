@@ -1,0 +1,512 @@
+'use client';
+
+// Stacked-pane chart engine (BL-04) on TradingView Lightweight Charts v5:
+// panes on one shared time axis, one crosshair across all panes, drag to select a range (double-click clears).
+// Overlays: regime shading, break and event markers, compared series on a right axis, CI bands.
+import {
+  ColorType,
+  createChart,
+  createSeriesMarkers,
+  CrosshairMode,
+  LineSeries,
+  LineStyle,
+  type IChartApi,
+  type IPanePrimitive,
+  type IPrimitivePaneRenderer,
+  type IPrimitivePaneView,
+  type ISeriesApi,
+  type ISeriesPrimitive,
+  type PaneAttachedParameter,
+  type SeriesAttachedParameter,
+  type SeriesMarker,
+  type Time,
+  type UTCTimestamp,
+} from 'lightweight-charts';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { allBreaks, unionTimes, valueAtOrBefore, type ChartLine, type ChartPane, type ChartPoint } from '@/lib/chartModel';
+import { fmtNum } from '@/lib/format';
+import { formatDay, nearestIndex, type Sec } from '@/lib/time';
+
+export interface SelectedRange {
+  from: Sec;
+  to: Sec;
+}
+
+type DrawTarget = Parameters<IPrimitivePaneRenderer['draw']>[0];
+
+const C = {
+  bg: '#0B0E11',
+  grid: '#141A20',
+  border: '#1E252D',
+  text: '#8A94A0',
+  crosshair: '#C9D0D7',
+  select: 'rgba(76,141,255,0.09)',
+  selectEdge: 'rgba(76,141,255,0.6)',
+  brk: '#F5A524',
+  event: '#8A94A0',
+  regime: {
+    calm: 'rgba(63,182,139,0.07)',
+    normal: 'rgba(0,0,0,0)',
+    stressed: 'rgba(245,165,36,0.11)',
+  } as Record<string, string>,
+  regimeLabel: { calm: '#6FD3A9', normal: '#6B7580', stressed: '#F5C46B' } as Record<string, string>,
+};
+
+const ts = (t: Sec) => t as UTCTimestamp;
+
+interface VBand {
+  from: Sec;
+  to: Sec;
+  fill: string;
+  label?: string;
+  labelColor?: string;
+}
+interface VLine {
+  t: Sec;
+  color: string;
+  dash?: number[];
+}
+
+/** Vertical bands and lines in time coordinates, drawn under the series of one pane. */
+class TimeBandsPrimitive implements IPanePrimitive<Time> {
+  private chart: IChartApi | null = null;
+  private requestUpdate: (() => void) | null = null;
+  private staticBands: VBand[] = [];
+  private staticLines: VLine[] = [];
+  private selection: SelectedRange | null = null;
+
+  constructor(private readonly times: readonly Sec[]) {}
+
+  attached(p: PaneAttachedParameter<Time>) {
+    this.chart = p.chart as IChartApi;
+    this.requestUpdate = p.requestUpdate;
+  }
+  detached() {
+    this.chart = null;
+    this.requestUpdate = null;
+  }
+  setStatic(bands: VBand[], lines: VLine[]) {
+    this.staticBands = bands;
+    this.staticLines = lines;
+    this.requestUpdate?.();
+  }
+  setSelection(sel: SelectedRange | null) {
+    this.selection = sel;
+    this.requestUpdate?.();
+  }
+
+  /** x for a time, snapped to the nearest bar; null when the time is outside the data. */
+  private x(t: Sec, clamp = false): number | null {
+    const times = this.times;
+    if (!this.chart || times.length === 0) return null;
+    if (!clamp && (t < times[0] || t > times[times.length - 1])) return null;
+    const i = nearestIndex(times, t);
+    return this.chart.timeScale().timeToCoordinate(ts(times[i]));
+  }
+
+  private readonly renderer: IPrimitivePaneRenderer = {
+    draw: (target: DrawTarget) => {
+      target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
+        const h = mediaSize.height;
+        const first = this.times[0];
+        const last = this.times[this.times.length - 1];
+        const bands = [...this.staticBands];
+        if (this.selection) bands.push({ from: this.selection.from, to: this.selection.to, fill: C.select });
+        for (const b of bands) {
+          if (b.to < first || b.from > last) continue;
+          const x0 = this.x(Math.max(b.from, first), true);
+          const x1 = this.x(Math.min(b.to, last), true);
+          if (x0 == null || x1 == null) continue;
+          ctx.fillStyle = b.fill;
+          ctx.fillRect(Math.min(x0, x1), 0, Math.max(1, Math.abs(x1 - x0)), h);
+          if (b.label) {
+            ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
+            ctx.fillStyle = b.labelColor ?? C.text;
+            // Top of the pane, under the legend line; the bottom-left corner holds the TradingView attribution.
+            ctx.fillText(b.label, Math.min(x0, x1) + 4, 32);
+          }
+        }
+        const lines = [...this.staticLines];
+        if (this.selection) {
+          lines.push({ t: this.selection.from, color: C.selectEdge }, { t: this.selection.to, color: C.selectEdge });
+        }
+        for (const l of lines) {
+          const x = this.x(l.t);
+          if (x == null) continue;
+          ctx.save();
+          ctx.strokeStyle = l.color;
+          ctx.lineWidth = 1;
+          if (l.dash) ctx.setLineDash(l.dash);
+          ctx.beginPath();
+          ctx.moveTo(Math.round(x) + 0.5, 0);
+          ctx.lineTo(Math.round(x) + 0.5, h);
+          ctx.stroke();
+          ctx.restore();
+        }
+      });
+    },
+  };
+  private readonly view: IPrimitivePaneView = { zOrder: () => 'bottom', renderer: () => this.renderer };
+  paneViews() {
+    return [this.view];
+  }
+}
+
+/** Fills the area between a line's lower and upper band (confidence interval). */
+class BandFillPrimitive implements ISeriesPrimitive<Time> {
+  private chart: IChartApi | null = null;
+  private series: ISeriesApi<'Line'> | null = null;
+
+  constructor(
+    private readonly lo: readonly ChartPoint[],
+    private readonly hi: readonly ChartPoint[],
+    private readonly fill: string,
+  ) {}
+
+  attached(p: SeriesAttachedParameter<Time>) {
+    this.chart = p.chart as IChartApi;
+    this.series = p.series as ISeriesApi<'Line'>;
+  }
+  detached() {
+    this.chart = null;
+    this.series = null;
+  }
+
+  private readonly renderer: IPrimitivePaneRenderer = {
+    draw: (target: DrawTarget) => {
+      const chart = this.chart;
+      const series = this.series;
+      if (!chart || !series) return;
+      const tsc = chart.timeScale();
+      const map = (pts: readonly ChartPoint[]) => {
+        const out: [number, number][] = [];
+        for (const p of pts) {
+          const x = tsc.timeToCoordinate(ts(p.time));
+          const y = series.priceToCoordinate(p.value);
+          if (x != null && y != null) out.push([x, y]);
+        }
+        return out;
+      };
+      const top = map(this.hi);
+      const bot = map(this.lo).reverse();
+      if (top.length < 2 || bot.length < 2) return;
+      target.useMediaCoordinateSpace(({ context: ctx }) => {
+        ctx.beginPath();
+        top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        bot.forEach(([x, y]) => ctx.lineTo(x, y));
+        ctx.closePath();
+        ctx.fillStyle = this.fill;
+        ctx.fill();
+      });
+    },
+  };
+  private readonly view: IPrimitivePaneView = { zOrder: () => 'bottom', renderer: () => this.renderer };
+  paneViews() {
+    return [this.view];
+  }
+}
+
+function hexToRgba(hex: string, a: number): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+function precisionFor(line: ChartLine): number {
+  let max = 0;
+  for (const p of line.points) max = Math.max(max, Math.abs(p.value));
+  return max >= 1000 ? 0 : max >= 10 ? 2 : max >= 1 ? 3 : 4;
+}
+
+interface Legend {
+  id: string;
+  top: number;
+}
+
+export function StackedChart({
+  panes,
+  selection = null,
+  onSelect,
+  onHover,
+  height,
+}: {
+  panes: ChartPane[];
+  selection?: SelectedRange | null;
+  onSelect?: (range: SelectedRange | null) => void;
+  onHover?: (t: Sec | null) => void;
+  /** Fixed height in px; omit to fill the parent. */
+  height?: number;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const primitivesRef = useRef<TimeBandsPrimitive[]>([]);
+  const onSelectRef = useRef(onSelect);
+  const onHoverRef = useRef(onHover);
+  const selectionRef = useRef(selection);
+  onSelectRef.current = onSelect;
+  onHoverRef.current = onHover;
+  selectionRef.current = selection;
+
+  const [hoverT, setHoverT] = useState<Sec | null>(null);
+  const [legends, setLegends] = useState<Legend[]>([]);
+  const [dragging, setDragging] = useState(false);
+
+  const times = useMemo(() => unionTimes(panes), [panes]);
+
+  // Build the chart whenever the pane model changes.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || panes.length === 0) return;
+
+    const chart = createChart(el, {
+      autoSize: true,
+      layout: {
+        background: { type: ColorType.Solid, color: C.bg },
+        textColor: C.text,
+        fontFamily: 'var(--font-mono), "JetBrains Mono", ui-monospace, monospace',
+        fontSize: 10,
+        attributionLogo: true,
+        panes: { separatorColor: C.border, separatorHoverColor: '#2A323C', enableResize: true },
+      },
+      grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: { color: C.crosshair, width: 1, style: LineStyle.Solid, labelBackgroundColor: '#C9D0D7' },
+        horzLine: { color: '#2A323C', labelBackgroundColor: '#1E2A36' },
+      },
+      rightPriceScale: { borderColor: C.border, minimumWidth: 64 },
+      leftPriceScale: { borderColor: C.border, visible: false },
+      timeScale: { borderColor: C.border, rightOffset: 2 },
+      localization: { timeFormatter: (t: Time) => formatDay(t as number) },
+      // Dragging selects a range, so it must not pan. Wheel and axis drag still zoom and scroll.
+      handleScroll: { pressedMouseMove: false, mouseWheel: true, horzTouchDrag: false, vertTouchDrag: false },
+      handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+    });
+    chartRef.current = chart;
+
+    const breaks = allBreaks(panes);
+    const prims: TimeBandsPrimitive[] = [];
+
+    panes.forEach((pane, paneIndex) => {
+      let first: ISeriesApi<'Line'> | null = null;
+      for (const line of pane.lines) {
+        const precision = precisionFor(line);
+        const priceFormat = { type: 'price' as const, precision, minMove: 1 / 10 ** precision };
+        if (line.band) {
+          const bandColor = hexToRgba(line.color, 0.35);
+          for (const pts of [line.band.lo, line.band.hi]) {
+            const s = chart.addSeries(
+              LineSeries,
+              {
+                color: bandColor,
+                lineWidth: 1,
+                priceScaleId: line.scale,
+                lastValueVisible: false,
+                priceLineVisible: false,
+                crosshairMarkerVisible: false,
+                priceFormat,
+              },
+              paneIndex,
+            );
+            s.setData(pts.map((p) => ({ time: ts(p.time), value: p.value })));
+          }
+        }
+        const series = chart.addSeries(
+          LineSeries,
+          {
+            color: line.color,
+            lineWidth: line.role === 'compare' ? 1 : 2,
+            lineStyle: line.role === 'compare' ? LineStyle.Dashed : LineStyle.Solid,
+            priceScaleId: line.scale,
+            priceLineVisible: false,
+            lastValueVisible: true,
+            priceFormat,
+          },
+          paneIndex,
+        );
+        series.setData(line.points.map((p) => ({ time: ts(p.time), value: p.value })));
+        if (line.band) series.attachPrimitive(new BandFillPrimitive(line.band.lo, line.band.hi, hexToRgba(line.color, 0.16)));
+        if (line.scale === 'left') chart.priceScale('left', paneIndex).applyOptions({ visible: true });
+        if (!first) {
+          first = series;
+          for (const r of pane.refLines) {
+            series.createPriceLine({
+              price: r.value,
+              color: '#3A434D',
+              lineWidth: 1,
+              lineStyle: LineStyle.Dashed,
+              axisLabelVisible: false,
+              title: r.label,
+            });
+          }
+        }
+      }
+
+      if (first && pane.markers.length && times.length) {
+        const markers: SeriesMarker<Time>[] = pane.markers.map((m) => ({
+          time: ts(times[nearestIndex(times, m.time)]),
+          position: m.kind === 'break' ? 'aboveBar' : 'belowBar',
+          shape: m.kind === 'break' ? 'arrowDown' : 'circle',
+          color: m.kind === 'break' ? C.brk : C.event,
+          text: m.label,
+          size: 0.8,
+        }));
+        createSeriesMarkers(first, markers);
+      }
+
+      const prim = new TimeBandsPrimitive(times);
+      const paneApi = chart.panes()[paneIndex];
+      paneApi?.attachPrimitive(prim);
+      prim.setStatic(
+        pane.shading.map((s) => ({
+          from: s.from,
+          to: s.to,
+          fill: C.regime[s.state] ?? 'transparent',
+          label: s.state === 'normal' ? undefined : `${s.state}${s.probability != null ? ` ${fmtNum(s.probability, 2)}` : ''}`,
+          labelColor: C.regimeLabel[s.state],
+        })),
+        breaks.map((b) => ({ t: b.time, color: C.brk, dash: [2, 3] })),
+      );
+      prim.setSelection(selectionRef.current);
+      prims.push(prim);
+      if (panes.length >= 3) paneApi?.setStretchFactor(paneIndex === 0 ? 1.6 : 1);
+    });
+    primitivesRef.current = prims;
+    chart.timeScale().fitContent();
+
+    // Pane legends, positioned from each pane's element.
+    const placeLegends = () => {
+      const root = el.getBoundingClientRect();
+      const next = chart.panes().map((p, i) => {
+        const r = p.getHTMLElement()?.getBoundingClientRect();
+        return { id: panes[i]?.id ?? String(i), top: r ? r.top - root.top : 0 };
+      });
+      setLegends((prev) =>
+        prev.length === next.length && prev.every((l, i) => l.id === next[i].id && Math.abs(l.top - next[i].top) < 0.5) ? prev : next,
+      );
+    };
+    const ro = new ResizeObserver(() => requestAnimationFrame(placeLegends));
+    ro.observe(el);
+    requestAnimationFrame(placeLegends);
+
+    chart.subscribeCrosshairMove((param) => {
+      const t = param.time != null ? (param.time as number) : null;
+      setHoverT(t);
+      onHoverRef.current?.(t);
+      placeLegends(); // panes may have been resized by dragging a separator
+    });
+
+    // Drag to select a range on the shared time axis.
+    const indexAt = (clientX: number): number | null => {
+      const rect = el.getBoundingClientRect();
+      let left = 0;
+      chart.panes().forEach((_, i) => {
+        try {
+          left = Math.max(left, chart.priceScale('left', i).width());
+        } catch {
+          /* pane without a left scale */
+        }
+      });
+      const x = clientX - rect.left - left;
+      if (x < 0 || x > chart.timeScale().width()) return null;
+      const logical = chart.timeScale().coordinateToLogical(x);
+      if (logical == null || times.length === 0) return null;
+      return Math.max(0, Math.min(times.length - 1, Math.round(logical)));
+    };
+    let start: { i: number; x: number } | null = null;
+    let moved = false;
+    const live = (a: number, b: number): SelectedRange => ({ from: times[Math.min(a, b)], to: times[Math.max(a, b)] });
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const i = indexAt(e.clientX);
+      if (i == null) return;
+      start = { i, x: e.clientX };
+      moved = false;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!start) return;
+      if (!moved && Math.abs(e.clientX - start.x) < 4) return;
+      moved = true;
+      setDragging(true);
+      const i = indexAt(Math.max(el.getBoundingClientRect().left, e.clientX)) ?? start.i;
+      const sel = live(start.i, i);
+      for (const p of prims) p.setSelection(sel);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!start) return;
+      if (moved) {
+        const i = indexAt(e.clientX) ?? start.i;
+        const sel = live(start.i, i);
+        if (sel.to > sel.from) onSelectRef.current?.(sel);
+        else for (const p of prims) p.setSelection(selectionRef.current);
+      }
+      start = null;
+      moved = false;
+      setDragging(false);
+    };
+    const onDbl = () => onSelectRef.current?.(null);
+    el.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    el.addEventListener('dblclick', onDbl);
+
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      el.removeEventListener('dblclick', onDbl);
+      primitivesRef.current = [];
+      chartRef.current = null;
+      chart.remove();
+    };
+  }, [panes, times]);
+
+  // Selection changes from outside (or after a committed drag) only repaint the bands.
+  useEffect(() => {
+    for (const p of primitivesRef.current) p.setSelection(selection);
+  }, [selection]);
+
+  if (panes.length === 0) {
+    return (
+      <div className="chart-empty" style={height ? { height } : undefined}>
+        No panes to draw yet.
+      </div>
+    );
+  }
+
+  const lastT = times[times.length - 1];
+  const t = hoverT ?? lastT;
+  return (
+    <div className={`stacked-chart${dragging ? ' is-dragging' : ''}`} style={height ? { height } : undefined}>
+      <div ref={containerRef} className="stacked-chart-canvas" />
+      {legends.map((lg, i) => {
+        const pane = panes[i];
+        if (!pane) return null;
+        return (
+          <div key={lg.id} className="pane-legend" style={{ top: lg.top + 4 }}>
+            <span className="pane-title">{pane.title}</span>
+            {pane.lines.map((l) => {
+              const v = valueAtOrBefore(l.points, t);
+              const lo = l.band ? valueAtOrBefore(l.band.lo, t) : null;
+              const hi = l.band ? valueAtOrBefore(l.band.hi, t) : null;
+              return (
+                <span key={l.key} className="mono legend-val">
+                  <span className="legend-swatch" style={{ background: l.color }} aria-hidden="true" />
+                  {l.name} {v ? fmtNum(v.value) : '—'}
+                  {lo && hi && (
+                    <span className="muted">
+                      {' '}
+                      [{fmtNum(lo.value)}, {fmtNum(hi.value)}]
+                    </span>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
