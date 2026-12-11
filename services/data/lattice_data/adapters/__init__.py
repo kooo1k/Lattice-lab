@@ -5,5 +5,18 @@ from lattice_data.adapters.coingecko import (
     RWA_INSTRUMENTS,
     CoinGeckoAdapter,
 )
+from lattice_data.adapters.fred import (
+    FRED_INSTRUMENTS,
+    FredAdapter,
+    FredObservation,
+)
 
-__all__ = ["MAJOR_COINS", "RWA_INSTRUMENTS", "Adapter", "CoinGeckoAdapter"]
+__all__ = [
+    "FRED_INSTRUMENTS",
+    "MAJOR_COINS",
+    "RWA_INSTRUMENTS",
+    "Adapter",
+    "CoinGeckoAdapter",
+    "FredAdapter",
+    "FredObservation",
+]

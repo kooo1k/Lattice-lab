@@ -1,0 +1,232 @@
+"""Data provider wiring for the FastAPI server (fixture mode vs live adapters)."""
+from __future__ import annotations
+
+import os
+from datetime import UTC, datetime, timedelta
+from typing import get_args
+
+from lattice_contracts.models import FieldName, Freq, Instrument, Series
+from lattice_data.adapters.base import Adapter
+from lattice_data.adapters.coingecko import CoinGeckoAdapter
+from lattice_data.adapters.fred import FredAdapter
+from lattice_data.coingecko_client import CoinGeckoAPIError, load_dotenv
+from lattice_data.fred_client import FredAPIError
+from lattice_data.recorded_fixtures import (
+    RECORDED_AS_OF,
+    make_recorded_coingecko_adapter,
+    make_recorded_fred_adapter,
+)
+from lattice_data.storage import SeriesStore
+
+_VALID_FIELDS: set[str] = set(get_args(FieldName))
+_VALID_FREQS: set[str] = set(get_args(Freq))
+
+
+class ApiError(Exception):
+    """Contract-compliant API error ({ error: { code, message } })."""
+
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+
+
+def is_fixture_mode() -> bool:
+    """Return True when LATTICE_FIXTURES=1 (default)."""
+    return os.getenv("LATTICE_FIXTURES", "1") == "1"
+
+
+def parse_query_timestamp(raw: str | None, *, is_end: bool) -> datetime | None:
+    """Parse an optional ISO-8601 or YYYY-MM-DD query timestamp into UTC."""
+    if raw is None or not raw.strip():
+        return None
+    text = raw.strip()
+    if len(text) == 10 and text[4] == "-" and text[7] == "-":
+        try:
+            d = datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC)
+        except ValueError as exc:
+            raise ApiError(400, "invalid_range", f"Invalid date {raw!r}") from exc
+        if is_end:
+            return d.replace(hour=23, minute=59, second=59)
+        return d
+
+    iso_text = text[:-1] + "+00:00" if text.endswith("Z") else text
+    try:
+        parsed = datetime.fromisoformat(iso_text)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_range", f"Invalid ISO timestamp {raw!r}") from exc
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+class DataProvider:
+    """Resolves instruments, reads/writes DuckDB+Parquet storage, and fetches via adapters."""
+
+    def __init__(
+        self,
+        adapters: list[Adapter],
+        *,
+        fixture_mode: bool,
+        store: SeriesStore | None = None,
+    ) -> None:
+        self._adapters = list(adapters)
+        self._fixture_mode = fixture_mode
+        self._store = store
+        self._instrument_map: dict[str, tuple[Instrument, Adapter]] = {}
+        for adapter in self._adapters:
+            for inst in adapter.instruments():
+                if inst.id not in self._instrument_map:
+                    self._instrument_map[inst.id] = (inst, adapter)
+
+    @property
+    def fixture_mode(self) -> bool:
+        return self._fixture_mode
+
+    @property
+    def adapters(self) -> list[Adapter]:
+        return list(self._adapters)
+
+    @property
+    def store(self) -> SeriesStore | None:
+        return self._store
+
+    def instruments(self) -> list[Instrument]:
+        return [pair[0].model_copy(deep=True) for pair in self._instrument_map.values()]
+
+    def resolve_instrument(self, instrument_id: str) -> tuple[Instrument, Adapter]:
+        found = self._instrument_map.get(instrument_id)
+        if found is None:
+            raise ApiError(
+                404,
+                "unknown_instrument",
+                f"Unknown instrument id: {instrument_id}",
+            )
+        return found
+
+    def load_or_fetch_series(
+        self,
+        instrument_id: str,
+        *,
+        field: FieldName,
+        freq: Freq,
+        start: datetime,
+        end: datetime,
+    ) -> Series:
+        """Load a series from DuckDB/Parquet if covered, else fetch from its adapter and store."""
+        inst, adapter = self.resolve_instrument(instrument_id)
+
+        if self._store is not None and self._store.covers_range(inst.id, field, freq, start, end):
+            stored = self._store.load_series(inst.id, field, freq, start, end)
+            if stored is not None:
+                return stored
+
+        try:
+            series = adapter.fetch(
+                inst,
+                field=field,
+                freq=freq,
+                start=start,
+                end=end,
+            )
+        except ValueError as exc:
+            raise ApiError(400, "invalid_params", str(exc)) from exc
+        except (CoinGeckoAPIError, FredAPIError) as exc:
+            status = 404 if exc.status_code == 404 else 502
+            raise ApiError(status, "upstream_error", str(exc)) from exc
+
+        if self._fixture_mode:
+            series = series.model_copy(deep=True)
+            series.provenance.sample = True
+
+        if self._store is not None and series.points:
+            self._store.put_series(series, requested_start=start, requested_end=end)
+
+        return series
+
+    def get_series(
+        self,
+        *,
+        ids_raw: str,
+        field_raw: str,
+        freq_raw: str,
+        from_raw: str | None,
+        to_raw: str | None,
+    ) -> list[Series]:
+        ids = [part.strip() for part in ids_raw.split(",") if part.strip()]
+        if not ids:
+            raise ApiError(
+                400,
+                "invalid_params",
+                "Query parameter 'ids' must list at least one instrument id",
+            )
+        if field_raw not in _VALID_FIELDS:
+            raise ApiError(
+                400,
+                "invalid_params",
+                f"Invalid field {field_raw!r}; expected one of {sorted(_VALID_FIELDS)}",
+            )
+        if freq_raw not in _VALID_FREQS:
+            raise ApiError(
+                400,
+                "invalid_params",
+                f"Invalid freq {freq_raw!r}; expected one of {sorted(_VALID_FREQS)}",
+            )
+
+        default_end = RECORDED_AS_OF if self._fixture_mode else datetime.now(UTC)
+        end_dt = parse_query_timestamp(to_raw, is_end=True) or default_end
+        default_lookback = timedelta(days=100 if freq_raw == "1h" else 730)
+        start_dt = parse_query_timestamp(from_raw, is_end=False) or (end_dt - default_lookback)
+
+        if start_dt > end_dt:
+            raise ApiError(
+                400,
+                "invalid_range",
+                f"Range 'from' ({start_dt.isoformat()}) must be <= 'to' ({end_dt.isoformat()})",
+            )
+
+        return [
+            self.load_or_fetch_series(
+                inst_id,
+                field=field_raw,  # type: ignore[arg-type]
+                freq=freq_raw,  # type: ignore[arg-type]
+                start=start_dt,
+                end=end_dt,
+            )
+            for inst_id in ids
+        ]
+
+
+_PROVIDERS: dict[bool, DataProvider] = {}
+
+
+def build_default_provider(*, fixture_mode: bool) -> DataProvider:
+    if fixture_mode:
+        return DataProvider(
+            [make_recorded_coingecko_adapter(), make_recorded_fred_adapter()],
+            fixture_mode=True,
+            store=SeriesStore(prefix="fixture__"),
+        )
+    load_dotenv()
+    return DataProvider(
+        [CoinGeckoAdapter(), FredAdapter()],
+        fixture_mode=False,
+        store=SeriesStore(),
+    )
+
+
+def get_provider() -> DataProvider:
+    mode = is_fixture_mode()
+    provider = _PROVIDERS.get(mode)
+    if provider is None:
+        provider = build_default_provider(fixture_mode=mode)
+        _PROVIDERS[mode] = provider
+    return provider
+
+
+def set_provider_for_tests(provider: DataProvider | None, *, fixture_mode: bool) -> None:
+    if provider is None:
+        _PROVIDERS.pop(fixture_mode, None)
+    else:
+        _PROVIDERS[fixture_mode] = provider
