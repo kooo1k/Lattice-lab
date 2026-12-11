@@ -1,4 +1,5 @@
 """Quant engine. Importing the package registers the implemented studies."""
+from lattice_quant import breaks as breaks
 from lattice_quant import correlation as correlation
 from lattice_quant import granger as granger
 from lattice_quant import rolling_ols as rolling_ols
