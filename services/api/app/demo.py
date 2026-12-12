@@ -6,6 +6,7 @@ from typing import Any
 from app.provider import ApiError, DataProvider
 from app.source_calls import source_feed
 from app.studies import StudyEvaluator
+from lattice_data.adapters.coingecko import XSTOCKS_LAUNCH_START
 
 logger = logging.getLogger(__name__)
 
@@ -13,17 +14,25 @@ logger = logging.getLogger(__name__)
 def demo_requests(provider: DataProvider) -> dict[str, dict[str, Any]]:
     end = provider.as_of().astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
 
-    def request(study_id: str, params: dict[str, Any], days: int = 365) -> dict[str, Any]:
+    def request(
+        study_id: str,
+        params: dict[str, Any],
+        days: int = 365,
+        *,
+        start: datetime | None = None,
+    ) -> dict[str, Any]:
+        start_dt = start if start is not None else (end - timedelta(days=days))
         return {"studyId": study_id, "params": params,
-                "range": {"from": (end - timedelta(days=days)).isoformat(), "to": end.isoformat()}}
+                "range": {"from": start_dt.isoformat(), "to": end.isoformat()}}
 
     macro_terms = [{"id": key, "label": provider.resolve_instrument(key)[0].name}
                    for key in ("us10y_real", "reserves")]
     return {
-        "weekendGap": request("weekend_gap", {"asset": "nvdax"}),
+        "weekendGap": request("weekend_gap", {"asset": "nvdax"}, start=XSTOCKS_LAUNCH_START),
         "weekendModel": request("model_fit", {"y": "nvdax_monday_gap", "estimator": "HAC", "hacLags": 3,
                                               "terms": [{"id": "weekend", "source": "nvdax_weekend_move",
-                                                         "label": "NVDAx weekend move"}]}),
+                                                         "label": "NVDAx weekend move"}]},
+                                start=XSTOCKS_LAUNCH_START),
         "compass": request("compass", {"driver": "us10y_real", "window": 60}, days=730),
         "macroModel": request("model_fit", {"y": "btc", "terms": macro_terms, "estimator": "HAC",
                                             "hacLags": 5, "rollingWindow": 60}),
