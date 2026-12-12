@@ -14,6 +14,7 @@ from lattice_quant.registry import ModelContext
 from pydantic import BaseModel, Field
 
 from app.actions import blink_url, load_result, save_result
+from app.ledger import input_hash, record_results, workspace_id
 from app.model_inputs import _series
 from app.provider import ApiError, DataProvider, get_provider, parse_query_timestamp
 from app.source_calls import source_feed
@@ -164,7 +165,8 @@ def parse(body: ParseRequest):
 
 
 @router.post("/hypothesis/run")
-def run(body: HypothesisSpec, request: Request):
+def run(body: HypothesisSpec, request: Request, workspaceId: str | None = None):
+    workspace = workspace_id(workspaceId)
     if not 0 < body.alpha < 1 or not body.claim.strip() or len(body.claim) > 600:
         raise ApiError(400, "invalid_params", "Supply a claim and alpha between zero and one")
     try:
@@ -175,8 +177,11 @@ def run(body: HypothesisSpec, request: Request):
             result = run_hypothesis(body, context)
     except ValueError as exc:
         raise ApiError(400, "invalid_params", str(exc)) from exc
+    data_hash = input_hash(context)
     for test in result.tests:
         test.params.update(provider.snapshot_tags())
+        test.params["dataHash"] = data_hash
+    record_results(workspace, [(test, body.model_dump(by_alias=True, mode="json")) for test in result.tests])
     save_result(result)
     result.blink_url = blink_url(request, result.id)
     return result.model_dump(by_alias=True, mode="json")

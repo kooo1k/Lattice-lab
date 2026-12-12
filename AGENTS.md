@@ -24,11 +24,11 @@ Read these before writing code:
 
 ## Contracts
 - `contracts/ts/index.ts`, `contracts/python/lattice_contracts/models.py` and `contracts/fixtures/` change only through an exception. Fixtures are regenerated, never edited by hand.
-- Every `StudyResult` carries: a plain-language `label` (what users see), a separate `methodName` and method detail (for the Prove layer), stats with intervals and p/q values, a `verdict`, provenance, units per series, a one-sentence finding, and (when built) a reproducibility key.
+- Use a plain-language `params.label` and a separate `params.methodName` and method detail. Include provenance and report the available statistics, uncertainty, verdict, and finding. Preserve the existing wire shape when adding result metadata.
 
 ## Units and labels
 - Yields and rates change in **basis points** (first differences x 100). Prices and tokenized assets in **percent log returns**. Levels such as reserves in **percent change**. A yield is never a percent change.
-- Each series carries a `unit` field in its metadata; the frontend groups panes by unit.
+- Transformed study inputs carry a `unit` per series in the JSON-encoded `params.seriesMetadata`. The frontend uses units to group panes.
 - No API paths, function names or model jargon in labels. Method names belong in `methodName`.
 
 ## Modes
@@ -59,7 +59,7 @@ Read these before writing code:
 - Read keys from the environment variables in `.env.example`.
 
 ## Quality
-- Python 3.11+ (CI runs 3.11), type hints, `ruff`, `pytest`. TypeScript strict, `eslint`, `vitest`.
+- Use type hints, `ruff`, and `pytest`. The API Docker image uses Python 3.12. The web app uses strict TypeScript, ESLint, and Vitest.
 - Every quant method has a test against a reference (statsmodels, scipy or arch).
 - While iterating, run the tests for the module you change; run the full suite once before pushing.
 - Few, mainstream dependencies.

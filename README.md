@@ -9,6 +9,12 @@ Lattice is a research workstation for testing questions about Bitcoin, tokenized
 - **Solana pools and portfolios.** Screens pools by liquidity, age, concentration, and honeypot checks. Shows wallet holdings, and estimates pool depth and exit costs when the pool state supports a quote.
 - **Evidence and sharing.** Shows source endpoints, timestamps, cleaning steps, and statistical checks. Saved studies and hypothesis results can be shared as Blinks.
 
+## What makes it different
+
+- Tests report uncertainty and explain what supports the verdict. Grouped analyses correct for multiple tests.
+- Results link to provenance, including the source endpoint, fetch time, and applicable cleaning steps.
+- A workspace research ledger tracks variants and adjusts primary-test significance. Reproducibility keys retrieve the original result. Backtests use dated pool costs and report a deflated Sharpe probability.
+
 ## Run locally
 
 With Python 3.12, Node.js, pnpm, and Make installed, run the first line from the repo root, then run the two servers in separate terminals. Open `http://localhost:3000`. The API defaults to fixture mode on port `8000` and needs no keys in that mode.
@@ -49,6 +55,7 @@ These are the REST endpoints called by the application and its data adapters. [C
 | `/onchain/networks/solana/pools` | The adapter's ranked Solana pool list. |
 | `/onchain/networks/solana/new_pools` | The adapter's list of newly created pools. |
 | `/onchain/networks/solana/pools/{address}` | Pool prices, liquidity, and available fee metadata for depth and exit estimates. |
+| `/onchain/networks/solana/pools/{address}/trades` | Trade sizes and observed prices for concentrated-pool impact estimates. |
 | `/onchain/networks/solana/pools/{address}/ohlcv/{timeframe}` | Pool candles for the adapter's price and volume history. |
 | `/onchain/networks/solana/tokens/{address}/pools` | Pools for a given token mint, used for pool discovery. |
 | `/onchain/networks/solana/tokens/{address}` | Token identity, decimals, and market metadata. |
@@ -80,9 +87,15 @@ These are the REST endpoints called by the application and its data adapters. [C
 
 ## Roadmap
 
-- Extend the recorded period and instrument coverage for weekend and regime tests.
-- Add native concentrated-liquidity tick snapshots for more Solana pools.
-- Schedule and validate snapshot refreshes and retain saved links in persistent hosting storage.
+| Target | Planned work |
+| --- | --- |
+| Months 0–3 | Python SDK, scheduled snapshot refreshes, longer test samples, cost-aware backtests, alerts and model monitoring, team workspaces and single sign-on, wider point-in-time macro coverage. |
+| Months 3–9 | Team-wide research ledger, evidence gates for paper trading, options positioning, factor risk, bring-your-own data, and compliance controls. |
+| Months 9–18 | Private deployment, portfolio optimisation and execution analysis, broader licensed coverage, and an assistant that cites research evidence. |
+
+## Related work
+
+CoinGecko's 2026 tokenized-stocks report and Cong, Landsman, Rabetti, Zhang, and Zhao study weekend price discovery. Goldsky documents the on-chain feeds that make this kind of analysis possible. Lattice makes the question testable with a stated proxy, forecast baseline, and sample. [CoinGecko report](https://assets.coingecko.com/reports/2026/CoinGecko-Tokenized-Stocks-Report-Nov-2026.pdf), [Tokenized Stocks](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=5937314), [Goldsky tokenized stock prices and flows](https://goldsky.com/library/tokenized-stock-prices)
 
 ## Credits
 

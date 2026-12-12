@@ -19,11 +19,13 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from lattice_contracts.models import StudyResult
 
 from app.provider import ApiError, get_provider, is_fixture_mode, is_snapshot_mode
 from app.auth import router as auth_router
 from app.demo import demo_requests, warm_demo
 from app.hypotheses import router as hypotheses_router
+from app.ledger import record_results, router as ledger_router, workspace_id
 from app.refresh import refresh_interval_seconds, run_refresh_loop, should_enable_refresh
 from app.source_calls import source_feed
 from app.studies import catalogue_definitions, get_study_evaluator
@@ -69,6 +71,7 @@ app.add_middleware(
 app.include_router(__import__("app.actions", fromlist=["actions_router"]).actions_router(app))
 app.include_router(auth_router)
 app.include_router(hypotheses_router)
+app.include_router(ledger_router)
 
 
 @app.exception_handler(ApiError)
@@ -100,7 +103,7 @@ def fixture(name: str):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _evaluate_study_item(body: dict[str, Any]) -> dict[str, Any]:
+def _evaluate_study_item(body: dict[str, Any]) -> StudyResult:
     if not isinstance(body, dict):
         raise ApiError(400, "invalid_params", "Request body must be a JSON object")
     study_id = str(body.get("studyId", "")).strip()
@@ -118,10 +121,10 @@ def _evaluate_study_item(body: dict[str, Any]) -> dict[str, Any]:
                 raw_range=body.get("range"),
             )
         result.params.update(provider.snapshot_tags())
-        return result.model_dump(by_alias=True, mode="json")
+        return result
 
     if is_fixture_mode() and (FIX / f"study_{study_id}.json").is_file():
-        return fixture(f"study_{study_id}")
+        return StudyResult.model_validate(fixture(f"study_{study_id}"))
 
     raise ApiError(404, "unknown_study", f"Unknown study id: {study_id}")
 
@@ -168,7 +171,10 @@ def default_demo_studies():
 
 @app.post("/studies/run")
 def run_study(body: dict[str, Any]):
-    return _evaluate_study_item(body)
+    workspace = workspace_id(body.get("workspaceId"))
+    result = _evaluate_study_item(body)
+    record_results(workspace, [(result, body.get("params"))])
+    return result.model_dump(by_alias=True, mode="json")
 
 
 @app.post("/studies/run-batch")
@@ -176,7 +182,14 @@ def run_batch(body: dict[str, Any]):
     raw_items = body.get("items", [])
     if not isinstance(raw_items, list):
         raise ApiError(400, "invalid_params", "Field 'items' must be a list")
-    return [_evaluate_study_item(item) for item in raw_items]
+    workspace = workspace_id(body.get("workspaceId"))
+    runs = []
+    try:
+        for item in raw_items:
+            runs.append((_evaluate_study_item(item), item.get("params")))
+    finally:
+        record_results(workspace, runs)
+    return [result.model_dump(by_alias=True, mode="json") for result, _ in runs]
 
 
 @app.get("/portfolio/{wallet}")
@@ -205,7 +218,9 @@ def onchain_screen(
     max_top10_pct: str | None = Query(default=None, alias="maxTop10Pct"),
     exclude_honeypots: bool = Query(default=True, alias="excludeHoneypots"),
     quote_token_preset: str | None = Query(default=None, alias="quoteTokenPreset"),
+    workspace: str | None = Query(default=None, alias="workspaceId"),
 ):
+    workspace = workspace_id(workspace)
     min_liq = _parse_optional_nonneg_float(min_liquidity_usd, "minLiquidityUsd")
     min_age = _parse_optional_nonneg_float(min_age_hours, "minAgeHours")
     max_t10 = _parse_optional_nonneg_float(max_top10_pct, "maxTop10Pct")
@@ -219,6 +234,9 @@ def onchain_screen(
             quote_token_preset=preset,
         )
     result.params.update(provider.snapshot_tags())
+    record_results(workspace, [(result, {"minLiquidityUsd": min_liq, "minAgeHours": min_age,
+                                        "maxTop10Pct": max_t10, "excludeHoneypots": exclude_honeypots,
+                                        "quoteTokenPreset": preset})])
     return result.model_dump(by_alias=True, mode="json")
 
 
