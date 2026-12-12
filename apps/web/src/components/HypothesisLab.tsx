@@ -35,6 +35,7 @@ import { initialWorkspace, workspaceHref } from '@/lib/workspaces';
 import { Inspector, type Layer } from './Inspector';
 import { LeadLagChart } from './LeadLagChart';
 import { useReportProvenance } from './ProvenanceProvider';
+import { BlinkCard } from './BlinkShare';
 import { State } from './State';
 import { VerdictBadge, StaleTag } from './StudyResultView';
 import { useWorkspaceList } from './WorkspaceSwitcher';
@@ -395,6 +396,14 @@ function Actions({ result, spec, onRetest, busy }: { result: HypothesisResult; s
       <button type="button" className="lab-action" onClick={() => void copy(window.location.origin + labHref(spec.claim), 'Copied a link that reruns this claim.')}>
         Copy a link to this test
       </button>
+      <div className="lab-blink">
+        <span className="lab-label">Share as Blink</span>
+        {result.blinkUrl ? (
+          <BlinkCard blinkUrl={result.blinkUrl} />
+        ) : (
+          <span className="small muted">The API returned no Blink link for this result.</span>
+        )}
+      </div>
       <div aria-live="polite" className={`small ${msg?.error ? 'error' : 'muted'}`}>
         {msg?.text ?? ''}
       </div>

@@ -8,6 +8,8 @@ import { CenterTabs, ModelCentre, ModelRail, type CenterView } from './ModelFitV
 import { recordedVars, WEEKEND_MODEL, withOutcomeLabel } from '@/lib/modelFit';
 import { SAMPLE_MODEL, useModelFit } from './useModelFit';
 import { WeekendVerdict } from './WeekendVerdict';
+import { BlinkShareButton } from './BlinkShare';
+import { pairClaim, WEEKEND_CLAIM } from '@/lib/blink';
 import { weekendContrast } from '@/lib/weekend';
 import { OnchainScreen } from './OnchainScreen';
 import { observedFreq } from '@/lib/freshness';
@@ -456,6 +458,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         }}
         onAnalysis={() => openCatalogue()}
         running={running || fit.run.status === 'loading'}
+        share={<BlinkShareButton claim={preset ? WEEKEND_CLAIM : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />}
         fixedModel={
           preset ? { y: WEEKEND_MODEL.yLabel, terms: WEEKEND_MODEL.terms.map((t) => t.label ?? t.id), onLeave: () => dispatch({ type: 'clearModel' }) } : undefined
         }
