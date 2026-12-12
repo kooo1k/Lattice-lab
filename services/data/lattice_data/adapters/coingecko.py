@@ -42,6 +42,15 @@ from lattice_data.monday_open import (
 )
 from lattice_data.onchain import (
     RWA_STOCK_QUOTE_PRESET,
+    PoolCandle,
+    SolanaTokenInfo,
+    fetch_solana_new_pools,
+    fetch_solana_pool,
+    fetch_solana_pool_ohlcv,
+    fetch_solana_pool_series,
+    fetch_solana_pools,
+    fetch_solana_token_info,
+    fetch_solana_token_pools,
     megafilter_pools,
 )
 
@@ -314,6 +323,106 @@ class CoinGeckoAdapter(Adapter):
             quote_token_preset=RWA_STOCK_QUOTE_PRESET,
         )
 
+    def fetch_solana_pools(
+        self,
+        *,
+        page: int = 1,
+        min_liquidity_usd: float = 0.0,
+        exclude_honeypots: bool = False,
+    ) -> tuple[list[dict[str, Any]], Provenance]:
+        """Fetch top Solana DEX pools (DA-03)."""
+        return fetch_solana_pools(
+            self._client,
+            page=page,
+            min_liquidity_usd=min_liquidity_usd,
+            exclude_honeypots=exclude_honeypots,
+            now_utc=_to_utc(self._now_fn()),
+        )
+
+    def fetch_solana_new_pools(
+        self,
+        *,
+        page: int = 1,
+        min_liquidity_usd: float = 0.0,
+        exclude_honeypots: bool = True,
+    ) -> tuple[list[dict[str, Any]], Provenance]:
+        """Fetch newly created Solana DEX pools (DA-03)."""
+        return fetch_solana_new_pools(
+            self._client,
+            page=page,
+            min_liquidity_usd=min_liquidity_usd,
+            exclude_honeypots=exclude_honeypots,
+            now_utc=_to_utc(self._now_fn()),
+        )
+
+    def fetch_solana_pool(self, pool_address: str) -> tuple[dict[str, Any], Provenance]:
+        """Fetch metadata for a single Solana DEX pool by address (DA-03)."""
+        return fetch_solana_pool(
+            self._client,
+            pool_address,
+            now_utc=_to_utc(self._now_fn()),
+        )
+
+    def fetch_solana_token_pools(
+        self,
+        token_address: str,
+        *,
+        page: int = 1,
+        min_liquidity_usd: float = 0.0,
+    ) -> tuple[list[dict[str, Any]], Provenance]:
+        """Fetch Solana DEX pools trading a given SPL token mint (DA-03)."""
+        return fetch_solana_token_pools(
+            self._client,
+            token_address,
+            page=page,
+            min_liquidity_usd=min_liquidity_usd,
+            now_utc=_to_utc(self._now_fn()),
+        )
+
+    def fetch_solana_token_info(self, token_address: str) -> SolanaTokenInfo:
+        """Fetch market, reserve, security, and holder metadata for a Solana SPL token (DA-03)."""
+        return fetch_solana_token_info(self._client, token_address)
+
+    def fetch_solana_pool_ohlcv(
+        self,
+        pool_address: str,
+        *,
+        timeframe: str = "hour",
+        aggregate: int = 1,
+        limit: int = 240,
+    ) -> tuple[list[PoolCandle], dict[str, Any], Provenance]:
+        """Fetch historical OHLCV candles for a Solana DEX pool (DA-03)."""
+        return fetch_solana_pool_ohlcv(
+            self._client,
+            pool_address,
+            timeframe=timeframe,  # type: ignore[arg-type]
+            aggregate=aggregate,
+            limit=limit,
+        )
+
+    def fetch_solana_pool_series(
+        self,
+        pool_address: str,
+        *,
+        instrument_id: str | None = None,
+        field: FieldName = "price",
+        freq: Freq = "1h",
+        start: datetime | None = None,
+        end: datetime | None = None,
+        clean: bool = True,
+    ) -> Series:
+        """Fetch a contract-valid Series from Solana DEX pool OHLCV history (DA-03)."""
+        return fetch_solana_pool_series(
+            self._client,
+            pool_address,
+            instrument_id=instrument_id,
+            field=field,
+            freq=freq,
+            start=start,
+            end=end,
+            clean=clean,
+        )
+
     def fetch_coin_2y_daily(
         self,
         instrument: Instrument | str,
@@ -407,6 +516,42 @@ class CoinGeckoAdapter(Adapter):
                 freq=freq,  # type: ignore[arg-type]
                 start=start_utc,
                 end=end_utc,
+            )
+
+        if instrument.asset_class == "solana_token":
+            if instrument.ids.coingecko:
+                return self._fetch_coin_series(
+                    instrument,
+                    field=field,  # type: ignore[arg-type]
+                    freq=freq,  # type: ignore[arg-type]
+                    start=start_utc,
+                    end=end_utc,
+                )
+            if not instrument.ids.solana_mint:
+                raise ValueError(
+                    f"Solana token instrument {instrument.id!r} requires ids.solana_mint or ids.coingecko"
+                )
+            pools, _ = self.fetch_solana_token_pools(instrument.ids.solana_mint)
+            if not pools:
+                raise ValueError(
+                    f"No Solana DEX pools found for mint {instrument.ids.solana_mint!r}"
+                )
+            best_pool = max(pools, key=lambda p: float(p.get("reserve_in_usd") or 0.0))
+            token_side = (
+                "quote"
+                if best_pool.get("quote_token_address") == instrument.ids.solana_mint
+                else "base"
+            )
+            return fetch_solana_pool_series(
+                self._client,
+                str(best_pool["address"]),
+                instrument_id=instrument.id,
+                field=field,  # type: ignore[arg-type]
+                freq=freq,  # type: ignore[arg-type]
+                start=start_utc,
+                end=end_utc,
+                token=token_side,
+                clean=False,
             )
 
         raise ValueError(f"Unsupported asset_class for CoinGeckoAdapter: {instrument.asset_class!r}")
