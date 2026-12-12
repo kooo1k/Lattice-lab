@@ -20,6 +20,7 @@ describe('workspace document (BL-02)', () => {
       'series:reserves:level:1w',
       'regime_shading',
       'structural_breaks',
+      'weekend_gap',
       'regime_scatter',
       'corr_surface',
       'granger',
@@ -31,6 +32,7 @@ describe('workspace document (BL-02)', () => {
     const breaks = doc.items.find((i) => i.source === 'study' && i.studyId === 'structural_breaks');
     expect(breaks?.placement).toBe('overlay'); // not in this catalogue: placement from the default list
     expect(doc.lensTab).toBe(doc.items.find((i) => i.placement === 'lens')?.key);
+    expect(doc.lensTab).toBe(doc.items.find((i) => i.source === 'study' && i.studyId === 'weekend_gap')?.key); // the demo centrepiece opens first
   });
 
   it('names studies the catalogue does not list from their id', () => {
@@ -92,7 +94,7 @@ describe('workspace document (BL-02)', () => {
 
   it('adds, removes and moves the lens tab to a neighbour', () => {
     let doc = defaultWorkspace(reg);
-    const wg = refFromDef(reg.byId.get('weekend_gap')!);
+    const wg = { ...refFromDef(reg.byId.get('weekend_gap')!), key: 'extra-lens' }; // a second copy, so it is a new item
     doc = workspaceReducer(doc, { type: 'add', ref: wg });
     expect(doc.lensTab).toBe(wg.key);
     expect(workspaceReducer(doc, { type: 'add', ref: wg }).items.length).toBe(doc.items.length); // no duplicates

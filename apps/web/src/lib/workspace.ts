@@ -78,6 +78,8 @@ export const DEFAULT_ITEMS: readonly DefaultItem[] = [
   { source: 'series', placement: 'pane', instrumentId: 'reserves', field: 'level', freq: '1w' },
   { source: 'study', studyId: 'regime_shading', placement: 'overlay', params: { series: 'btc,us10y_real,reserves' } },
   { source: 'study', studyId: 'structural_breaks', placement: 'overlay' },
+  // The demo centrepiece: the question only CoinGecko's tokenized-stock data can answer. First lens, so it opens first.
+  { source: 'study', studyId: 'weekend_gap', placement: 'lens', params: { asset: 'nvdax' } },
   { source: 'study', studyId: 'regime_scatter', placement: 'lens', params: { x: 'us10y_real', y: 'btc' } },
   { source: 'study', studyId: 'corr_surface', placement: 'lens', params: { x: 'us10y_real', y: 'btc' } },
   { source: 'study', studyId: 'granger', placement: 'test' },
