@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Provenance } from '@contracts';
-import { callRows, callsBySource, derivedCount, screenOf, type Usage } from './apiCalls';
+import { callRows, callsBySource, derivedCount, logTotals, offScreenCalls, screenOf, type Usage } from './apiCalls';
 
 const prov = (source: Provenance['source'], endpoint: string, fetchedAt: string, asOf: string, extra: Partial<Provenance> = {}): Provenance => ({
   source,
@@ -38,6 +38,20 @@ describe('API calls panel (UI-11)', () => {
     ]);
     expect(rows.map((r) => r.count)).toEqual([12, null]);
     expect(rows).toHaveLength(2); // calls not behind anything on screen are not listed
+  });
+
+  it('counts failures, totals the log, and lists calls behind nothing on screen apart', () => {
+    const log = [
+      { source: 'coingecko', endpoint: cg, count: 3, lastAt: 't3', calls: [{ time: 't3', status: 'ok', fed: 'Chart series' }, { time: 't2', status: 429, fed: 'Chart series' }, { time: 't1', status: 'ok', fed: 'compass' }] },
+      { source: 'coingecko', endpoint: '/onchain/networks/solana/tokens/{address}/info', count: 20, lastAt: 't9', calls: Array.from({ length: 20 }, (_, i) => ({ time: `t${i}`, status: i < 12 ? 404 : 'ok', fed: 'On-chain screen' })) },
+    ];
+    const rows = callRows(usages, log);
+    expect(rows.find((r) => r.endpoint === cg)).toMatchObject({ count: 3, failed: 1 });
+    expect(logTotals(log)).toEqual({ calls: 23, failed: 13 });
+    expect(logTotals(null)).toBeNull();
+    expect(offScreenCalls(log, rows)).toEqual([
+      { source: 'coingecko', endpoint: '/onchain/networks/solana/tokens/{address}/info', count: 20, failed: 12, lastFailure: '404', feeds: ['On-chain screen'] },
+    ]);
   });
 
   it('counts per source and names the screen', () => {

@@ -42,4 +42,15 @@ describe('wallet sign-in (PF-10)', () => {
     expect(signInError(401, 'x')).toMatch(/did not accept/);
     expect(signInError(0, 'Cannot reach the API')).toBe('Cannot reach the API');
   });
+
+  it('builds exactly the message POST /auth/solana verifies', () => {
+    // The pattern in services/api/app/auth.py: domain line, wallet, the Lattice line, URI, version, nonce, issued-at.
+    const API = new RegExp(
+      '^(?<domain>[^\\n]+) wants you to sign in with your Solana account:\\n(?<wallet>[^\\n]+)\\n\\nSign in to Lattice with this wallet\\.[^\\n]*\\n\\n' +
+        'URI: (?<uri>[^\\n]+)\\nVersion: 1\\nNonce: (?<nonce>[A-Za-z0-9]{16,64})\\nIssued At: (?<issued>[^\\n]+)$',
+    );
+    const nonce = makeNonce();
+    const m = signInMessage({ domain: 'localhost:3000', address: ADDR, uri: 'http://localhost:3000', nonce, issuedAt: '2026-12-12T00:00:00.000Z' }).match(API);
+    expect(m?.groups).toMatchObject({ domain: 'localhost:3000', wallet: ADDR, uri: 'http://localhost:3000', nonce, issued: '2026-12-12T00:00:00.000Z' });
+  });
 });

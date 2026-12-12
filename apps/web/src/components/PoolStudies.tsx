@@ -1,0 +1,243 @@
+'use client';
+
+// On-chain Solana (BL-16), second part: pool depth (how much of the base token a pool absorbs within each impact
+// limit) and exit liquidity (whether each holding can leave through its pool within a limit). Both are POST
+// /studies/run; the page draws what the API returns and says plainly when a pool cannot be measured.
+import type { Instrument, StudyResult } from '@contracts';
+import { useEffect, useMemo, useState } from 'react';
+import { api, describeError } from '@/lib/api';
+import { fmtNum, VERDICT } from '@/lib/format';
+import { DEFAULT_POOL, depthBars, depthRequest, EXIT_STATUS, exitRequest, exitRows, isSolanaAddress, poolError, type Holding } from '@/lib/pools';
+import { useReportProvenance } from './ProvenanceProvider';
+import { State } from './State';
+import { ProvenanceLine } from './StudyResultView';
+
+type Run = { status: 'idle' } | { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
+
+function useStudy(req: object | null, seq: number): Run {
+  const [run, setRun] = useState<Run>({ status: 'idle' });
+  const key = JSON.stringify(req);
+  useEffect(() => {
+    if (!req) return setRun({ status: 'idle' });
+    let alive = true;
+    setRun({ status: 'loading' });
+    api
+      .runStudy(req as Parameters<typeof api.runStudy>[0])
+      .then((result) => alive && setRun({ status: 'ok', result }))
+      .catch((e) => {
+        if (!alive) return;
+        const raw = e instanceof Error ? e.message : describeError(e);
+        setRun({ status: 'error', error: poolError(raw) });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [key, seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  return run;
+}
+
+const pill = (tone: string) => (tone === 'pos' ? 'pill-sig' : tone === 'warn' ? 'pill-warn' : 'pill-ns');
+
+export function PoolStudies({ instruments }: { instruments: readonly Instrument[] }) {
+  return (
+    <div className="pools">
+      <PoolDepth />
+      <ExitLiquidity instruments={instruments} />
+    </div>
+  );
+}
+
+function PoolDepth() {
+  const [draft, setDraft] = useState(DEFAULT_POOL.address);
+  const [pool, setPool] = useState(DEFAULT_POOL.address);
+  const [seq, setSeq] = useState(0);
+  const run = useStudy(useMemo(() => depthRequest(pool), [pool]), seq);
+  const result = run.status === 'ok' ? run.result : null;
+  const { bars, unit } = depthBars(result);
+  const max = Math.max(...bars.map((b) => b.capacity), 0);
+  const v = result?.verdict ? VERDICT[result.verdict] : null;
+  useReportProvenance('pool-depth', useMemo(() => (result ? [{ usedBy: 'Pool depth', provenance: result.provenance }] : []), [result]));
+  const bad = draft.trim() !== '' && !isSolanaAddress(draft);
+
+  return (
+    <section className="pool-card" aria-label="Pool depth">
+      <header>
+        <h3>Pool depth</h3>
+        {v && <span className={`pill ${pill(v.tone)}`}>{v.label}</span>}
+      </header>
+      <p className="small muted">How much of the base token this pool absorbs before a sale moves the price by each limit, fees included.</p>
+      <form
+        className="pool-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (isSolanaAddress(draft)) {
+            setPool(draft.trim());
+            setSeq((n) => n + 1);
+          }
+        }}
+      >
+        <label>
+          <span>Solana pool address</span>
+          <input className="mono" value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} aria-invalid={bad} />
+        </label>
+        <button type="submit" className="btn-primary" disabled={bad || !draft.trim()}>
+          Measure
+        </button>
+      </form>
+      {pool === DEFAULT_POOL.address && <p className="small dim">{DEFAULT_POOL.label}</p>}
+      {bad && (
+        <span className="error small" role="alert">
+          That is not a Solana address.
+        </span>
+      )}
+      {run.status === 'loading' && <State compact kind="loading" title="Reading the pool…" />}
+      {run.status === 'error' && (
+        <State
+          compact
+          kind="error"
+          title="This pool’s depth cannot be measured"
+          error={run.error}
+          action={/does not publish|not a Solana|no Solana pool/.test(run.error) ? undefined : { label: 'Retry', onClick: () => setSeq((n) => n + 1) }}
+        />
+      )}
+      {result && bars.length === 0 && <State compact kind="empty" title="The study returned no capacity figures" />}
+      {result && bars.length > 0 && (
+        <>
+          <div className="depth-bars" role="table" aria-label={`Sell capacity by price impact, ${unit}`}>
+            {bars.map((b) => (
+              <div key={b.impactPct} className="depth-row" role="row">
+                <span role="rowheader">{b.impactPct}% impact</span>
+                <span className="depth-track" aria-hidden="true">
+                  <i style={{ width: `${max > 0 ? (b.capacity / max) * 100 : 0}%` }} />
+                </span>
+                <span role="cell" className="mono right">
+                  {fmtNum(b.capacity)} <span className="dim">{unit}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+          <ProvenanceLine provenance={result.provenance} />
+        </>
+      )}
+    </section>
+  );
+}
+
+const DEFAULT_HOLDING: Holding = { asset: 'nvdax', amount: 100, pool: DEFAULT_POOL.address };
+
+function ExitLiquidity({ instruments }: { instruments: readonly Instrument[] }) {
+  const tokens = useMemo(() => instruments.filter((i) => i.ids.solanaMint), [instruments]);
+  const [draft, setDraft] = useState<Holding[]>([DEFAULT_HOLDING]);
+  const [limit, setLimit] = useState('2');
+  const [applied, setApplied] = useState<{ holdings: Holding[]; limit: number }>({ holdings: [DEFAULT_HOLDING], limit: 2 });
+  const [seq, setSeq] = useState(0);
+  const run = useStudy(useMemo(() => exitRequest(applied.holdings, applied.limit), [applied]), seq);
+  const result = run.status === 'ok' ? run.result : null;
+  const rows = useMemo(() => exitRows(result, instruments), [result, instruments]);
+  const v = result?.verdict ? VERDICT[result.verdict] : null;
+  useReportProvenance('exit-liquidity', useMemo(() => (result ? [{ usedBy: 'Exit liquidity', provenance: result.provenance }] : []), [result]));
+
+  const lim = Number(limit);
+  const invalid =
+    !(lim > 0 && lim < 100) ? 'The impact limit must be between 0 and 100%.' : draft.some((h) => !(h.amount > 0)) ? 'Each amount must be above zero.' : draft.some((h) => !isSolanaAddress(h.pool)) ? 'Each holding needs a Solana pool address.' : null;
+  const set = (k: number, patch: Partial<Holding>) => setDraft((d) => d.map((h, i) => (i === k ? { ...h, ...patch } : h)));
+
+  return (
+    <section className="pool-card" aria-label="Exit liquidity">
+      <header>
+        <h3>Exit liquidity</h3>
+        {v && <span className={`pill ${pill(v.tone)}`}>{v.label}</span>}
+      </header>
+      <p className="small muted">Whether each holding can be sold through its pool without moving the price past the limit.</p>
+      <form
+        className="exit-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!invalid) {
+            setApplied({ holdings: draft, limit: lim });
+            setSeq((n) => n + 1);
+          }
+        }}
+      >
+        {draft.map((h, k) => (
+          <div key={k} className="exit-holding">
+            <select aria-label="Token" value={h.asset} onChange={(e) => set(k, { asset: e.target.value })}>
+              {tokens.length === 0 && <option value={h.asset}>{h.asset}</option>}
+              {tokens.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.symbol}
+                </option>
+              ))}
+            </select>
+            <input aria-label="Amount" className="mono" inputMode="decimal" value={Number.isFinite(h.amount) ? h.amount : ''} onChange={(e) => set(k, { amount: Number(e.target.value) })} />
+            <input aria-label="Pool address" className="mono" value={h.pool} onChange={(e) => set(k, { pool: e.target.value })} spellCheck={false} />
+            {draft.length > 1 && (
+              <button type="button" className="btn-x" aria-label="Remove holding" onClick={() => setDraft((d) => d.filter((_, i) => i !== k))}>
+                ×
+              </button>
+            )}
+          </div>
+        ))}
+        <div className="exit-actions">
+          {draft.length < 30 && (
+            <button type="button" className="wb-link" onClick={() => setDraft((d) => [...d, { ...DEFAULT_HOLDING }])}>
+              + Holding
+            </button>
+          )}
+          <label>
+            <span>Impact limit, %</span>
+            <input className="mono" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
+          </label>
+          <button type="submit" className="btn-primary" disabled={!!invalid}>
+            Check exits
+          </button>
+        </div>
+        {invalid && (
+          <span className="error small" role="alert">
+            {invalid}
+          </span>
+        )}
+      </form>
+      {run.status === 'loading' && <State compact kind="loading" title="Quoting exits…" />}
+      {run.status === 'error' && <State compact kind="error" title="The exits could not be checked" error={run.error} action={{ label: 'Retry', onClick: () => setSeq((n) => n + 1) }} />}
+      {result && rows.length > 0 && (
+        <>
+          <div className="screen-table-wrap">
+            <table className="screen-table mono" aria-label="Exit capacity by holding">
+              <thead>
+                <tr>
+                  <th scope="col">Token</th>
+                  <th scope="col" className="right">Held</th>
+                  <th scope="col" className="right">Sellable within {applied.limit}%</th>
+                  <th scope="col" className="right">Left unsold</th>
+                  <th scope="col" className="right">Full exit, USD</th>
+                  <th scope="col" className="right">Shortfall</th>
+                  <th scope="col">Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, k) => {
+                  const s = EXIT_STATUS[r.status] ?? { label: r.status.replace(/_/g, ' '), tone: 'muted' as const };
+                  return (
+                    <tr key={k}>
+                      <td className="sans">{r.asset}</td>
+                      <td className="right">{fmtNum(r.holding)}</td>
+                      <td className="right">{fmtNum(r.permitted)}</td>
+                      <td className="right">{fmtNum(r.unfilled)}</td>
+                      <td className="right">{r.fullUsd == null ? '—' : `$${fmtNum(r.fullUsd)}`}</td>
+                      <td className="right">{r.shortfallPct == null ? '—' : `${r.shortfallPct.toFixed(2)}%`}</td>
+                      <td className="sans">
+                        <span className={`pill ${pill(s.tone)}`}>{s.label}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <ProvenanceLine provenance={result.provenance} />
+        </>
+      )}
+    </section>
+  );
+}

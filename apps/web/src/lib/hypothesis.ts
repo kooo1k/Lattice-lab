@@ -144,19 +144,20 @@ function placementOf(t: StudyResult): StudyRef['placement'] | null {
   }
 }
 
-/** Where the spec the API answered for differs from the one sent: the parts a reader would notice. */
-export function specDifferences(sent: HypothesisSpec, got: HypothesisSpec): string[] {
-  const out: string[] = [];
-  if (sent.cause.instrumentId !== got.cause.instrumentId || sent.cause.transform !== got.cause.transform) out.push('cause');
-  if (sent.effect.instrumentId !== got.effect.instrumentId || sent.effect.transform !== got.effect.transform) out.push('effect');
-  if (sent.direction !== got.direction) out.push('direction');
-  if (sent.sample.freq !== got.sample.freq || sent.sample.from.slice(0, 10) !== got.sample.from.slice(0, 10) || sent.sample.to.slice(0, 10) !== got.sample.to.slice(0, 10))
-    out.push('sample');
-  if (sent.alpha !== got.alpha) out.push('significance');
-  return out;
-}
-
 /** The lab URL that reruns this claim. */
 export function labHref(claim: string): string {
   return `/lab?claim=${encodeURIComponent(claim)}`;
+}
+
+/**
+ * The API's free text in plain words: error codes ("insufficient_data:") dropped, "test available: …" said as
+ * "Not run: …", study ids in words, and the correction named rather than abbreviated. Wording only.
+ */
+export function plainApiText(s: string, studyIds: readonly string[] = []): string {
+  let out = s
+    .replace(/^test available:\s*/i, 'Not run: ')
+    .replace(/\b[a-z]+(?:_[a-z]+)+:\s*/g, (m) => (studyIds.includes(m.replace(/:\s*$/, '')) ? m : ''))
+    .replace(/\bBH correction\b/g, 'multiple-testing correction');
+  for (const id of [...studyIds].sort((a, b) => b.length - a.length)) out = out.split(id).join(id.replace(/_/g, ' '));
+  return out.charAt(0).toUpperCase() + out.slice(1);
 }

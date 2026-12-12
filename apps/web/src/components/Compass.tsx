@@ -16,6 +16,7 @@ import {
   closest,
   COMPASS_WINDOWS,
   compassCsv,
+  correctionSummary,
   DRIVERS,
   cellKey,
   quadrantOf,
@@ -61,6 +62,7 @@ export function Compass() {
   const now = useMemo(() => pointsAt(data, window, 0), [data, window]);
   const past = useMemo(() => (trails ? TRAIL_OFFSETS.map((o) => ({ offset: o, points: pointsAt(data, window, o) })) : []), [data, window, trails]);
   const visible = useMemo(() => now.filter((p) => cls === 'all' || p.assetClass === cls), [now, cls]);
+  const correction = useMemo(() => correctionSummary(now), [now]);
   const ranked = useMemo(() => [...visible].sort(byEvidence), [visible]);
   const sel = now.find((p) => p.id === selected) ?? ranked.find((p) => p.beta && p.corr) ?? null;
   const counts = useMemo(() => {
@@ -169,6 +171,11 @@ export function Compass() {
             </span>
           </div>
 
+          {!loading && correction.tested > 0 && correction.passing === 0 && (
+            <p className="cmp-none" role="status">
+              No asset passes after correcting for {correction.tested} tests at this window.
+            </p>
+          )}
           <Scatter
             points={visible}
             past={past.map((s) => ({ offset: s.offset, points: s.points.filter((p) => cls === 'all' || p.assetClass === cls) }))}

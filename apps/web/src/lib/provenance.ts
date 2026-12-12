@@ -68,11 +68,14 @@ export function feedLabel(p: Pick<Provenance, 'source' | 'endpoint'>): string {
   if (e.includes('/pools')) return 'pool data';
   if (e.includes('observations')) return 'economic series';
   if (e.includes('wallet') || e.includes('portfolio')) return 'wallet holdings';
+  if (e.includes('/tokens/') && e.includes('/info')) return 'Solana token info';
+  if (e.includes('/tokens/')) return 'Solana token data';
   return 'data feed';
 }
 
 /** An error in words: the reason without the request path, status and error code (those stay in the hover). */
 export function plainError(message: string): string {
+  if (/\(not_configured\)|API address is not set/i.test(message)) return 'This deployment has no Lattice API address set.';
   if (/cannot reach the api/i.test(message) || /\(network\)/.test(message)) return 'The Lattice API is not answering.';
   const m = message.match(/^\/\S*\s+returned\s+\d+\s+\([^)]*\):\s*(.*)$/s);
   const reason = (m ? m[1] : message).trim();

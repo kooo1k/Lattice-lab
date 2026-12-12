@@ -8,8 +8,9 @@ import type { Sec } from './time';
 export const WORKSPACE_VERSION = 1;
 
 export type BottomTab = 'tests' | 'data' | 'cleaning' | 'screen';
-export type CenterView = 'series' | 'table' | 'charts';
-export const CENTER_VIEWS: readonly CenterView[] = ['series', 'table', 'charts'];
+/** 'pools' is the On-chain Solana workspace's own view: its pool screen, depth and exit liquidity (BL-16). */
+export type CenterView = 'series' | 'table' | 'charts' | 'pools';
+export const CENTER_VIEWS: readonly CenterView[] = ['series', 'table', 'charts', 'pools'];
 export type ModelPreset = 'weekend_gap';
 /** 'screen' (the on-chain pool screen, BL-16) shows only in workspaces that have it. */
 export const BOTTOM_TABS: readonly BottomTab[] = ['tests', 'data', 'cleaning', 'screen'];

@@ -23,13 +23,50 @@ export interface CallRow {
   /** From the API's call log, when available. */
   count: number | null;
   lastAt: string | null;
+  /** Logged calls that did not answer ok (HTTP status or upstream error). */
+  failed: number;
 }
 
+/** One row of GET /sources/calls: completed upstream requests (cache hits are not counted) per source and endpoint. */
 export interface LoggedCall {
   endpoint: string;
   source: string;
   count: number;
   lastAt: string;
+  status?: string | number;
+  calls?: { time: string; status: string | number; fed: string }[];
+}
+
+const failures = (c: LoggedCall) => (c.calls ? c.calls.filter((x) => String(x.status) !== 'ok').length : String(c.status ?? 'ok') === 'ok' ? 0 : 1);
+const feeds = (c: LoggedCall) => [...new Set((c.calls ?? []).map((x) => x.fed).filter(Boolean))];
+
+export interface OffScreenCall {
+  source: string;
+  endpoint: string;
+  count: number;
+  failed: number;
+  /** The last failing status, e.g. 404. */
+  lastFailure: string | null;
+  feeds: string[];
+}
+
+/** Logged calls for this screen that nothing on screen now comes from (other workspaces, failed lookups). */
+export function offScreenCalls(log: readonly LoggedCall[] | null, rows: readonly CallRow[]): OffScreenCall[] {
+  if (!log) return [];
+  const on = new Set(rows.map((r) => `${r.source} ${r.endpoint}`));
+  return log
+    .filter((c) => !NOT_A_CALL.has(c.source) && !on.has(`${c.source} ${c.endpoint}`))
+    .map((c) => {
+      const bad = (c.calls ?? []).find((x) => String(x.status) !== 'ok');
+      return { source: c.source, endpoint: c.endpoint, count: c.count, failed: failures(c), lastFailure: bad ? String(bad.status) : null, feeds: feeds(c) };
+    })
+    .sort((a, b) => b.failed - a.failed || b.count - a.count);
+}
+
+/** Totals across the log: every logged upstream request for the screen, and how many failed. */
+export function logTotals(log: readonly LoggedCall[] | null): { calls: number; failed: number } | null {
+  if (!log) return null;
+  return { calls: log.reduce((n, c) => n + (Number.isFinite(c.count) ? c.count : 0), 0), failed: log.reduce((n, c) => n + failures(c), 0) };
 }
 
 /** Sources that are not an upstream API call: Lattice's own computations. */
@@ -55,6 +92,7 @@ export function callRows(usages: readonly Usage[], log: readonly LoggedCall[] | 
         cleaningSteps: p.cleaning.length,
         count: null,
         lastAt: null,
+        failed: 0,
       });
       continue;
     }
@@ -70,6 +108,7 @@ export function callRows(usages: readonly Usage[], log: readonly LoggedCall[] | 
       if (row) {
         row.count = c.count;
         row.lastAt = c.lastAt;
+        row.failed = failures(c);
       }
     }
   return [...rows.values()].sort((a, b) => (a.source === b.source ? a.endpoint.localeCompare(b.endpoint) : sourceRank(a.source) - sourceRank(b.source)));

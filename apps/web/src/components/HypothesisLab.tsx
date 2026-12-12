@@ -7,7 +7,7 @@ import { provenanceTitle } from '@/lib/freshness';
 import type { HypothesisResult, HypothesisSpec, Instrument, StudyResult } from '@contracts';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, describeError } from '@/lib/api';
+import { api, ApiError, describeError } from '@/lib/api';
 import { fmtNum, fmtP, verdictInfo } from '@/lib/format';
 import {
   CAUSE_TRANSFORMS,
@@ -19,10 +19,10 @@ import {
   FREQS,
   hypothesisPython,
   labHref,
+  plainApiText,
   leadLagModel,
   OVERALL_MEANING,
   specChips,
-  specDifferences,
   TRANSFORM_LABEL,
   workspaceRefs,
   type ChipKey,
@@ -35,18 +35,21 @@ import { initialWorkspace, workspaceHref } from '@/lib/workspaces';
 import { Inspector, type Layer } from './Inspector';
 import { LeadLagChart } from './LeadLagChart';
 import { useReportProvenance } from './ProvenanceProvider';
+import { BlinkCard } from './BlinkShare';
 import { State } from './State';
 import { VerdictBadge, StaleTag } from './StudyResultView';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
 const DEFAULT_CLAIM = 'Weekend trading in tokenized NVDA predicts Monday’s open';
+/** Claims the API's parser accepts: a weekend-open claim, a prediction, a correlation. */
+const EXAMPLES = ['Bitcoin predicts Solana', '10-year TIPS yield predicts Bitcoin', DEFAULT_CLAIM];
 
 type Run =
   | { status: 'idle' }
   | { status: 'parsing' }
   | { status: 'running'; spec: HypothesisSpec }
   | { status: 'ok'; spec: HypothesisSpec; result: HypothesisResult }
-  | { status: 'error'; stage: 'parse' | 'run'; error: string; spec?: HypothesisSpec };
+  | { status: 'error'; stage: 'parse' | 'run'; error: string; spec?: HypothesisSpec; unsupported?: boolean };
 
 export function HypothesisLab() {
   const params = useSearchParams();
@@ -75,7 +78,10 @@ export function HypothesisLab() {
     setRun({ status: 'running', spec: s });
     try {
       const result = await api.runHypothesis(s);
-      if (n === seq.current) setRun({ status: 'ok', spec: s, result });
+      if (n !== seq.current) return;
+      // The chips describe the spec the API tested, as it echoes it back (it normalises the sample's timestamps).
+      setSpec(result.spec);
+      setRun({ status: 'ok', spec: result.spec, result });
     } catch (e) {
       if (n === seq.current) setRun({ status: 'error', stage: 'run', error: describeError(e), spec: s });
     }
@@ -96,7 +102,7 @@ export function HypothesisLab() {
         setEdited(false);
         void runSpec(s);
       } catch (e) {
-        if (n === seq.current) setRun({ status: 'error', stage: 'parse', error: describeError(e) });
+        if (n === seq.current) setRun({ status: 'error', stage: 'parse', error: describeError(e), unsupported: e instanceof ApiError && e.status === 400 });
       }
     },
     [runSpec],
@@ -156,11 +162,6 @@ export function HypothesisLab() {
             }}
           />
         )}
-        {spec && parsedFrom && !sameClaim(spec.claim, parsedFrom) && (
-          <div className="lab-warn small" role="note">
-            The API parsed this as a different claim: “{spec.claim}”. The tests below are for that claim. (The parser currently answers from sample data.)
-          </div>
-        )}
         {edited && run.status !== 'running' && <div className="dim small">Changed. Press Re-test to run the battery with these settings.</div>}
       </section>
 
@@ -176,8 +177,23 @@ export function HypothesisLab() {
           kind="error"
           title={run.stage === 'parse' ? 'The claim could not be read' : 'The tests could not be run'}
           error={run.error}
-          action={{ label: 'Retry', onClick: () => (run.stage === 'run' && run.spec ? void runSpec(run.spec) : void parseAndRun(claim)) }}
-        />
+          action={run.unsupported ? undefined : { label: 'Retry', onClick: () => (run.stage === 'run' && run.spec ? void runSpec(run.spec) : void parseAndRun(claim)) }}
+        >
+          {run.unsupported && (
+            <>
+              Claims it can test name two known series and a link, for example{' '}
+              {EXAMPLES.map((x, i) => (
+                <span key={x}>
+                  {i > 0 && ', '}
+                  <button type="button" className="wb-link" onClick={() => { setClaim(x); router.replace(labHref(x), { scroll: false }); void parseAndRun(x); }}>
+                    &ldquo;{x}&rdquo;
+                  </button>
+                </span>
+              ))}
+              .
+            </>
+          )}
+        </State>
       )}
 
       {result && (
@@ -189,12 +205,6 @@ export function HypothesisLab() {
                 {result.total} tests · {FREQ_LABEL[result.spec.sample.freq] ?? result.spec.sample.freq}
               </span>
             </div>
-            {run.status === 'ok' && specDifferences(run.spec, result.spec).length > 0 && (
-              <div className="lab-warn small pad" role="note">
-                The API answered for a different {specDifferences(run.spec, result.spec).join(', ')} than you asked for; the results below
-                describe what it answered for. (Hypothesis runs currently come from sample data.)
-              </div>
-            )}
             {evidence(result).mismatch && <div className="lab-warn small pad">{evidence(result).mismatch}</div>}
             <div className="lab-tests" role="table" aria-label="Tests">
               <div className="lab-test lab-test-head" role="row">
@@ -245,7 +255,7 @@ export function HypothesisLab() {
                 {result.wouldChange.length ? (
                   <ul className="lab-bullets">
                     {result.wouldChange.map((w, i) => (
-                      <li key={i}>{w}</li>
+                      <li key={i}>{plainApiText(w, result.tests.map((t) => t.studyId))}</li>
                     ))}
                   </ul>
                 ) : (
@@ -265,11 +275,6 @@ export function HypothesisLab() {
       )}
     </div>
   );
-}
-
-function sameClaim(a: string, b: string): boolean {
-  const n = (s: string) => s.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
-  return n(a) === n(b);
 }
 
 function testName(t: StudyResult): string {
@@ -294,7 +299,7 @@ function TestLine({ t, active, onInspect }: { t: StudyResult; active: boolean; o
         {testName(t)}
       </span>
       <span role="cell" className="muted">
-        {what}
+        {plainApiText(what, [t.studyId])}
       </span>
       <span role="cell" className="mono small" title={provenanceTitle(t.provenance)}>
         {res}
@@ -395,6 +400,14 @@ function Actions({ result, spec, onRetest, busy }: { result: HypothesisResult; s
       <button type="button" className="lab-action" onClick={() => void copy(window.location.origin + labHref(spec.claim), 'Copied a link that reruns this claim.')}>
         Copy a link to this test
       </button>
+      <div className="lab-blink">
+        <span className="lab-label">Share as Blink</span>
+        {result.blinkUrl ? (
+          <BlinkCard blinkUrl={result.blinkUrl} />
+        ) : (
+          <span className="small muted">The API returned no Blink link for this result.</span>
+        )}
+      </div>
       <div aria-live="polite" className={`small ${msg?.error ? 'error' : 'muted'}`}>
         {msg?.text ?? ''}
       </div>

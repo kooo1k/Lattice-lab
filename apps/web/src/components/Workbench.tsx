@@ -153,6 +153,7 @@ export function Workbench({
   running,
   onRun,
   fixedModel,
+  share,
 }: {
   instruments: readonly Instrument[];
   y: string | null;
@@ -173,6 +174,8 @@ export function Workbench({
   ranIn: number | null;
   running: boolean;
   onRun: () => void;
+  /** "Share as Blink" for the current model. */
+  share?: ReactNode;
   /** A workspace's fixed model (the Weekend gap starter), fitted live: its names, read-only, and a way to fit your own. */
   fixedModel?: { y: string; terms: string[]; onLeave: () => void };
 }) {
@@ -292,6 +295,7 @@ export function Workbench({
       </button>
 
       <div className="wb-right">
+        {share}
         {status}
         <span className="wb-ran" aria-live="polite">
           {running ? 'Running…' : ranIn != null ? `Ran in ${ranIn < 10 ? ranIn.toFixed(2) : Math.round(ranIn)} s` : ''}
