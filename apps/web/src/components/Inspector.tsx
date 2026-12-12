@@ -108,7 +108,7 @@ export function Inspector({
 export function HeadlineNumber({ r }: { r: StudyResult }) {
   const h = headline(r);
   if (!h) return <div className="muted">This result has no headline number; see Prove for everything it returned.</div>;
-  return <NumberView hero stats={[h]} />;
+  return <NumberView hero stats={[h]} provenance={r.provenance} />;
 }
 
 function StudyGlance({ r }: { r: StudyResult }) {

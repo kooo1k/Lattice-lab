@@ -7,10 +7,10 @@ import dynamic from 'next/dynamic';
 import { useMemo } from 'react';
 import { buildChartModel } from '@/lib/chartModel';
 import { fmtNum, fmtP, statParts, verdictInfo } from '@/lib/format';
-import { SOURCE_LABEL } from '@/lib/provenance';
+import { freshness, groupCadence, provenanceTitle, sourceLabel, worstFreshness, type Cadence } from '@/lib/freshness';
 import { LensPlot } from './LensPlot';
 import { isLens, isOverlay, isPane, isTest } from '@/lib/registry';
-import { formatClock, formatDay } from '@/lib/time';
+import { formatDay } from '@/lib/time';
 
 const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
   ssr: false,
@@ -23,14 +23,15 @@ export function VerdictBadge({ verdict }: { verdict?: string | null }) {
   return <span className={`verdict tone-${v.tone}`}>{v.label}</span>;
 }
 
-export function StatList({ stats }: { stats: Stat[] }) {
+export function StatList({ stats, provenance }: { stats: Stat[]; provenance?: Provenance[] }) {
   if (!stats.length) return null;
+  const title = provenance ? provenanceTitle(provenance) : undefined;
   return (
     <ul className="stats mono">
       {stats.map((s) => {
         const p = statParts(s);
         return (
-          <li key={s.name}>
+          <li key={s.name} title={title}>
             <span className="muted">{p.name}</span> <span>{p.value}</span>
             {p.ci && <span className="muted"> {p.ci}</span>}
             {p.p && <span className="muted"> · p {p.p}</span>}
@@ -44,15 +45,36 @@ export function StatList({ stats }: { stats: Stat[] }) {
 
 export function ProvenanceLine({ provenance }: { provenance: Provenance[] }) {
   if (!provenance.length) return <div className="prov missing">No provenance returned</div>;
+  const group = groupCadence(provenance);
   return (
     <div className="prov mono">
-      {provenance.map((p, i) => (
-        <span key={i} title={`fetched ${p.fetchedAt} · as of ${p.asOf}${p.cleaning.length ? ` · ${p.cleaning.length} cleaning steps` : ''}`}>
-          {p.source === 'coingecko' ? 'Data by CoinGecko API' : (SOURCE_LABEL[p.source] ?? p.source)} · {p.endpoint} · {formatClock(p.asOf)}
-          {p.sample && <span className="tag-sample">sample</span>}
-        </span>
-      ))}
+      {provenance.map((p, i) => {
+        const f = freshness(p, group);
+        return (
+          <span key={i} title={provenanceTitle([p], group)}>
+            {sourceLabel(p.source)} · {p.endpoint} · as of {formatDay(p.asOf, false)}
+            {f.status !== 'unjudged' && <span className="dim"> · {f.age}</span>}
+            {f.status === 'stale' && (
+              <span className="stale-tag" title={f.reason}>
+                stale
+              </span>
+            )}
+            {p.sample && <span className="tag-sample">sample</span>}
+          </span>
+        );
+      })}
     </div>
+  );
+}
+
+/** TR-02: "stale" next to a value whose inputs are older than their rhythm allows. */
+export function StaleTag({ provenance, cadence }: { provenance: readonly Provenance[]; cadence?: Cadence }) {
+  const f = worstFreshness(provenance, cadence);
+  if (f?.status !== 'stale') return null;
+  return (
+    <span className="stale-tag" title={f.reason}>
+      stale
+    </span>
   );
 }
 
@@ -89,6 +111,7 @@ function LensBody({ payload }: { payload: LensPayload }) {
 /** One row of the Tests table. */
 export function TestRow({ result, onInspect }: { result: StudyResult & { payload: TestPayload }; onInspect?: () => void }) {
   const p = result.payload;
+  const title = provenanceTitle(result.provenance);
   return (
     <div className="test-row mono" role="row">
       <span role="cell">{result.studyId}</span>
@@ -96,10 +119,11 @@ export function TestRow({ result, onInspect }: { result: StudyResult & { payload
         {p.question}
         {p.note && <span className="note"> · {p.note}</span>}
       </span>
-      <span role="cell">
+      <span role="cell" title={title}>
         {p.statistic.name} {fmtNum(p.statistic.value)}
+        <StaleTag provenance={result.provenance} />
       </span>
-      <span role="cell">
+      <span role="cell" title={title}>
         {p.p != null ? `p ${fmtP(p.p)}` : ''}
         {p.p != null && p.q != null ? ' · ' : ''}
         {p.q != null ? `q ${fmtP(p.q)}` : ''}
@@ -152,7 +176,7 @@ export function StudyResultView({ result, name }: { result: StudyResult; name?: 
       {!isPane(result) && !isOverlay(result) && !isLens(result) && !isTest(result) && (
         <div className="error">Unknown payload kind: {String((p as { kind?: unknown }).kind)}</div>
       )}
-      <StatList stats={result.stats} />
+      <StatList stats={result.stats} provenance={result.provenance} />
       <div className="muted small">
         {formatDay(result.range.from)} → {formatDay(result.range.to)} · {result.method.model} v{result.method.version}
       </div>

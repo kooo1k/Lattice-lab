@@ -1,6 +1,7 @@
 'use client';
 
 // App shell (UI-02): header, workspace tabs, command bar slot, Hypothesis lab button, sources status, Sample data badge.
+import { staleItems } from '@/lib/freshness';
 import type { SourceHealth } from '@contracts';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -8,7 +9,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api, describeError } from '@/lib/api';
 import { anySample, hasCoinGecko, latestAsOf, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
 import { formatClock } from '@/lib/time';
-import { useProvenance } from './ProvenanceProvider';
+import { ApiCallsButton } from './ApiCallsPanel';
+import { useProvenance, useProvenanceUsage } from './ProvenanceProvider';
+import { WalletButton } from './WalletButton';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 function Logo() {
@@ -116,7 +119,23 @@ function StatusBar() {
       {hasCoinGecko(provs) && <span className="cg">Data by CoinGecko API</span>}
       {others.length > 0 && <span>{others.join(' · ')}</span>}
       {asOf && <span>as of {formatClock(asOf)}</span>}
+      <span className="sb-right">
+        <StaleSummary />
+        <ApiCallsButton />
+      </span>
     </footer>
+  );
+}
+
+/** TR-02: how many things on screen show data older than their source's rhythm allows, and which. */
+function StaleSummary() {
+  const usage = useProvenanceUsage();
+  const stale = staleItems(usage);
+  if (!stale.length) return <span className="sb-fresh">all data fresh</span>;
+  return (
+    <span className="stale-tag sb-stale" role="status" title={stale.map((s) => `${s.usedBy}: ${s.freshness.reason}`).join('\n')}>
+      {stale.length} stale
+    </span>
   );
 }
 
@@ -142,6 +161,7 @@ export function AppShell({
         <div className="header-right">
           <SourcesStatus />
           <SampleBadge />
+          <WalletButton />
         </div>
       </header>
       <div className="shell-body">{children}</div>

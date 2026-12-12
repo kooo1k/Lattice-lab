@@ -6,8 +6,9 @@ import type { Sec } from './time';
 
 export const WORKSPACE_VERSION = 1;
 
-export type BottomTab = 'tests' | 'data' | 'cleaning';
-export const BOTTOM_TABS: readonly BottomTab[] = ['tests', 'data', 'cleaning'];
+export type BottomTab = 'tests' | 'data' | 'cleaning' | 'screen';
+/** 'screen' (the on-chain pool screen, BL-16) shows only in workspaces that have it. */
+export const BOTTOM_TABS: readonly BottomTab[] = ['tests', 'data', 'cleaning', 'screen'];
 
 export interface StudyRef {
   key: string;

@@ -1,6 +1,7 @@
 // Turns pane and overlay StudyResults into a stacked-pane chart model (BL-04).
 // Pure data in, pure data out: the chart component only draws what this returns.
-import type { OverlayPayload, PaneLine, PanePayload, Point, Series } from '@contracts';
+import type { OverlayPayload, PaneLine, PanePayload, Point, Provenance, Series } from '@contracts';
+import type { Cadence } from './freshness';
 import { isoToSec, type Sec } from './time';
 
 export interface ChartPoint {
@@ -18,6 +19,9 @@ export interface ChartLine {
   scale: Scale;
   color: string;
   role: 'primary' | 'compare';
+  /** Where the line's numbers come from (TR-01) and the rhythm they should update at (TR-02). */
+  provenance: Provenance[];
+  cadence?: Cadence;
 }
 
 export interface ChartShade {
@@ -48,6 +52,8 @@ export interface PaneSource {
   id: string;
   studyId: string;
   payload: PanePayload;
+  provenance?: Provenance[];
+  cadence?: Cadence;
 }
 
 export interface OverlaySource {
@@ -55,6 +61,7 @@ export interface OverlaySource {
   payload: OverlayPayload;
   /** Pane id to draw on; defaults to the first pane. */
   target?: string;
+  provenance?: Provenance[];
 }
 
 export const PRIMARY_COLORS = ['#4C8DFF', '#E6E9EC', '#9CC3FF', '#5DCAA5', '#C9D0D7'];
@@ -79,8 +86,8 @@ export function toPoints(points: readonly Point[] | null | undefined): ChartPoin
   return [...byTime.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time, value }));
 }
 
-function toLine(l: PaneLine, key: string, color: string, role: ChartLine['role'], scale: Scale): ChartLine {
-  const line: ChartLine = { key, name: l.name, points: toPoints(l.points), scale, color, role };
+function toLine(l: PaneLine, key: string, color: string, role: ChartLine['role'], scale: Scale): Omit<ChartLine, 'provenance' | 'cadence'> {
+  const line: Omit<ChartLine, 'provenance' | 'cadence'> = { key, name: l.name, points: toPoints(l.points), scale, color, role };
   if (l.band) {
     const lo = toPoints(l.band.lo);
     const hi = toPoints(l.band.hi);
@@ -93,9 +100,11 @@ export function buildChartModel(panes: readonly PaneSource[], overlays: readonly
   const model: ChartPane[] = panes.map((src) => ({
     id: src.id,
     title: src.payload.title,
-    lines: src.payload.lines.map((l, i) =>
-      toLine(l, `${src.id}:${i}`, PRIMARY_COLORS[i % PRIMARY_COLORS.length], 'primary', l.axis === 'left' ? 'left' : 'right'),
-    ),
+    lines: src.payload.lines.map((l, i) => ({
+      ...toLine(l, `${src.id}:${i}`, PRIMARY_COLORS[i % PRIMARY_COLORS.length], 'primary', l.axis === 'left' ? 'left' : 'right'),
+      provenance: src.provenance ?? [],
+      cadence: src.cadence,
+    })),
     refLines: (src.payload.refLines ?? []).filter((r) => Number.isFinite(r.value)),
     shading: [],
     markers: [],
@@ -128,7 +137,7 @@ export function buildChartModel(panes: readonly PaneSource[], overlays: readonly
       // Compared series go on the right axis; the pane's own lines move to the left one so both keep their scale.
       for (const l of pane.lines) if (l.role === 'primary') l.scale = 'left';
       compare.forEach((l, i) => {
-        pane.lines.push(toLine(l, `${pane.id}:cmp:${ov.studyId}:${i}`, COMPARE_COLOR, 'compare', 'right'));
+        pane.lines.push({ ...toLine(l, `${pane.id}:cmp:${ov.studyId}:${i}`, COMPARE_COLOR, 'compare', 'right'), provenance: ov.provenance ?? [] });
       });
     }
   }

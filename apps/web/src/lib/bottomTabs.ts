@@ -1,3 +1,4 @@
+import type { Cadence } from './freshness';
 // Bottom tabs (BL-08): Data window rows at the crosshair, and the Cleaning log from provenance[].cleaning.
 import type { CleaningStep, Provenance, SourceId } from '@contracts';
 import { valueAtOrBefore, type ChartPane } from './chartModel';
@@ -14,6 +15,8 @@ export interface DataWindowRow {
   /** Time of the value shown; earlier than the crosshair when the series has no point there (weekly data on a daily axis). */
   at: Sec | null;
   carried: boolean;
+  provenance: Provenance[];
+  cadence?: Cadence;
 }
 
 /** Every line's value at t (last value at or before t), pane by pane. */
@@ -34,6 +37,8 @@ export function dataWindowRows(model: readonly ChartPane[], t: Sec): DataWindowR
         hi: hi && v && hi.time === v.time ? hi.value : null,
         at: v?.time ?? null,
         carried: v != null && v.time < t,
+        provenance: l.provenance,
+        cadence: l.cadence,
       });
     }
   }

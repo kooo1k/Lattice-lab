@@ -1,11 +1,11 @@
 'use client';
 
 // Left sidebar (BL-09): the watchlist, and the active studies as a tree (panes with their overlays, lenses, tests).
-import type { Instrument, Provenance, Series } from '@contracts';
+import { freshness, observedFreq, provenanceTitle } from '@/lib/freshness';
+import type { Instrument, Series } from '@contracts';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { api, describeError } from '@/lib/api';
 import { fmtNum } from '@/lib/format';
-import { SOURCE_LABEL } from '@/lib/provenance';
 import { studyTree, watchField, type TreeNode } from '@/lib/sidebar';
 import { formatDay, lastDays } from '@/lib/time';
 import type { ItemRef } from '@/lib/workspace';
@@ -82,10 +82,6 @@ function Sparkline({ points }: { points: Series['points'] }) {
   );
 }
 
-function provTitle(p: Provenance): string {
-  const src = p.source === 'coingecko' ? 'Data by CoinGecko API' : (SOURCE_LABEL[p.source] ?? p.source);
-  return `${src} · ${p.endpoint} · as of ${p.asOf}${p.sample ? ' · sample data' : ''}`;
-}
 
 export function Watchlist({
   ids,
@@ -112,11 +108,18 @@ export function Watchlist({
   onRetryInstruments?: () => void;
 }) {
   const loads = useWatchSeries(ids, instruments);
-  const provs = useMemo(
-    () => ids.flatMap((id) => (loads[id]?.status === 'ok' && loads[id].series ? [loads[id].series.provenance] : [])),
-    [ids, loads],
+  const groups = useMemo(
+    () =>
+      ids.flatMap((id) => {
+        const l = loads[id];
+        if (l?.status !== 'ok' || !l.series) return [];
+        const inst = instruments.find((i) => i.id === id);
+        return [{ usedBy: `Watchlist · ${inst?.symbol ?? id}`, provenance: [l.series.provenance], cadence: { freq: observedFreq(l.series.points) ?? l.series.freq, calendar: inst?.calendar } }];
+      }),
+    [ids, loads, instruments],
   );
-  useReportProvenance('watchlist', provs);
+  const provs = useMemo(() => groups.flatMap((g) => g.provenance), [groups]);
+  useReportProvenance('watchlist', groups);
   const unwatched = instruments.filter((i) => !ids.includes(i.id));
 
   return (
@@ -150,6 +153,8 @@ export function Watchlist({
             const load = loads[id];
             const series = load?.status === 'ok' ? load.series : null;
             const last = series ? [...series.points].reverse().find((p) => p[1] != null) : undefined;
+            const cadence = series ? { freq: observedFreq(series.points) ?? series.freq, calendar: inst?.calendar } : undefined;
+            const fresh = series ? freshness(series.provenance, cadence) : null;
             const role = pair.y === id ? 'Y' : pair.x === id ? 'X' : null;
             return (
               <li key={id} className={`watch-row${role ? ' in-use' : ''}`}>
@@ -163,7 +168,7 @@ export function Watchlist({
                   <span className="mono watch-sym">{inst?.symbol ?? id}</span>
                   {role && <span className="role-tag mono">{role}</span>}
                   {series && <Sparkline points={series.points} />}
-                  <span className="mono watch-val" title={series ? provTitle(series.provenance) : undefined}>
+                  <span className="mono watch-val" title={series ? provenanceTitle([series.provenance], cadence) : undefined}>
                     {!inst ? (
                       <span className="error small">unknown</span>
                     ) : !load || load.status === 'loading' ? (
@@ -179,8 +184,13 @@ export function Watchlist({
                     )}
                   </span>
                 </button>
-                <span className="watch-meta mono dim small" title={series ? provTitle(series.provenance) : undefined}>
+                <span className="watch-meta mono dim small" title={series ? provenanceTitle([series.provenance], cadence) : undefined}>
                   {series && last ? `${series.field} · ${formatDay(last[0], false)}` : load?.status === 'error' ? load.error : inst?.assetClass.replace(/_/g, ' ')}
+                  {fresh?.status === 'stale' && (
+                    <span className="stale-tag" title={fresh.reason}>
+                      stale
+                    </span>
+                  )}
                 </span>
                 {inst && (
                   <span className="watch-actions">

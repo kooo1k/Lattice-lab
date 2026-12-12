@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Inter, JetBrains_Mono } from 'next/font/google';
 import { ProvenanceProvider } from '@/components/ProvenanceProvider';
+import { WalletContext } from '@/components/WalletContext';
 import './globals.css';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
@@ -15,7 +16,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" className={`${inter.variable} ${mono.variable}`}>
       <body>
-        <ProvenanceProvider>{children}</ProvenanceProvider>
+        <WalletContext>
+          <ProvenanceProvider>{children}</ProvenanceProvider>
+        </WalletContext>
       </body>
     </html>
   );
