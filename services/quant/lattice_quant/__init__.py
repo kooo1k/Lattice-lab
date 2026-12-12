@@ -9,3 +9,4 @@ from lattice_quant import unusualness as unusualness
 from lattice_quant import walk_forward as walk_forward
 from lattice_quant import weekend_gap as weekend_gap
 from lattice_quant import regimes as regimes
+from lattice_quant import change_points as change_points
