@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StudyResult } from '@contracts';
-import { byEvidence, cellKey, correctionSummary, closest, regimeMapAssets, regimeMapCsv, regimeMapTable, quadrant, significant, type RegimeMapPoint } from './regimeMap';
+import { byEvidence, cellKey, correctionSummary, closest, regimeMapAssets, regimeMapCsv, regimeMapTable, quadrant, significanceNote, significant, type RegimeMapPoint } from './regimeMap';
 
 const result = {
   params: { driver: 'us10y_real', series: 'btc,sol' },
@@ -74,5 +74,14 @@ describe('regime map', () => {
     ] as unknown as RegimeMapPoint[];
     expect(correctionSummary(pts)).toEqual({ tested: 2, passing: 0 });
     expect(correctionSummary([...pts, { beta: e(0.01) }] as unknown as RegimeMapPoint[])).toEqual({ tested: 3, passing: 1 });
+  });
+});
+
+describe('significance note', () => {
+  it('says in one line how many assets survive the correction', () => {
+    expect(significanceNote({ tested: 17, passing: 3 }, 60)).toBe('3 of 17 assets stay significant after correcting for 17 tests at the 60-day window (q < 0.05).');
+    expect(significanceNote({ tested: 17, passing: 1 }, 30)).toContain('1 of 17 assets stays significant');
+    expect(significanceNote({ tested: 17, passing: 0 }, 60)).toBe('No asset passes after correcting for 17 tests at the 60-day window.');
+    expect(significanceNote({ tested: 0, passing: 0 }, 60)).toBe('');
   });
 });

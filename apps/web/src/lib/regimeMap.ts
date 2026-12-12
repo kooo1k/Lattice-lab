@@ -177,3 +177,11 @@ export function correctionSummary(points: readonly RegimeMapPoint[]): { tested: 
   const tested = points.filter((p) => p.beta?.q != null);
   return { tested: tested.length, passing: tested.filter((p) => significant(p.beta)).length };
 }
+
+/** The map's one-line significance note: how many assets pass once the test count is corrected for. */
+export function significanceNote({ tested, passing }: { tested: number; passing: number }, window: number): string {
+  if (tested === 0) return '';
+  const of = `${tested} asset${tested === 1 ? '' : 's'}`;
+  if (passing === 0) return `No asset passes after correcting for ${tested} tests at the ${window}-day window.`;
+  return `${passing} of ${of} ${passing === 1 ? 'stays' : 'stay'} significant after correcting for ${tested} tests at the ${window}-day window (q < ${ALPHA}).`;
+}

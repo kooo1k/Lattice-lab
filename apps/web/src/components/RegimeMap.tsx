@@ -21,6 +21,7 @@ import {
   cellKey,
   quadrantOf,
   rangeEnding,
+  significanceNote,
   significant,
   TRAIL_OFFSETS,
   X_SPLIT,
@@ -172,9 +173,9 @@ export function RegimeMap() {
             </span>
           </div>
 
-          {!loading && correction.tested > 0 && correction.passing === 0 && (
-            <p className="cmp-none" role="status">
-              No asset passes after correcting for {correction.tested} tests at this window.
+          {!loading && correction.tested > 0 && (
+            <p className="cmp-none" role="status" data-testid="significance-note">
+              {significanceNote(correction, window)}
             </p>
           )}
           <Scatter
