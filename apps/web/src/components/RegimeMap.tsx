@@ -1,6 +1,6 @@
 'use client';
 
-// Regime compass (v2 design, GR-01/GR-02): where each asset sits today on its correlation to BTC and its β to a
+// Regime map (v2 design, GR-01/GR-02): where each asset sits today on its correlation to BTC and its β to a
 // driver, with 95% interval whiskers, hollow dots when q ≥ 0.05, 30-day trails, an asset table and a panel for the
 // selected asset. All figures come from the API's edge job and rolling β; the page places and formats them.
 import type { AssetClass, Provenance, StudyResult } from '@contracts';
@@ -14,8 +14,8 @@ import {
   CLASS_FILTERS,
   CLASS_WORDS,
   closest,
-  COMPASS_WINDOWS,
-  compassCsv,
+  REGIME_MAP_WINDOWS,
+  regimeMapCsv,
   correctionSummary,
   DRIVERS,
   cellKey,
@@ -25,9 +25,9 @@ import {
   TRAIL_OFFSETS,
   X_SPLIT,
   Y_SPLIT,
-  type CompassPoint,
+  type RegimeMapPoint,
   type Edge,
-} from '@/lib/compass';
+} from '@/lib/regimeMap';
 import { fmtNum, fmtP } from '@/lib/format';
 import { provenanceTitle } from '@/lib/freshness';
 import { feedLabel, plainError } from '@/lib/provenance';
@@ -37,12 +37,12 @@ import { collides, textWidth, type LabelBox } from '@/lib/density';
 import { AppShell } from './AppShell';
 import { useReportProvenance } from './ProvenanceProvider';
 import { State } from './State';
-import { useCompass } from './useCompass';
+import { useRegimeMap } from './useRegimeMap';
 
 const signed = (v: number, d = 2) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}`;
 const ci = (e: Edge | null) => (e && e.lo != null && e.hi != null ? `[${signed(e.lo)}, ${signed(e.hi)}]` : '');
 
-function pointsAt(data: ReturnType<typeof useCompass>, window: number, offset: number): CompassPoint[] {
+function pointsAt(data: ReturnType<typeof useRegimeMap>, window: number, offset: number): RegimeMapPoint[] {
   return data.universe.map((inst) => {
     const cell = data.table.get(cellKey(inst.id, window, offset));
     const corr: Edge | null = inst.id === 'btc' ? (cell?.corr ?? { value: 1, lo: 1, hi: 1, p: null, q: null }) : (cell?.corr ?? null);
@@ -50,14 +50,14 @@ function pointsAt(data: ReturnType<typeof useCompass>, window: number, offset: n
   });
 }
 
-export function Compass() {
+export function RegimeMap() {
   const [driverId, setDriverId] = useState<string>(DRIVERS[0].id);
   const [window, setWindow] = useState<number>(60);
   const [cls, setCls] = useState<AssetClass | 'all'>('all');
   const [trails, setTrails] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const data = useCompass(driverId);
+  const data = useRegimeMap(driverId);
   const driver = DRIVERS.find((d) => d.id === driverId) ?? DRIVERS[0];
 
   const now = useMemo(() => pointsAt(data, window, 0), [data, window]);
@@ -72,16 +72,16 @@ export function Compass() {
     return m;
   }, [now]);
 
-  // Provenance: the compass study (every series it used) and the price series on the page.
+  // Provenance: the regime map study (every series it used) and the price series on the page.
   const result = data.run.status === 'ok' ? data.run.result : null;
   const groups = useMemo(() => {
     const g: { usedBy: string; provenance: Provenance[] }[] = [];
-    if (result) g.push({ usedBy: 'Compass', provenance: [...result.provenance] });
+    if (result) g.push({ usedBy: 'Regime map', provenance: [...result.provenance] });
     const prices = [...data.prices.values()].map((s) => s.provenance);
-    if (prices.length) g.push({ usedBy: 'Compass · latest prices', provenance: prices });
+    if (prices.length) g.push({ usedBy: 'Regime map · latest prices', provenance: prices });
     return g;
   }, [result, data.prices]);
-  useReportProvenance('compass', groups);
+  useReportProvenance('regime-map', groups);
   const provOf = () => result?.provenance ?? [];
 
   const loading = data.run.status === 'loading';
@@ -89,10 +89,10 @@ export function Compass() {
   const failures = result ? now.filter((p) => !p.beta || !p.corr) : [];
 
   const exportCsv = () => {
-    const blob = new Blob([compassCsv(ranked, driverId, window)], { type: 'text/csv' });
+    const blob = new Blob([regimeMapCsv(ranked, driverId, window)], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `lattice-compass-${driverId}-${window}.csv`;
+    a.download = `lattice-regime-map-${driverId}-${window}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -100,7 +100,7 @@ export function Compass() {
   if (data.error)
     return (
       <AppShell>
-        <State kind="error" title="The compass could not load the asset list" error={data.error} />
+        <State kind="error" title="The regime map could not load the asset list" error={data.error} />
       </AppShell>
     );
 
@@ -110,7 +110,7 @@ export function Compass() {
         <div className="cmp-main">
           <div className="cmp-intro">
             <div>
-              <h1>Regime compass</h1>
+              <h1>Regime map</h1>
               <p>
                 Where each asset sits today: how closely it moves with BTC, and how it responds to {driver.words}. Whiskers are 95% intervals. Filled dots
                 stay significant after correcting for testing every asset at once (q &lt; {ALPHA}); hollow dots do not.
@@ -137,7 +137,7 @@ export function Compass() {
               ))}
             </div>
             <div className="seg-group" role="group" aria-label="Window">
-              {COMPASS_WINDOWS.map((w) => (
+              {REGIME_MAP_WINDOWS.map((w) => (
                 <button key={w} type="button" aria-pressed={window === w} onClick={() => setWindow(w)} title={`${w} trading days`}>
                   {w}D
                 </button>
@@ -317,8 +317,8 @@ function Scatter({
   window,
   empty,
 }: {
-  points: CompassPoint[];
-  past: { offset: number; points: CompassPoint[] }[];
+  points: RegimeMapPoint[];
+  past: { offset: number; points: RegimeMapPoint[] }[];
   selected: string | null;
   onSelect: (id: string) => void;
   driverLabel: string;
@@ -347,7 +347,7 @@ function Scatter({
     [...past]
       .sort((a, b) => b.offset - a.offset)
       .map((s) => s.points.find((p) => p.id === id))
-      .filter((p): p is CompassPoint => !!p?.corr && !!p.beta);
+      .filter((p): p is RegimeMapPoint => !!p?.corr && !!p.beta);
 
   // Labels never overlap: the selected asset first, then the strongest evidence; each takes the first free side
   // (right, left, above, below) clear of every dot and every label already placed, or is left to the tooltip.
@@ -511,10 +511,10 @@ function SelectedAsset({
   window,
   onSelect,
 }: {
-  point: CompassPoint;
-  all: CompassPoint[];
-  past: { offset: number; points: CompassPoint[] }[];
-  data: ReturnType<typeof useCompass>;
+  point: RegimeMapPoint;
+  all: RegimeMapPoint[];
+  past: { offset: number; points: RegimeMapPoint[] }[];
+  data: ReturnType<typeof useRegimeMap>;
   driverId: string;
   driverLabel: string;
   driverWords: string;
@@ -673,8 +673,8 @@ function RollingBeta({ id, driverId, window, label }: { id: string; driverId: st
       alive = false;
     };
   }, [id, driverId, window]);
-  const groups = useMemo(() => (res ? [{ usedBy: 'Compass · rolling β', provenance: res.provenance }] : []), [res]);
-  useReportProvenance('compass-rolling', groups);
+  const groups = useMemo(() => (res ? [{ usedBy: 'Regime map · rolling β', provenance: res.provenance }] : []), [res]);
+  useReportProvenance('regime-map-rolling', groups);
 
   const line = res?.payload.kind === 'pane' ? res.payload.lines[0] : undefined;
   const pts = (line?.points ?? []).filter((p) => Number.isFinite(p[1]));

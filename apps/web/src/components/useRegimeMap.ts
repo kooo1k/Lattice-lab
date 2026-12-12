@@ -1,29 +1,29 @@
 'use client';
 
-// Loads the compass: one POST /studies/run for the whole universe, all windows and the trail offsets (the API's
+// Loads the regime map: one POST /studies/run for the whole universe, all windows and the trail offsets (the API's
 // compass study), plus latest prices from /series. Results are kept for the session per driver.
 import type { Instrument, Series, StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { api, describeError } from '@/lib/api';
-import { COMPASS_HISTORY_DAYS, compassAssets, compassTable, compassUniverse, rangeEnding, type CompassCell } from '@/lib/compass';
+import { REGIME_MAP_HISTORY_DAYS, regimeMapAssets, regimeMapTable, regimeMapUniverse, rangeEnding, type RegimeMapCell } from '@/lib/regimeMap';
 
 const cache = new Map<string, StudyResult>();
 
-export type CompassRun = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
+export type RegimeMapRun = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
 
-export interface CompassData {
+export interface RegimeMapData {
   instruments: Instrument[];
   /** The assets placed: what the study returned, else the eligible instruments while it runs. */
   universe: Instrument[];
-  run: CompassRun;
-  table: Map<string, CompassCell>;
+  run: RegimeMapRun;
+  table: Map<string, RegimeMapCell>;
   prices: Map<string, Series>;
   /** End of the requested range (midnight UTC today). */
   asOf: number;
   error: string | null;
 }
 
-export function useCompass(driver: string): CompassData {
+export function useRegimeMap(driver: string): RegimeMapData {
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [prices, setPrices] = useState<Map<string, Series>>(new Map());
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +32,7 @@ export function useCompass(driver: string): CompassData {
     d.setUTCHours(0, 0, 0, 0);
     return d.getTime();
   }, []);
-  const [run, setRun] = useState<CompassRun>(() => (cache.has(driver) ? { status: 'ok', result: cache.get(driver)! } : { status: 'loading' }));
+  const [run, setRun] = useState<RegimeMapRun>(() => (cache.has(driver) ? { status: 'ok', result: cache.get(driver)! } : { status: 'loading' }));
 
   useEffect(() => {
     let alive = true;
@@ -54,7 +54,7 @@ export function useCompass(driver: string): CompassData {
     let alive = true;
     setRun({ status: 'loading' });
     api
-      .runStudy({ studyId: 'compass', params: { driver }, range: rangeEnding(asOf, COMPASS_HISTORY_DAYS) })
+      .runStudy({ studyId: 'compass', params: { driver }, range: rangeEnding(asOf, REGIME_MAP_HISTORY_DAYS) })
       .then((result) => {
         cache.set(driver, result);
         if (alive) setRun({ status: 'ok', result });
@@ -66,10 +66,10 @@ export function useCompass(driver: string): CompassData {
   }, [driver, asOf]);
 
   const result = run.status === 'ok' ? run.result : null;
-  const table = useMemo(() => compassTable(result), [result]);
+  const table = useMemo(() => regimeMapTable(result), [result]);
   const universe = useMemo(() => {
-    const ids = compassAssets(result);
-    if (!ids.length) return compassUniverse(instruments);
+    const ids = regimeMapAssets(result);
+    if (!ids.length) return regimeMapUniverse(instruments);
     const byId = new Map(instruments.map((i) => [i.id, i]));
     return ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
   }, [result, instruments]);
