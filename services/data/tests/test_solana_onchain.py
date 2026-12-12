@@ -99,3 +99,47 @@ def test_solana_pool_ohlcv_history_and_solana_token_instrument_fetch() -> None:
     assert validated_d.freq == "1d"
     assert len(validated_d.points) >= 100
     assert validated_d.provenance.endpoint == "/onchain/networks/solana/pools/{address}/ohlcv/day"
+
+
+def test_execution_cost_from_recorded_nvdax_and_sol_usdc_pool_trades() -> None:
+    from datetime import UTC, datetime
+
+    from app.provider import DataProvider
+    from app.studies import StudyEvaluator
+    from lattice_contracts.models import StudyResult
+    from lattice_data.adapters.coingecko import CoinGeckoAdapter
+    from lattice_data.coingecko_client import CoinGeckoClient
+    from lattice_data.recorded_fixtures import make_recorded_coingecko_transport
+
+    as_of = datetime(2026, 12, 12, 17, 0, tzinfo=UTC)
+    client = CoinGeckoClient(
+        api_key="recorded-fixture-mode",
+        transport=make_recorded_coingecko_transport(),
+        now_fn=lambda: as_of,
+    )
+    provider = DataProvider([CoinGeckoAdapter(client, now_fn=lambda: as_of)], fixture_mode=True)
+    evaluator = StudyEvaluator()
+
+    for pool_addr, min_trades in (
+        ("49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6", 100),  # NVDAx/USDC Raydium CLMM
+        ("8sLbNZoA1cfnvMJLPfp98ZLAnFSYCFApfJKMbiXNLwxj", 40),   # SOL/USDC Raydium CLMM
+    ):
+        res = evaluator.run(
+            provider,
+            study_id="execution_cost",
+            raw_params={"pool": pool_addr, "notionalUsd": 1000},
+            raw_range={"from": "2026-12-01T00:00:00Z", "to": "2026-12-12T17:00:00Z"},
+        )
+        validated = StudyResult.model_validate(res.model_dump(by_alias=True))
+        assert validated.study_id == "execution_cost"
+        assert validated.method.model == "Concentrated liquidity from pool trades"
+        assert validated.payload.kind == "lens"
+        assert validated.payload.data["trades"] >= min_trades
+        assert validated.stats[0].ci is not None
+        lo, hi = validated.stats[0].ci
+        assert 0.0 <= lo <= validated.stats[0].value <= hi
+        endpoints = {p.endpoint for p in validated.provenance}
+        assert {
+            "/onchain/networks/solana/pools/{address}",
+            "/onchain/networks/solana/pools/{address}/trades",
+        } <= endpoints

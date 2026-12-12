@@ -175,6 +175,11 @@ def make_recorded_coingecko_transport(
                 target = cg_dir / f"onchain_solana_pool_ohlcv_{timeframe}_{pool_addr}.json"
                 if target.is_file():
                     return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+            elif rest.endswith("/trades"):
+                pool_addr = rest[: -len("/trades")]
+                target = cg_dir / f"onchain_solana_pool_trades_{pool_addr}.json"
+                if target.is_file():
+                    return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
             elif "/" not in rest:
                 target = cg_dir / f"onchain_solana_pool_{rest}.json"
                 if target.is_file():
