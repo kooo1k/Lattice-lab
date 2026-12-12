@@ -57,6 +57,9 @@ to `all`, `calm` or `stressed`. Drop terms made redundant by the selected
 filter. `params.estimator` is `OLS` or `HAC`, with
 `params.hacLags` the nonnegative Newey–West lag count. The default 30-row
 `params.rollingWindow` tracks the first main regressor when one is present.
+For a weekend gap model with at least 60 selected weekends, the standard
+window becomes one third of the sample rounded down, capped at 60. Other
+requested windows use a minimum of 20 weekends on those longer samples.
 
 The result serializes directly to the `model` payload in the shared contract.
 Study results expose input units in `params.seriesMetadata` as a JSON string,
@@ -119,6 +122,31 @@ To share an individual study, post the `StudyResult` from `/studies/run` as the
 body of `POST /studies/share`. The API saves the submitted snapshot and returns
 `id` and `blinkUrl`. The public Solana Action is `/actions/study/{id}`. Its button
 opens `/study-results/{id}`, with the full saved study at `/studies/shared/{id}`.
+
+## BT-04 and BT-01: execution costs and backtest
+
+Run `execution_cost` with a Solana pool address in `params.pool`, a dated
+range spanning the live pool observation, and a USD `notionalUsd`. Supply
+normalized constant-product `poolState` and `as_of` when actual reserves are
+available. The concentrated-liquidity estimate uses recent pool trades. A
+known fee can be supplied as `feeBps`. The output includes method, quote,
+interval, full-range cap, and the dated `payload.data.calibration`.
+
+Run `signal_backtest` with `params.pool`, price instrument `y`, and driver
+`x`. Use `y=nvdax_monday_gap` for the weekend strategy. `trainSize`,
+`capitalUsd`, and `positionFraction` are optional. A historical run needs a
+BT-04 calibration recorded before the first held-out entry. Pass that object
+as `historicalCost` and its source array as `costProvenance`. The API rejects
+later pool states rather than applying today's cost to an earlier trade.
+The payload includes the equity path, drawdown, trades, uncertainty, and cost
+sensitivity. Set the top-level `workspaceId` to group variants for deflated
+Sharpe and workspace q-values. `GET /ledger?workspaceId=…` returns the audit log.
+
+Computed API results carry `params.reproducibilityKey`. Send that value as
+`reproducibilityKey` in `POST /studies/rerun` to retrieve the archived result
+with its original numbers and inference settings. The key includes the input
+data hash, source-code version, effective parameters and workspace inference
+state. Replay uses the saved result and has no upstream data dependency.
 
 ## HL-02: claim-type battery planning
 

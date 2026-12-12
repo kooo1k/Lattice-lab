@@ -6,12 +6,14 @@ import base58
 import pandas as pd
 from lattice_contracts.models import CleaningStep, Provenance
 from lattice_data.coingecko_client import CoinGeckoAPIError
-from lattice_quant.amm import finite, pool_from_mapping
+from lattice_quant.amm import ConstantProduct, finite, pool_from_mapping
 from lattice_quant.registry import ModelContext
 
 from app.provider import ApiError, DataProvider
 
-POOL_STUDIES = {"pool_depth", "exit_liquidity"}
+POOL_STUDIES = {"pool_depth", "exit_liquidity", "execution_cost"}
+POOL_ENDPOINT = "/onchain/networks/solana/pools/{address}"
+TRADES_ENDPOINT = POOL_ENDPOINT + "/trades"
 
 
 def _mint(address: object) -> str:
@@ -24,26 +26,124 @@ def _mint(address: object) -> str:
     raise ApiError(400, "invalid_params", "Expected a Solana pool address")
 
 
+def _pool_response(provider: DataProvider, address: str, endpoint: str):
+    try:
+        return provider.coingecko_adapter().client.get_with_meta(endpoint.format(address=address),
+                                                                 endpoint_template=endpoint)
+    except CoinGeckoAPIError as exc:
+        raise ApiError(404 if exc.status_code == 404 else 502, "upstream_error", str(exc)) from exc
+
+
+def _market_pool(provider: DataProvider, address: str) -> tuple[dict, Provenance]:
+    response = _pool_response(provider, address, POOL_ENDPOINT)
+    data = response.data.get("data") if isinstance(response.data, dict) else None
+    if not isinstance(data, dict) or data.get("id") != f"solana_{address}":
+        raise ApiError(502, "upstream_error", "CoinGecko did not return the requested Solana pool")
+    return data, Provenance(source="coingecko", endpoint=POOL_ENDPOINT, fetched_at=response.fetched_at,
+                            as_of=response.fetched_at, sample=provider.fixture_mode)
+
+
+def _trades(provider: DataProvider, address: str, base: str, start: pd.Timestamp, cutoff: pd.Timestamp):
+    response = _pool_response(provider, address, TRADES_ENDPOINT)
+    rows, seen, tied = {}, set(), set()
+    data = response.data.get("data", []) if isinstance(response.data, dict) else []
+    for row in data:
+        if not isinstance(row, dict) or row.get("id") in seen:
+            continue
+        attrs = row.get("attributes", {})
+        if not isinstance(attrs, dict) or attrs.get("is_anomalous") is True:
+            continue
+        try:
+            date = pd.Timestamp(attrs["block_timestamp"])
+            if pd.isna(date) or date.tz is None or not start <= date <= cutoff:
+                continue
+            if attrs.get("from_token_address") == base:
+                side, field = -1, "price_from_in_usd"
+            elif attrs.get("to_token_address") == base:
+                side, field = 1, "price_to_in_usd"
+            else:
+                continue
+            point = [finite(attrs["volume_in_usd"], "trade size", positive=True),
+                     finite(attrs[field], "base token price", positive=True), side]
+        except (KeyError, TypeError, ValueError):
+            continue
+        seen.add(row.get("id"))
+        if date in rows:
+            tied.add(date)
+        rows[date] = point
+    ordered = sorted(rows.keys() - tied)
+    source = Provenance(source="coingecko", endpoint=TRADES_ENDPOINT, fetched_at=response.fetched_at,
+                        as_of=(ordered[-1] if ordered else cutoff).isoformat(), sample=provider.fixture_mode,
+                        cleaning=[CleaningStep(kind="calendar_align", count=len(ordered),
+                                               detail="Ordered base-token trades by observed time. Excluded invalid, "
+                                                      "anomalous, duplicate, ambiguous and out-of-range trades.")])
+    return [rows[date] for date in ordered], source
+
+
+def execution_inputs(provider: DataProvider, params: dict[str, Any], start: datetime,
+                     end: datetime) -> tuple[dict[str, Any], list[Provenance]]:
+    address = _mint(params.get("pool"))
+    data, market = _market_pool(provider, address)
+    cutoff = pd.Timestamp(market.as_of)
+    if not pd.Timestamp(start) <= cutoff <= pd.Timestamp(end):
+        raise ApiError(422, "insufficient_data", "The observed pool reserves are outside the requested range")
+    attrs, rel = data.get("attributes", {}), data.get("relationships", {})
+    base = rel.get("base_token", {}).get("data", {}).get("id", "").removeprefix("solana_")
+    dex = rel.get("dex", {}).get("data", {}).get("id", "")
+    supplied = params.get("poolState")
+    try:
+        state = pool_from_mapping(supplied) if supplied is not None else None
+        if isinstance(state, ConstantProduct) and "clmm" in dex:
+            raise ValueError("A concentrated pool requires a trade-based estimate")
+        fee_pct = attrs.get("pool_fee_percentage")
+        fee = (state.fee if state is not None else finite(params["feeBps"], "feeBps") / 10_000
+               if "feeBps" in params else finite(fee_pct, "pool fee") / 100 if fee_pct is not None else 0.)
+        fee_known = state is not None or "feeBps" in params or fee_pct is not None
+        if isinstance(state, ConstantProduct):
+            stamp = pd.Timestamp(params.get("as_of"))
+            if pd.isna(stamp) or stamp.tz is None or abs(cutoff - stamp) > pd.Timedelta(minutes=5):
+                raise ValueError("Supplied reserves and the source quote mark must be observed within five minutes")
+            mark = finite(attrs.get("quote_token_price_usd"), "quote-token USD price", positive=True)
+            reserve, reserve_source, kind = state.quote_reserve * mark, "supplied", "constant_product"
+            cutoff = max(stamp, cutoff)
+        elif dex == "raydium-cpmm":
+            total = finite(attrs.get("reserve_in_usd"), "pool USD liquidity", positive=True)
+            spot = finite(attrs.get("base_token_price_quote_token"), "pool spot", positive=True)
+            base_usd = finite(attrs.get("base_token_price_usd"), "base price", positive=True)
+            quote_usd = finite(attrs.get("quote_token_price_usd"), "quote price", positive=True)
+            reserve = total * spot * quote_usd / (base_usd + spot * quote_usd)
+            reserve_source, kind = "inferred from reported pool liquidity and marks", "constant_product"
+        elif state is not None or "clmm" in dex or "orca" in dex or params.get("poolKind") == "concentrated":
+            reserve = finite(attrs.get("reserve_in_usd"), "pool USD liquidity", positive=True) / 2
+            reserve_source, kind = "half of reported liquidity for a full-range scenario", "concentrated"
+        else:
+            raise ValueError("Pool type is unavailable; specify the pool's normalized reserves or concentrated type")
+    except ValueError as exc:
+        raise ApiError(422, "insufficient_data", str(exc)) from exc
+    if cutoff > pd.Timestamp(end):
+        raise ApiError(422, "insufficient_data", "The supplied reserves are after the requested end")
+    result = {"kind": kind, "pool": address, "reserveUsd": reserve, "fee": fee, "feeKnown": fee_known,
+              "reserveSource": reserve_source, "asOf": cutoff.isoformat(), "base": base}
+    provenance = [market]
+    if kind == "concentrated":
+        result["trades"], source = _trades(provider, address, base, pd.Timestamp(start), cutoff)
+        provenance.append(source)
+    return result, provenance
+
+
 def build_pool_context(provider: DataProvider, study_id: str, params: dict[str, Any],
                        start: datetime, end: datetime, range_from: str, range_to: str) -> ModelContext:
+    if study_id == "execution_cost":
+        data, provenance = execution_inputs(provider, params, start, end)
+        return ModelContext({}, {"executionCost": data, "notionalUsd": params["notionalUsd"]},
+                            range_from, range_to, provenance)
     provenance: list[Provenance] = []
     pools = {}
 
     def snapshot(address: object, supplied: object, stamp: object, *, needs_quote: bool):
         address = _mint(address)
         if address not in pools:
-            endpoint = "/onchain/networks/solana/pools/{address}"
-            try:
-                response = provider.coingecko_adapter().client.get_with_meta(
-                    f"/onchain/networks/solana/pools/{address}", endpoint_template=endpoint,
-                )
-            except CoinGeckoAPIError as exc:
-                raise ApiError(404 if exc.status_code == 404 else 502, "upstream_error", str(exc)) from exc
-            data = response.data.get("data") if isinstance(response.data, dict) else None
-            if not isinstance(data, dict) or data.get("id") != f"solana_{address}":
-                raise ApiError(502, "upstream_error", "CoinGecko did not return the requested Solana pool")
-            observed = Provenance(source="coingecko", endpoint=endpoint, fetched_at=response.fetched_at,
-                                  as_of=response.fetched_at, sample=provider.fixture_mode)
+            data, observed = _market_pool(provider, address)
             pools[address] = (data, observed)
             provenance.append(observed)
         data, observed = pools[address]

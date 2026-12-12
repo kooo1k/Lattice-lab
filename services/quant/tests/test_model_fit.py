@@ -167,6 +167,23 @@ def test_filtered_regime_method_detail_stays_out_of_labels(context, monkeypatch)
     assert "QE-15 on BTC daily returns before the period starts" in detail
 
 
+@pytest.mark.parametrize(("n", "request_window", "expected"), [(14, 30, 30), (60, 30, 20), (120, 30, 40), (60, 8, 20)])
+def test_weekend_rolling_window_scales_to_the_available_sample(context, n, request_window, expected):
+    dates = pd.date_range("2019-01-07", periods=n, freq="W-MON", tz="UTC")
+    rng = np.random.default_rng(31)
+    x = rng.normal(size=n)
+    y = 0.2 + 1.2 * x + rng.normal(scale=0.2, size=n)
+    ctx = replace(context, inputs={"nvdax_monday_gap": pd.Series(y, index=dates), "weekend": pd.Series(x, index=dates)},
+                  params={"y": "nvdax_monday_gap", "terms": ["weekend"], "rollingWindow": request_window},
+                  range_from=dates[0].isoformat(), range_to=dates[-1].isoformat())
+    result = get("model_fit").run(ctx)
+    assert result.params["rollingWindow"] == expected
+    assert all(row.rolling_beta is None for row in result.payload.series[:expected - 1])
+    if n >= expected:
+        reference = sm.OLS(y[:expected], sm.add_constant(x[:expected])).fit()
+        assert result.payload.series[expected - 1].rolling_beta == pytest.approx(reference.params[1])
+
+
 def test_recorded_fixture_wire_shape_and_reference():
     path = Path(__file__).resolve().parents[3] / "contracts/fixtures/study_model_fit.json"
     result = StudyResult.model_validate_json(path.read_text(encoding="utf-8"))

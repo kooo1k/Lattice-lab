@@ -231,7 +231,11 @@ def run(ctx: ModelContext) -> StudyResult:
     minimum = max(MIN_OBS, k + 5, lags + 1)
     if n < minimum:
         raise ValueError(f"insufficient_data: model_fit needs at least {minimum} selected observations")
-    unit = "weekends" if str(target.name).casefold().endswith("monday_gap") else "observations"
+    weekly_gap = str(target.name).casefold().replace(" ", "_").endswith("monday_gap")
+    unit = "weekends" if weekly_gap else "observations"
+    if weekly_gap and n >= 60:
+        # A third of the selected sample gives several windows while keeping at least 20 weekends per fit.
+        window = min(60, n // 3) if window == 30 else max(20, window)
     _check_design(terms, labels, definitions, required_states, unit)
     fit = _fit(y, design, estimator, lags)
     if fit.ssr <= np.finfo(float).eps * (y @ y) or (fit.bse <= 0).any():
