@@ -17,7 +17,7 @@ import {
   COMPASS_WINDOWS,
   compassCsv,
   DRIVERS,
-  edgeRow,
+  cellKey,
   quadrantOf,
   rangeEnding,
   significant,
@@ -35,18 +35,16 @@ import { formatDay } from '@/lib/time';
 import { AppShell } from './AppShell';
 import { useReportProvenance } from './ProvenanceProvider';
 import { State } from './State';
-import { resultKey, useCompass, type Cell } from './useCompass';
+import { useCompass } from './useCompass';
 
-const isResult = (c: Cell): c is StudyResult => !!c && 'payload' in c;
 const signed = (v: number, d = 2) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}`;
 const ci = (e: Edge | null) => (e && e.lo != null && e.hi != null ? `[${signed(e.lo)}, ${signed(e.hi)}]` : '');
 
-function pointsAt(data: ReturnType<typeof useCompass>, driver: string, window: number, offset: number): CompassPoint[] {
+function pointsAt(data: ReturnType<typeof useCompass>, window: number, offset: number): CompassPoint[] {
   return data.universe.map((inst) => {
-    const b = data.results.get(resultKey(driver, offset, inst.id));
-    const c = data.results.get(resultKey('btc', offset, inst.id));
-    const corr: Edge | null = inst.id === 'btc' ? { value: 1, lo: 1, hi: 1, p: null, q: null } : isResult(c) ? edgeRow(c, 'btc', inst.id, 'correlation', window) : null;
-    return { id: inst.id, symbol: inst.symbol, name: inst.name, assetClass: inst.assetClass, corr, beta: isResult(b) ? edgeRow(b, driver, inst.id, 'beta', window) : null };
+    const cell = data.table.get(cellKey(inst.id, window, offset));
+    const corr: Edge | null = inst.id === 'btc' ? (cell?.corr ?? { value: 1, lo: 1, hi: 1, p: null, q: null }) : (cell?.corr ?? null);
+    return { id: inst.id, symbol: inst.symbol, name: inst.name, assetClass: inst.assetClass, corr, beta: cell?.beta ?? null, volPct: cell?.volPct ?? null };
   });
 }
 
@@ -57,11 +55,11 @@ export function Compass() {
   const [trails, setTrails] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const data = useCompass(driverId, trails);
+  const data = useCompass(driverId);
   const driver = DRIVERS.find((d) => d.id === driverId) ?? DRIVERS[0];
 
-  const now = useMemo(() => pointsAt(data, driverId, window, 0), [data, driverId, window]);
-  const past = useMemo(() => (trails ? TRAIL_OFFSETS.map((o) => ({ offset: o, points: pointsAt(data, driverId, window, o) })) : []), [data, driverId, window, trails]);
+  const now = useMemo(() => pointsAt(data, window, 0), [data, window]);
+  const past = useMemo(() => (trails ? TRAIL_OFFSETS.map((o) => ({ offset: o, points: pointsAt(data, window, o) })) : []), [data, window, trails]);
   const visible = useMemo(() => now.filter((p) => cls === 'all' || p.assetClass === cls), [now, cls]);
   const ranked = useMemo(() => [...visible].sort(byEvidence), [visible]);
   const sel = now.find((p) => p.id === selected) ?? ranked.find((p) => p.beta && p.corr) ?? null;
@@ -71,29 +69,21 @@ export function Compass() {
     return m;
   }, [now]);
 
-  // Provenance: every edge job and price series on the page.
+  // Provenance: the compass study (every series it used) and the price series on the page.
+  const result = data.run.status === 'ok' ? data.run.result : null;
   const groups = useMemo(() => {
     const g: { usedBy: string; provenance: Provenance[] }[] = [];
-    for (const inst of data.universe) {
-      const provs: Provenance[] = [];
-      for (const pairWith of [driverId, 'btc']) {
-        const r = data.results.get(resultKey(pairWith, 0, inst.id));
-        if (isResult(r)) provs.push(...r.provenance);
-      }
-      const s = data.prices.get(inst.id);
-      if (s) provs.push(s.provenance);
-      if (provs.length) g.push({ usedBy: `Compass · ${inst.symbol}`, provenance: provs });
-    }
+    if (result) g.push({ usedBy: 'Compass', provenance: [...result.provenance] });
+    const prices = [...data.prices.values()].map((s) => s.provenance);
+    if (prices.length) g.push({ usedBy: 'Compass · latest prices', provenance: prices });
     return g;
-  }, [data.universe, data.results, data.prices, driverId]);
+  }, [result, data.prices]);
   useReportProvenance('compass', groups);
-  const provOf = (id: string) => groups.find((g) => g.usedBy === `Compass · ${now.find((p) => p.id === id)?.symbol}`)?.provenance ?? [];
+  const provOf = () => result?.provenance ?? [];
 
-  const loading = data.total > 0 && data.done < data.total;
-  const failures = data.universe.filter((i) => {
-    const r = data.results.get(resultKey(driverId, 0, i.id));
-    return r && !isResult(r);
-  });
+  const loading = data.run.status === 'loading';
+  // Assets the study returned but could not place (no β or correlation at this window).
+  const failures = result ? now.filter((p) => !p.beta || !p.corr) : [];
 
   const exportCsv = () => {
     const blob = new Blob([compassCsv(ranked, driverId, window)], { type: 'text/csv' });
@@ -120,7 +110,7 @@ export function Compass() {
               <h1>Regime compass</h1>
               <p>
                 Where each asset sits today: how closely it moves with BTC, and how it responds to {driver.words}. Whiskers are 95% intervals. Filled dots
-                stay significant after correcting for the tests run on that asset (q &lt; {ALPHA}); hollow dots do not.
+                stay significant after correcting for testing every asset at once (q &lt; {ALPHA}); hollow dots do not.
               </p>
             </div>
             <span className="cmp-asof">
@@ -128,7 +118,7 @@ export function Compass() {
               {loading && (
                 <span className="cmp-progress" role="status">
                   {' '}
-                  · loading {data.done} of {data.total}
+                  · computing every asset…
                 </span>
               )}
             </span>
@@ -190,8 +180,8 @@ export function Compass() {
             empty={!loading && visible.every((p) => !p.beta || !p.corr)}
           />
           {failures.length > 0 && (
-            <p className="cmp-note error" title={failures.map((f) => `${f.symbol}: ${(data.results.get(resultKey(driverId, 0, f.id)) as { error: string }).error}`).join('\n')}>
-              {failures.length} {failures.length === 1 ? 'asset' : 'assets'} could not be placed: {failures.map((f) => f.symbol).join(', ')}. Hover for the reasons.
+            <p className="cmp-note dim">
+              {failures.length} {failures.length === 1 ? 'asset has' : 'assets have'} no {window}-day estimate yet: {failures.map((f) => f.symbol).join(', ')}.
             </p>
           )}
 
@@ -236,7 +226,7 @@ export function Compass() {
                   const s = data.prices.get(p.id);
                   const inst = data.universe.find((i) => i.id === p.id);
                   const quote = s && inst ? tickerQuote(inst, s) : null;
-                  const title = provenanceTitle(provOf(p.id));
+                  const title = provenanceTitle(provOf());
                   const q = quadrantOf(p, driver.words);
                   return (
                     <tr key={p.id} aria-selected={sel?.id === p.id} onClick={() => setSelected(p.id)} tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setSelected(p.id))}>
@@ -546,7 +536,7 @@ function SelectedAsset({
           </dd>
         </div>
         <div>
-          <dt>q, corrected within this asset’s tests</dt>
+          <dt>q, corrected across all assets</dt>
           <dd>{point.beta?.q != null ? fmtP(point.beta.q) : '—'}</dd>
         </div>
         <div>
@@ -559,6 +549,12 @@ function SelectedAsset({
           <dt>Quadrant</dt>
           <dd>{qNow?.label ?? '—'}</dd>
         </div>
+        {point.volPct != null && (
+          <div>
+            <dt>Volatility vs its past year</dt>
+            <dd>percentile {Math.round(point.volPct)}</dd>
+          </div>
+        )}
         {qThen && (
           <div>
             <dt>{oldest!.offset} days ago</dt>

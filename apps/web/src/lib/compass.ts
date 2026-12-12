@@ -1,6 +1,6 @@
 // Regime compass (v2, GR-01/GR-02): each asset's correlation to BTC (x) and its β to a driver such as the US 10Y real
-// yield (y), both with 95% intervals and BH q values from the edge job. The browser only picks rows out of the API's
-// tables, places them, labels quadrants against fixed lines and formats; every figure comes from the API.
+// yield (y), both with 95% intervals and BH q values, from the API's single compass study (the whole universe, three
+// windows, today and 15 and 30 days back). The browser picks rows, places them, labels quadrants and formats.
 import type { AssetClass, Instrument, Iso, StudyResult } from '@contracts';
 
 export interface Edge {
@@ -11,29 +11,52 @@ export interface Edge {
   q: number | null;
 }
 
-export type EdgeKind = 'beta' | 'correlation';
+export interface CompassCell {
+  beta: Edge | null;
+  corr: Edge | null;
+  /** Today's rolling volatility as a percentile of its own past year (0–100). */
+  volPct: number | null;
+  asOf: string | null;
+}
 
-/**
- * One row of the edge job's table. Rows are [x, y, kind, window, value, lo, hi, p, q]; a beta row [x, y] is
- * "y regressed on x" (the response of y to a move in x). Correlation is symmetric, so either order matches.
- */
-export function edgeRow(result: Pick<StudyResult, 'payload'> | null | undefined, x: string, y: string, kind: EdgeKind, window: number): Edge | null {
-  if (!result || result.payload.kind !== 'lens') return null;
+export const cellKey = (asset: string, window: number, offset: number) => `${asset}|${window}|${offset}`;
+
+/** The compass table by asset, window and offset. Columns are looked up by name, so their order may change. */
+export function compassTable(result: Pick<StudyResult, 'payload'> | null | undefined): Map<string, CompassCell> {
+  const out = new Map<string, CompassCell>();
+  if (!result || result.payload.kind !== 'lens') return out;
   const data = result.payload.data as { columns?: unknown; rows?: unknown } | null;
-  if (!data || !Array.isArray(data.columns) || !Array.isArray(data.rows)) return null;
-  const col = (name: string) => (data.columns as unknown[]).indexOf(name);
-  const [cx, cy, ck, cw, cv, clo, chi, cp, cq] = ['x', 'y', 'kind', 'window', 'value', 'lo', 'hi', 'p', 'q'].map(col);
-  if ([cx, cy, ck, cw, cv].some((c) => c < 0)) return null;
+  if (!data || !Array.isArray(data.columns) || !Array.isArray(data.rows)) return out;
+  const cols = data.columns as unknown[];
+  const at = (r: unknown[], name: string) => {
+    const i = cols.indexOf(name);
+    return i < 0 ? undefined : r[i];
+  };
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const edge = (r: unknown[], v: string, lo: string, hi: string, p: string, q: string): Edge | null => {
+    const value = num(at(r, v));
+    return value == null ? null : { value, lo: num(at(r, lo)), hi: num(at(r, hi)), p: num(at(r, p)), q: num(at(r, q)) };
+  };
   for (const r of data.rows as unknown[]) {
-    if (!Array.isArray(r) || r[ck] !== kind || Number(r[cw]) !== window) continue;
-    const match = kind === 'beta' ? r[cx] === x && r[cy] === y : (r[cx] === x && r[cy] === y) || (r[cx] === y && r[cy] === x);
-    if (!match) continue;
-    const value = num(r[cv]);
-    if (value == null) return null;
-    return { value, lo: clo >= 0 ? num(r[clo]) : null, hi: chi >= 0 ? num(r[chi]) : null, p: cp >= 0 ? num(r[cp]) : null, q: cq >= 0 ? num(r[cq]) : null };
+    if (!Array.isArray(r)) continue;
+    const asset = at(r, 'asset');
+    const window = num(at(r, 'window'));
+    const offset = num(at(r, 'offsetDays'));
+    if (typeof asset !== 'string' || window == null || offset == null) continue;
+    out.set(cellKey(asset, window, offset), {
+      beta: edge(r, 'beta', 'betaLo', 'betaHi', 'betaP', 'betaQ'),
+      corr: edge(r, 'correlation', 'corrLo', 'corrHi', 'corrP', 'corrQ'),
+      volPct: num(at(r, 'volatilityPercentile')),
+      asOf: typeof at(r, 'asOf') === 'string' ? (at(r, 'asOf') as string) : null,
+    });
   }
-  return null;
+  return out;
+}
+
+/** Assets the study returned, in the order it returned them. */
+export function compassAssets(result: Pick<StudyResult, 'params'> | null | undefined): string[] {
+  const s = result?.params.series;
+  return typeof s === 'string' ? s.split(',').filter(Boolean) : [];
 }
 
 export const ALPHA = 0.05;
@@ -51,6 +74,7 @@ export interface CompassPoint {
   corr: Edge | null;
   /** β of the asset to the driver. */
   beta: Edge | null;
+  volPct?: number | null;
 }
 
 /** Fixed reference lines: correlation 0.5 splits "moves with BTC" from "its own path"; β 0 splits the sign. */
@@ -126,8 +150,11 @@ export const DRIVERS = [
 /** Windows the edge job returns, in observations (trading days). */
 export const COMPASS_WINDOWS = [30, 60, 120] as const;
 
-/** Trail snapshots, days before the latest: the compass shows where each asset came from. */
+/** Trail snapshots the study returns, days before the latest: where each asset came from. */
 export const TRAIL_OFFSETS = [30, 15] as const;
+
+/** History to request: the longest window plus a year of volatility estimates, with room for market-hours gaps. */
+export const COMPASS_HISTORY_DAYS = 730;
 
 export function rangeEnding(endMs: number, days = 365): { from: Iso; to: Iso } {
   const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
