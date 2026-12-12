@@ -68,6 +68,8 @@ export function feedLabel(p: Pick<Provenance, 'source' | 'endpoint'>): string {
   if (e.includes('/pools')) return 'pool data';
   if (e.includes('observations')) return 'economic series';
   if (e.includes('wallet') || e.includes('portfolio')) return 'wallet holdings';
+  if (e.includes('/tokens/') && e.includes('/info')) return 'Solana token info';
+  if (e.includes('/tokens/')) return 'Solana token data';
   return 'data feed';
 }
 

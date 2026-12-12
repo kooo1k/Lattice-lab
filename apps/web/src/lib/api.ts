@@ -10,6 +10,7 @@ import type {
   StudyDef,
   StudyResult,
 } from '@contracts';
+import type { LoggedCall } from './apiCalls';
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
 
@@ -106,7 +107,7 @@ export const api = {
   sources: () => request<SourceHealth[]>('/sources'),
   onchainScreen: (query: string) => request<StudyResult>(`/onchain/screen?${query}`),
   sourceCalls: (screen: string) =>
-    request<{ endpoint: string; source: string; count: number; lastAt: string }[]>(`/sources/calls?screen=${encodeURIComponent(screen)}`),
+    request<LoggedCall[]>(`/sources/calls?screen=${encodeURIComponent(screen)}`),
   parseHypothesis: (claim: string) =>
     request<HypothesisSpec>('/hypothesis/parse', { method: 'POST', body: JSON.stringify({ claim }) }),
   authSolana: (body: { wallet: string; message: string; signature: string }) =>

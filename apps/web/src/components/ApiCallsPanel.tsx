@@ -1,55 +1,74 @@
 'use client';
 
-// API calls panel (UI-11): every CoinGecko / FRED / ... call behind what is on screen, from the provenance each
-// number carries; call counts come from GET /sources/calls when the API has its call log.
+// API calls panel (UI-11, PF-10): every CoinGecko / FRED / ... call behind what is on screen, from the provenance
+// each number carries, with the counts and failures from the API's call log (GET /sources/calls). The status-bar
+// button shows the logged total for this screen; the log is read again whenever what is on screen changes.
 import { feedLabel, plainError } from '@/lib/provenance';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api, describeError } from '@/lib/api';
-import { callRows, callsBySource, derivedCount, screenOf, type LoggedCall } from '@/lib/apiCalls';
+import { callRows, callsBySource, derivedCount, logTotals, offScreenCalls, screenOf, type LoggedCall } from '@/lib/apiCalls';
 import { sourceName } from '@/lib/inspector';
 import { formatClock, formatDay } from '@/lib/time';
 import { useProvenanceUsage } from './ProvenanceProvider';
 
 type Log = { status: 'loading' } | { status: 'ok'; calls: LoggedCall[] } | { status: 'missing' } | { status: 'error'; error: string };
 
+/** The API's call log for this screen, read again (after a short pause) whenever the data on screen changes. */
+function useCallLog(screen: string, version: string, open: boolean): Log {
+  const [log, setLog] = useState<Log>({ status: 'loading' });
+  useEffect(() => {
+    let alive = true;
+    const t = setTimeout(() => {
+      api
+        .sourceCalls(screen)
+        .then((calls) => alive && setLog({ status: 'ok', calls: Array.isArray(calls) ? calls : [] }))
+        .catch((e) => {
+          if (!alive) return;
+          if (e instanceof ApiError && (e.status === 404 || e.status === 405)) setLog({ status: 'missing' });
+          else setLog({ status: 'error', error: describeError(e) });
+        });
+    }, 600);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [screen, version, open]);
+  return log;
+}
+
 export function ApiCallsButton() {
   const usage = useProvenanceUsage();
+  const path = usePathname();
+  const screen = screenOf(path);
   const rows = useMemo(() => callRows(usage), [usage]);
+  const version = useMemo(() => usage.map((u) => `${u.usedBy}@${u.provenance.fetchedAt}`).sort().join('|'), [usage]);
   const [open, setOpen] = useState(false);
+  const log = useCallLog(screen, version, open);
+  const totals = logTotals(log.status === 'ok' ? log.calls : null);
   if (!usage.length) return null;
+  const n = totals ? totals.calls : rows.length;
   return (
     <>
-      <button type="button" className="sb-btn" aria-expanded={open} aria-controls="api-calls" onClick={() => setOpen((o) => !o)}>
-        {rows.length} API {rows.length === 1 ? 'call' : 'calls'}
+      <button
+        type="button"
+        className="sb-btn"
+        aria-expanded={open}
+        aria-controls="api-calls"
+        onClick={() => setOpen((o) => !o)}
+        title={totals ? `${totals.calls} upstream requests logged by the API for this screen${totals.failed ? `, ${totals.failed} failed` : ''}` : `${rows.length} feeds behind this screen`}
+      >
+        {n} API {n === 1 ? 'call' : 'calls'}
+        {totals && totals.failed > 0 && <span className="sb-failed"> · {totals.failed} failed</span>}
       </button>
-      {open && <ApiCallsPanel onClose={() => setOpen(false)} />}
+      {open && <ApiCallsPanel onClose={() => setOpen(false)} log={log} />}
     </>
   );
 }
 
-function ApiCallsPanel({ onClose }: { onClose: () => void }) {
+function ApiCallsPanel({ onClose, log }: { onClose: () => void; log: Log }) {
   const usage = useProvenanceUsage();
-  const path = usePathname();
-  const screen = screenOf(path);
-  const [log, setLog] = useState<Log>({ status: 'loading' });
   const ref = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    let alive = true;
-    setLog({ status: 'loading' });
-    api
-      .sourceCalls(screen)
-      .then((calls) => alive && setLog({ status: 'ok', calls }))
-      .catch((e) => {
-        if (!alive) return;
-        if (e instanceof ApiError && (e.status === 404 || e.status === 405)) setLog({ status: 'missing' });
-        else setLog({ status: 'error', error: describeError(e) });
-      });
-    return () => {
-      alive = false;
-    };
-  }, [screen]);
 
   useEffect(() => {
     ref.current?.focus();
@@ -58,7 +77,10 @@ function ApiCallsPanel({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const rows = useMemo(() => callRows(usage, log.status === 'ok' ? log.calls : null), [usage, log]);
+  const calls = log.status === 'ok' ? log.calls : null;
+  const rows = useMemo(() => callRows(usage, calls), [usage, calls]);
+  const off = useMemo(() => offScreenCalls(calls, rows), [calls, rows]);
+  const totals = logTotals(calls);
   const bySource = callsBySource(rows);
   const derived = derivedCount(usage);
 
@@ -67,8 +89,9 @@ function ApiCallsPanel({ onClose }: { onClose: () => void }) {
       <div className="calls-head">
         <h2>API calls behind this screen</h2>
         <span className="muted">
-          {rows.length} {rows.length === 1 ? 'call' : 'calls'}
+          {rows.length} {rows.length === 1 ? 'feed' : 'feeds'}
           {bySource.map((s) => ` · ${sourceName({ source: s.source }).replace('Data by ', '')} ${s.n}`).join('')}
+          {totals && ` · ${totals.calls} upstream ${totals.calls === 1 ? 'request' : 'requests'} logged${totals.failed ? `, ${totals.failed} failed` : ''}`}
         </span>
         <button type="button" className="btn-x calls-close" onClick={onClose} aria-label="Close API calls">
           ×
@@ -105,6 +128,7 @@ function ApiCallsPanel({ onClose }: { onClose: () => void }) {
             </span>
             <span role="cell" className="mono right" title={r.lastAt ? `last call ${r.lastAt}` : undefined}>
               {r.count ?? '—'}
+              {r.failed > 0 && <span className="calls-failed"> · {r.failed} failed</span>}
             </span>
           </div>
         ))}
@@ -112,6 +136,17 @@ function ApiCallsPanel({ onClose }: { onClose: () => void }) {
       </div>
       <div className="calls-foot small dim">
         {derived > 0 && <span>{derived} computed by Lattice from these calls (rolling betas, tests, lenses). </span>}
+        {calls && <span>The Calls column counts requests the API sent upstream for this screen since it started; answers from its cache are not counted. </span>}
+        {off.length > 0 && (
+          <span>
+            Other requests logged for this screen, behind nothing listed above:{' '}
+            {off
+              .slice(0, 3)
+              .map((c) => `${feedLabel({ source: c.source as never, endpoint: c.endpoint })} ${c.count}${c.failed ? ` (${c.failed} failed${c.lastFailure ? `, last ${c.lastFailure}` : ''})` : ''}`)
+              .join('; ')}
+            {off.length > 3 ? `; ${off.length - 3} more` : ''}.{' '}
+          </span>
+        )}
         {log.status === 'missing' && <span>Call counts appear once the API keeps a call log; until then the list comes from the sources on screen.</span>}
         {log.status === 'error' && <span className="error" title={log.error}>Could not read the call log: {plainError(log.error)}</span>}
         {log.status === 'loading' && <span>Reading the call log…</span>}
