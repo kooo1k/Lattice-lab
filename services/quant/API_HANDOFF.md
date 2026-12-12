@@ -1,5 +1,18 @@
 # Weekend-gap hourly context integration
 
+## PF-05: exit liquidity
+
+`exit_liquidity` needs `params.holdings=[{asset, amount, pool, quote_usd}, ...]`,
+`params.maxImpactPct` (default 2), snapshot `as_of` and provenance for holdings,
+pool state and USD marks. `pool` has the QE-27 shape below; `quote_usd` must be
+provided, never assumed to equal one. Aggregate duplicate assets first. One pool
+per asset is modeled; no smart routing or shared-pool simultaneous liquidation.
+Missing pool/USD marks produce unknown rows and a conditional verdict. Finite
+CL ranges may support only a partial exit. Full-exit proceeds are null if the
+supplied ranges cannot fill the request. Permitted-exit proceeds are shown
+separately. A `passes` verdict means the supplied static model meets the requested
+all-in impact threshold, not guaranteed execution or a safety endorsement.
+
 ## QE-27: pool depth
 
 `pool_depth` needs raw pool snapshots, not price returns. Pass `ctx.params.pool`
