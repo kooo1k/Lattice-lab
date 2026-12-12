@@ -102,6 +102,20 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const { doc, dispatch, reset, restored, storageError } = useWorkspace(workspaceId, entry?.name ?? workspaceId, entry ? reg : null);
   const selection = doc?.selection ?? null;
 
+  // A hand-off from another page (the compass's "Open in workstation"): ?y=…&x=… sets the model once, then the
+  // query is dropped so a reload keeps the saved workspace.
+  const handedOff = useRef(false);
+  useEffect(() => {
+    if (!doc || handedOff.current) return;
+    handedOff.current = true;
+    const q = new URLSearchParams(window.location.search);
+    const y = q.get('y') ?? undefined;
+    const x = q.get('x') ?? undefined;
+    if (!y && !x) return;
+    dispatch({ type: 'instrument', y, x });
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [doc, dispatch]);
+
   const symbol = useCallback((id: unknown) => instruments.find((i) => i.id === id)?.symbol ?? String(id ?? '—'), [instruments]);
 
   // Run each item that has no result for the range it needs. Late answers for an older range are dropped.
