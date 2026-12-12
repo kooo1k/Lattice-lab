@@ -25,6 +25,8 @@ MAX_DESIGN_CONDITION = 10_000
 
 
 def _regime_definition(source: str) -> str:
+    if source.startswith("regime history: "):
+        source = f"{source.removeprefix('regime history: ').upper()} daily"
     return (f"QE-15 on {source} returns before the period starts. Each fit uses up to 365 prior "
             "observations and the latest filtered state. Stressed is the highest-variance state.")
 
@@ -247,17 +249,14 @@ def run(ctx: ModelContext) -> StudyResult:
         verdict = verdict_from_q(max(float(min(slope_q)), placebo.p))
         phrase = ("the in-sample association cleared the slope and placebo checks" if verdict == "significant"
                   else "the slope and placebo checks give limited evidence")
-    spec_terms = definitions.copy()
     metadata = {}
+    regime_method = []
     if "regimeSource" in ctx.params:
         source = str(ctx.params["regimeSource"])
         metadata["regimeSource"] = source
-        detail = _regime_definition(source)
-        index = next((i for i, term in enumerate(definitions) if term.role != "regressor"), 0)
-        term = definitions[index]
-        spec_terms[index] = term.model_copy(update={"label": f"{term.label} ({detail})"})
+        regime_method.append(Assumption(name="Regime definition", ok=True, detail=_regime_definition(source)))
     payload = ModelPayload(
-        spec=ModelFitSpec(y=str(target.name), terms=spec_terms, estimator=estimator,
+        spec=ModelFitSpec(y=str(target.name), terms=definitions, estimator=estimator,
                           hac_lags=lags, regime=ctx.params.get("regime", "all")),
         coefficients=coefficients,
         fit=ModelFitSummary(n=n, r2=fit.rsquared, adj_r2=fit.rsquared_adj, sigma=sigma, aic=fit.aic, bic=fit.bic),
@@ -276,11 +275,12 @@ def run(ctx: ModelContext) -> StudyResult:
         verdict=verdict, stats=stats, payload=payload,
         method=MethodInfo(model="model_fit", version=VERSION, formula="y = intercept + X beta + error",
                           assumptions=[
+                              *regime_method,
                               Assumption(name="identifiable design", ok=True,
                                          detail="Checked rank and the condition number of the scaled design. "
                                          "Regime terms require at least three rows in and outside their regime."),
                               Assumption(name="inference and forecast calibration", ok=False,
-                                         detail="Regime filtering uses supplied labels. Lags count retained rows. "
+                                         detail="Lags count retained rows. "
                                          "HAC uses Bartlett weights, small-sample correction and normal inference. "
                                          "Observation intervals add pooled residual variance to coefficient uncertainty. "
                                          "Diagnostic p-values are nominal and slope q-values use BH. "

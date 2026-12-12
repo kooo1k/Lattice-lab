@@ -151,6 +151,21 @@ def test_rejects_sparse_regime_interaction(context):
         get("model_fit").run(replace(ctx, inputs={**ctx.inputs, "regime": regime}))
 
 
+def test_filtered_regime_method_detail_stays_out_of_labels(context, monkeypatch):
+    ctx = sample(context)
+    inputs = {**ctx.inputs}
+    states = inputs.pop("regime")
+    source = "regime history: btc"
+    inputs[source] = ctx.inputs["x"]
+    inputs["regime_cutoff"] = pd.Series(states.index, index=states.index)
+    monkeypatch.setattr("lattice_quant.model_fit.pre_period_regimes", lambda _, cutoffs: states.loc[cutoffs.index])
+    result = get("model_fit").run(replace(ctx, inputs=inputs, params={**ctx.params, "regimeSource": source}))
+    assert [term.label for term in result.payload.spec.terms] == ["x", "stress", "cross"]
+    assert [term.label for term in result.payload.coefficients] == ["Intercept", "x", "stress", "cross"]
+    detail = next(item.detail for item in result.method.assumptions if item.name == "Regime definition")
+    assert "QE-15 on BTC daily returns before the period starts" in detail
+
+
 def test_recorded_fixture_wire_shape_and_reference():
     path = Path(__file__).resolve().parents[3] / "contracts/fixtures/study_model_fit.json"
     result = StudyResult.model_validate_json(path.read_text(encoding="utf-8"))
@@ -163,7 +178,6 @@ def test_recorded_fixture_wire_shape_and_reference():
     assert model.fit.n == 14 and result.provenance[0].sample
     assert any(row.regime == "stressed" for row in model.series)
     assert any(row.regime != "stressed" for row in model.series)
-    assert "QE-15 on BTC daily returns before the period starts" in model.spec.terms[1].label
     assert all(row.x["stress_weekend"] == (row.x["weekend"] if row.regime == "stressed" else 0)
                for row in model.series)
     design = [[1, row.x["weekend"], row.x["stress_weekend"]] for row in model.series]
