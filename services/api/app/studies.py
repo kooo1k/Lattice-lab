@@ -39,6 +39,7 @@ from app.provider import ApiError, DataProvider, parse_query_timestamp
 from app.model_inputs import build_model_context
 from app.compass_inputs import build_compass_context, normalize_compass
 from app.pool_inputs import POOL_STUDIES, build_pool_context
+from app.ledger import digest, input_hash
 
 _DEFAULT_INSTRUMENT_BY_INPUT: dict[str, str] = {
     "x": "us10y_real",
@@ -250,7 +251,9 @@ class StudyEvaluator:
         if study_id in POOL_STUDIES:
             context = build_pool_context(provider, study_id, resolved_params, start_dt, end_dt,
                                          range_from_iso, range_to_iso)
-            return self._run_model(model, context)
+            result = self._run_model(model, context)
+            result.params["parameterHash"] = digest(resolved_params)
+            return result
 
         cache_key = json.dumps(
             {
@@ -284,6 +287,7 @@ class StudyEvaluator:
                 range_from_iso=range_from_iso, range_to_iso=range_to_iso,
             )
             result = self._run_model(model, ctx)
+            result.params["parameterHash"] = digest(resolved_params)
         except BaseException as exc:
             if pending is not None:
                 with self._lock:
@@ -304,7 +308,9 @@ class StudyEvaluator:
     @staticmethod
     def _run_model(model: Model, ctx: ModelContext) -> StudyResult:
         try:
-            return model.run(ctx)
+            result = model.run(ctx)
+            result.params["dataHash"] = input_hash(ctx)
+            return result
         except ValueError as exc:
             msg = str(exc)
             if "insufficient_data" in msg:
