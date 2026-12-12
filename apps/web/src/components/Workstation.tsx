@@ -7,6 +7,8 @@ import { Workbench } from './Workbench';
 import { CenterTabs, ModelCentre, ModelRail, type CenterView } from './ModelFitView';
 import { recordedVars, WEEKEND_MODEL, withOutcomeLabel } from '@/lib/modelFit';
 import { SAMPLE_MODEL, useModelFit } from './useModelFit';
+import { WeekendVerdict } from './WeekendVerdict';
+import { weekendContrast } from '@/lib/weekend';
 import { OnchainScreen } from './OnchainScreen';
 import { observedFreq } from '@/lib/freshness';
 import type { Instrument, ModelPayload, Placement, Series, StudyResult } from '@contracts';
@@ -268,6 +270,24 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
     [fit.run, offline, yLabel],
   );
   const modelIsSample = modelResult === SAMPLE_MODEL;
+  // Weekend gap: the verdict's contrast, from the workspace's weekend-gap study and the live model fit.
+  const gapRun = useMemo(() => {
+    if (!preset) return null;
+    const item = items.find((i) => i.source === 'study' && i.studyId === 'weekend_gap');
+    const run = item ? runs[item.key] : undefined;
+    return run?.status === 'ok' && run.value.kind === 'study' ? run.value.result : run?.status === 'error' ? 'error' : 'loading';
+  }, [preset, items, runs]);
+  const contrast = useMemo(
+    () => (gapRun && gapRun !== 'error' && gapRun !== 'loading' ? weekendContrast(gapRun, modelIsSample ? null : modelResult) : null),
+    [gapRun, modelResult, modelIsSample],
+  );
+  const verdictBlock = !preset ? null : contrast ? (
+    <WeekendVerdict c={contrast} note="Monday open is a proxy: tokenized price near 09:35 ET." />
+  ) : (
+    <div className="wv wv-pending" role="status">
+      {gapRun === 'error' ? 'The out-of-sample test did not run; see the weekend-gap lens for the reason.' : 'Testing forecasts against the pre-open price…'}
+    </div>
+  );
   const modelGroups = useMemo(() => (modelResult ? [{ usedBy: modelIsSample ? 'Example model (offline)' : preset ? 'Weekend gap model' : 'Model fit', provenance: modelResult.provenance }] : []), [modelResult, modelIsSample, preset]);
   useReportProvenance('workstation-model', modelGroups);
   const lensTabs = useMemo<LensTab[]>(
@@ -549,7 +569,9 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
                 ) : null
               }
               banner={
-                modelIsSample ? (
+                <>
+                {verdictBlock}
+                {modelIsSample ? (
                   <div className="mf-banner" role="status">
                     <span>
                       <b>Offline.</b> The API cannot be reached, so this is the example model recorded with the app (
@@ -560,12 +582,14 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
                       Retry
                     </button>
                   </div>
-                ) : null
+                ) : null}
+                </>
               }
             />
           ) : (
           <>
           <CenterTabs view={centerView} onView={setCenterView} />
+          {verdictBlock && <div className="wv-wrap">{verdictBlock}</div>}
           <div className="chart-head">
             {selection ? (
               <>
