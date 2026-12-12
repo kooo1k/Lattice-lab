@@ -15,6 +15,7 @@ from lattice_data.adapters.coingecko import CoinGeckoAdapter
 from lattice_data.adapters.fred import FredAdapter
 from lattice_data.coingecko_client import CoinGeckoClient
 from lattice_data.fred_client import FredClient
+from lattice_data.wallets import RECORDED_FIXTURE_WALLET, is_valid_solana_address
 
 FIXTURES_ROOT = Path(__file__).resolve().parents[1] / "fixtures"
 RECORDED_AS_OF = datetime(2026, 12, 11, 14, 31, 0, tzinfo=UTC)
@@ -70,6 +71,71 @@ def make_recorded_coingecko_transport(
             target = cg_dir / fname
             if target.is_file():
                 return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        marker_wallets = "/onchain/wallets/"
+        if marker_wallets in path and path.endswith("/balances"):
+            wallet = path.split(marker_wallets, 1)[1][: -len("/balances")]
+            target = cg_dir / f"onchain_wallet_balances_{wallet}.json"
+            if not target.is_file() and is_valid_solana_address(wallet):
+                target = cg_dir / f"onchain_wallet_balances_{RECORDED_FIXTURE_WALLET}.json"
+            if target.is_file():
+                body = json.loads(target.read_text(encoding="utf-8"))
+                if isinstance(body, dict) and isinstance(body.get("data"), dict):
+                    body["data"]["id"] = wallet
+                    attrs = body["data"].get("attributes")
+                    if isinstance(attrs, dict):
+                        attrs["wallet_address"] = wallet
+                return httpx.Response(200, json=body)
+
+        if marker_wallets in path and path.endswith("/pnl"):
+            wallet = path.split(marker_wallets, 1)[1][: -len("/pnl")]
+            target = cg_dir / f"onchain_wallet_pnl_{wallet}.json"
+            if not target.is_file() and is_valid_solana_address(wallet):
+                target = cg_dir / f"onchain_wallet_pnl_{RECORDED_FIXTURE_WALLET}.json"
+            if target.is_file():
+                body = json.loads(target.read_text(encoding="utf-8"))
+                if isinstance(body, dict) and isinstance(body.get("data"), dict):
+                    body["data"]["id"] = wallet
+                    attrs = body["data"].get("attributes")
+                    if isinstance(attrs, dict):
+                        attrs["wallet_address"] = wallet
+                return httpx.Response(200, json=body)
+
+        marker_net_wallets = "/onchain/networks/solana/wallets/"
+        if marker_net_wallets in path and path.endswith("/trades"):
+            wallet = path.split(marker_net_wallets, 1)[1][: -len("/trades")]
+            target = cg_dir / f"onchain_wallet_trades_solana_{wallet}.json"
+            if not target.is_file() and is_valid_solana_address(wallet):
+                target = cg_dir / f"onchain_wallet_trades_solana_{RECORDED_FIXTURE_WALLET}.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        if marker_net_wallets in path and path.endswith("/transfers"):
+            wallet = path.split(marker_net_wallets, 1)[1][: -len("/transfers")]
+            target = cg_dir / f"onchain_wallet_transfers_solana_{wallet}.json"
+            if not target.is_file() and is_valid_solana_address(wallet):
+                target = cg_dir / f"onchain_wallet_transfers_solana_{RECORDED_FIXTURE_WALLET}.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        marker_tok_multi = "/onchain/networks/solana/tokens/multi/"
+        if marker_tok_multi in path:
+            requested_addrs = {
+                a.strip()
+                for a in path.split(marker_tok_multi, 1)[1].split(",")
+                if a.strip()
+            }
+            target = cg_dir / "onchain_solana_tokens_multi.json"
+            if target.is_file():
+                body = json.loads(target.read_text(encoding="utf-8"))
+                rows = body.get("data") if isinstance(body, dict) else []
+                filtered = [
+                    r
+                    for r in (rows or [])
+                    if isinstance(r, dict)
+                    and str((r.get("attributes") or {}).get("address") or "") in requested_addrs
+                ]
+                return httpx.Response(200, json={"data": filtered})
 
         marker_tok_info = "/onchain/networks/solana/tokens/"
         if marker_tok_info in path and path.endswith("/info"):

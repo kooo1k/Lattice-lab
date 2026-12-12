@@ -1,0 +1,126 @@
+{
+  "data": {
+    "id": "3SFvQgCYt7t1P9rg51ypwod9UhPwkBRmFkG3ZBXUWZGt",
+    "type": "wallet_balance",
+    "attributes": {
+      "wallet_address": "3SFvQgCYt7t1P9rg51ypwod9UhPwkBRmFkG3ZBXUWZGt",
+      "total_value_usd": "3749.12589575653",
+      "total_holdings": 7,
+      "networks": [
+        {
+          "network": "solana",
+          "value_usd": "3749.12589575653",
+          "holdings": 7,
+          "last_updated_at": "2026-12-12T08:17:10Z"
+        }
+      ],
+      "balances": [
+        {
+          "network": "solana",
+          "address": "11111111111111111111111111111111",
+          "token_type": "native",
+          "name": "Solana",
+          "symbol": "SOL",
+          "decimals": 9,
+          "coingecko_coin_id": "solana",
+          "balance_raw": "19887169884",
+          "balance": "19.887169884",
+          "price_usd": "57.8651271779",
+          "value_usd": "1150.77361454616",
+          "h24_price_change_percentage": "1.5508349111",
+          "total_reserve_in_usd": "15662663000.0"
+        },
+        {
+          "network": "solana",
+          "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "token_type": "spl",
+          "name": "USD Coin",
+          "symbol": "USDC",
+          "decimals": 6,
+          "coingecko_coin_id": "usd-coin",
+          "balance_raw": "1003090790",
+          "balance": "1003.09079",
+          "price_usd": "1.0012512409",
+          "value_usd": "1004.34589822286",
+          "h24_price_change_percentage": "-0.111982490610165",
+          "total_reserve_in_usd": "296417200.0"
+        },
+        {
+          "network": "solana",
+          "address": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+          "token_type": "spl",
+          "name": "USDT",
+          "symbol": "USDT",
+          "decimals": 6,
+          "coingecko_coin_id": "tether",
+          "balance_raw": "1000467694",
+          "balance": "1000.467694",
+          "price_usd": "0.9986507318",
+          "value_usd": "999.117794755358",
+          "h24_price_change_percentage": "-0.306556356324959",
+          "total_reserve_in_usd": "91699780.0"
+        },
+        {
+          "network": "solana",
+          "address": "So11111111111111111111111111111111111111112",
+          "token_type": "spl",
+          "name": "Wrapped SOL",
+          "symbol": "SOL",
+          "decimals": 9,
+          "coingecko_coin_id": "wrapped-solana",
+          "balance_raw": "10280509919",
+          "balance": "10.280509919",
+          "price_usd": "57.8651271779",
+          "value_usd": "594.883013916597",
+          "h24_price_change_percentage": "1.5508349111",
+          "total_reserve_in_usd": "15662663000.0"
+        },
+        {
+          "network": "solana",
+          "address": "G1huxQGFiWA6TBU2oqVBvxUVQEb5SskLTt9Zb14dYRk1",
+          "token_type": "spl",
+          "name": "Paraloom",
+          "symbol": "PARALOOM",
+          "decimals": 6,
+          "coingecko_coin_id": null,
+          "balance_raw": "709542137146",
+          "balance": "709542.137146",
+          "price_usd": "0.000000006950450413",
+          "value_usd": "0.00493163744016732",
+          "h24_price_change_percentage": "0.1224885648",
+          "total_reserve_in_usd": "116.61533"
+        },
+        {
+          "network": "solana",
+          "address": "4CxjZyMNoF1p6eXHXHv1TWpS2X47CuUmLwtGe18spump",
+          "token_type": "spl",
+          "name": "ni hao cat",
+          "symbol": "mihao",
+          "decimals": 6,
+          "coingecko_coin_id": "ni-hao-cat-2",
+          "balance_raw": "172998",
+          "balance": "0.172998",
+          "price_usd": "0.003047945273",
+          "value_usd": "0.000527288436338454",
+          "h24_price_change_percentage": "17.4149320361",
+          "total_reserve_in_usd": "220403.3"
+        },
+        {
+          "network": "solana",
+          "address": "9TKbd3VFaMSXsEAicD9JVQWpWwAoLi4fSgWmZL2cpump",
+          "token_type": "spl",
+          "name": "Snowball",
+          "symbol": "Snowball",
+          "decimals": 6,
+          "coingecko_coin_id": "snowball-4",
+          "balance_raw": "2318143",
+          "balance": "2.318143",
+          "price_usd": "0.00004977677078",
+          "value_usd": "0.000115389672746262",
+          "h24_price_change_percentage": "-27.1756015496156",
+          "total_reserve_in_usd": "9926.864"
+        }
+      ]
+    }
+  }
+}

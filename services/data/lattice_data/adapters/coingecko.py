@@ -53,6 +53,16 @@ from lattice_data.onchain import (
     fetch_solana_token_pools,
     megafilter_pools,
 )
+from lattice_data.wallets import (
+    WalletHoldingsSnapshot,
+    WalletPnLSnapshot,
+    WalletTrade,
+    WalletTransfer,
+    fetch_wallet_holdings,
+    fetch_wallet_pnl,
+    fetch_wallet_trades,
+    fetch_wallet_transfers,
+)
 
 DEFAULT_DAILY_LOOKBACK_DAYS = 730
 RWA_MAX_HOURLY_DAYS = 100
@@ -423,6 +433,44 @@ class CoinGeckoAdapter(Adapter):
             clean=clean,
         )
 
+    def fetch_wallet_holdings(
+        self,
+        wallet: str,
+        *,
+        networks: str = "solana",
+    ) -> WalletHoldingsSnapshot:
+        """Fetch on-chain token balances for a wallet via CoinGecko (DA-26)."""
+        return fetch_wallet_holdings(self._client, wallet, networks=networks)
+
+    def fetch_wallet_pnl(
+        self,
+        wallet: str,
+        *,
+        networks: str = "solana",
+    ) -> WalletPnLSnapshot:
+        """Fetch realized and unrealized PnL for a wallet via CoinGecko (DA-26)."""
+        return fetch_wallet_pnl(self._client, wallet, networks=networks)
+
+    def fetch_wallet_trades(
+        self,
+        wallet: str,
+        *,
+        network: str = "solana",
+        page: int = 1,
+    ) -> tuple[list[WalletTrade], Provenance]:
+        """Fetch recent on-chain DEX trades for a wallet via CoinGecko (DA-26)."""
+        return fetch_wallet_trades(self._client, wallet, network=network, page=page)
+
+    def fetch_wallet_transfers(
+        self,
+        wallet: str,
+        *,
+        network: str = "solana",
+        page: int = 1,
+    ) -> tuple[list[WalletTransfer], Provenance]:
+        """Fetch recent on-chain token transfers for a wallet via CoinGecko (DA-26)."""
+        return fetch_wallet_transfers(self._client, wallet, network=network, page=page)
+
     def fetch_coin_2y_daily(
         self,
         instrument: Instrument | str,
@@ -558,7 +606,7 @@ class CoinGeckoAdapter(Adapter):
 
     def health(self) -> SourceHealth:
         """Report CoinGecko connectivity, freshness, and plan quota usage."""
-        feeds = ["prices", "onchain pools", "RWA"]
+        feeds = ["prices", "onchain pools", "RWA", "wallets"]
         if not self._client.has_api_key and self._client.last_success_at is None:
             return SourceHealth(
                 source="coingecko",

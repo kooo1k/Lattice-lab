@@ -1,0 +1,103 @@
+{
+  "data": [
+    {
+      "id": "solana_Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+      "type": "token",
+      "attributes": {
+        "address": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+        "name": "NVIDIA xStock",
+        "symbol": "NVDAx",
+        "decimals": 8,
+        "image_url": "https://coin-images.coingecko.com/coins/images/55633/large/Ticker_NVDA__Company_Name_NVIDIA_Corp__size_200x200_2x.png?1746862704",
+        "coingecko_coin_id": "nvidia-xstock",
+        "total_supply": "65362984052802.0",
+        "normalized_total_supply": "653629.84052802",
+        "price_usd": "128.3851952835",
+        "fdv_usd": "83916394.7193395",
+        "total_reserve_in_usd": "3964836.77776686781911681944",
+        "volume_usd": {
+          "h24": "5893918.54792753"
+        },
+        "market_cap_usd": "128244226.164399",
+        "launchpad_details": {
+          "graduation_percentage": null,
+          "completed": false,
+          "completed_at": null,
+          "migrated_destination_pool_address": null
+        }
+      },
+      "relationships": {
+        "top_pools": {
+          "data": [
+            {
+              "id": "solana_49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6",
+              "type": "pool"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "type": "token",
+      "attributes": {
+        "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "name": "USD Coin",
+        "symbol": "USDC",
+        "decimals": 6,
+        "image_url": "https://coin-images.coingecko.com/coins/images/6319/large/USDC.png?1769615602",
+        "coingecko_coin_id": "usd-coin",
+        "total_supply": "8497717649240107.0",
+        "normalized_total_supply": "8497717649.24011",
+        "price_usd": "0.9997230727",
+        "fdv_usd": "8495364398.85363",
+        "total_reserve_in_usd": "296342779.448253423121337862203687166671359874896041573171934439895291043586687083178229441110508417581602277084",
+        "volume_usd": {
+          "h24": "455966051.036805"
+        },
+        "market_cap_usd": "69738292064.4718"
+      },
+      "relationships": {
+        "top_pools": {
+          "data": [
+            {
+              "id": "solana_BY8ArQQLMm1cJgwmx9to5JNNWX9vRWpQpowbqDZxTeGa",
+              "type": "pool"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "solana_So11111111111111111111111111111111111111112",
+      "type": "token",
+      "attributes": {
+        "address": "So11111111111111111111111111111111111111112",
+        "name": "Wrapped SOL",
+        "symbol": "SOL",
+        "decimals": 9,
+        "image_url": "https://coin-images.coingecko.com/coins/images/21629/large/solana.jpg?1696520989",
+        "coingecko_coin_id": "wrapped-solana",
+        "total_supply": "14027651301894212.0",
+        "normalized_total_supply": "14027651.3018942",
+        "price_usd": "57.8651271779",
+        "fdv_usd": "811711826.591861",
+        "total_reserve_in_usd": "15662663042.36657683955016035456573525516173676786052161203482363484440133516423897134675676589511185402714115348910257493129150644",
+        "volume_usd": {
+          "h24": "2018586240.0293"
+        },
+        "market_cap_usd": "813184848.760585"
+      },
+      "relationships": {
+        "top_pools": {
+          "data": [
+            {
+              "id": "solana_7Bqxw8DRkHJc1iGcxbXJFqH9NPtJABetRSFQJsPEYaJp",
+              "type": "pool"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
