@@ -41,6 +41,7 @@ export function headline(r: StudyResult): Headline | null {
 export function question(r: StudyResult): string | null {
   if (r.payload.kind === 'test') return r.payload.question;
   if (r.payload.kind === 'pane' || r.payload.kind === 'lens') return r.payload.title;
+  if (r.payload.kind === 'model') return 'What does this model explain, and does it hold up?';
   return null;
 }
 
@@ -92,6 +93,7 @@ export function explain(r: StudyResult, symbol: (id: string) => string = (id) =>
   const caveats: string[] = [];
   for (const a of r.method.assumptions) if (!a.ok) caveats.push(`Not established: ${a.name}. ${a.detail}`);
   if (r.payload.kind === 'test' && r.payload.note) caveats.push(r.payload.note);
+  if (r.payload.kind === 'model' && r.payload.finding) caveats.push(r.payload.finding);
   const data: string[] = [];
   const p = r.params;
   if (p.y != null && p.x != null) data.push(`Y is ${symbol(String(p.y))}, X is ${symbol(String(p.x))}.`);

@@ -4,6 +4,8 @@ import { ModelPanel } from './ModelPanel';
 import { plainError } from '@/lib/provenance';
 import { estimationOf, regimesOf } from '@/lib/model';
 import { Workbench } from './Workbench';
+import { CenterTabs, ModelCentre, ModelRail, type CenterView } from './ModelFitView';
+import { SAMPLE_MODEL, useModelFit } from './useModelFit';
 import { OnchainScreen } from './OnchainScreen';
 import { observedFreq } from '@/lib/freshness';
 import type { Instrument, Placement, Series, StudyResult } from '@contracts';
@@ -247,6 +249,16 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
     }
   }, [running]);
   const catalogueIds = useMemo(() => new Set(reg ? reg.byId.keys() : []), [reg]);
+  // Regression workbench (item 6): the live fit of the model in the toolbar, with the sample model as a labelled
+  // fallback when it fails. The centre shows the model by default; "Charts and tests" keeps the panes and tests.
+  const [centerView, setCenterView] = useState<CenterView>('series');
+  const [modelSeq, setModelSeq] = useState(0);
+  const [showSample, setShowSample] = useState(true);
+  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq);
+  const modelResult = fit.run.status === 'ok' ? fit.run.result : fit.run.status === 'error' && showSample ? SAMPLE_MODEL : null;
+  const modelIsSample = fit.run.status !== 'ok' && modelResult != null;
+  const modelGroups = useMemo(() => (modelResult ? [{ usedBy: modelIsSample ? 'Sample model' : 'Model fit', provenance: modelResult.provenance }] : []), [modelResult, modelIsSample]);
+  useReportProvenance('workstation-model', modelGroups);
   const lensTabs = useMemo<LensTab[]>(
     () =>
       items
@@ -363,7 +375,12 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const failedCount = items.filter((i) => runs[i.key]?.status === 'error').length;
   const failed = failureSummary(items.length, failedCount);
   const focusedItem = focus ? items.find((i) => i.key === focus) : undefined;
+  const yName = fit.y ? symbol(fit.y) : '—';
+  const modelName = modelIsSample ? 'Sample model' : `Model: ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`;
+  const yInst = instruments.find((i) => i.id === fit.y);
+  const unit = !modelIsSample && yInst?.assetClass === 'rate' ? 'bp' : 'pct';
   const inspectTarget: InspectTarget | null = (() => {
+    if (focus === 'model' && modelResult) return { kind: 'study', name: modelName, result: modelResult };
     if (!focusedItem) return null;
     const name = nameOf(focusedItem);
     const run = runs[focusedItem.key];
@@ -405,9 +422,12 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
           if (!on) for (const i of items) if (i.source === 'study' && i.studyId === 'regime_shading') dispatch({ type: 'remove', key: i.key });
         }}
         onAnalysis={() => openCatalogue()}
-        running={running}
+        running={running || fit.run.status === 'loading'}
         ranIn={ranIn}
-        onRun={() => retry()}
+        onRun={() => {
+          retry();
+          setModelSeq((n) => n + 1);
+        }}
         status={
           <>
             {failed && (
@@ -451,7 +471,10 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
                 add: { instrumentId: inst.id, pane: { key: seriesKey(inst.id, field, '1d'), source: 'series', placement: 'pane', instrumentId: inst.id, field, freq: '1d' } },
               });
             }}
-            onCleaningLog={() => dispatch({ type: 'bottomTab', tab: 'cleaning' })}
+            onCleaningLog={() => {
+              setCenterView('charts');
+              dispatch({ type: 'bottomTab', tab: 'cleaning' });
+            }}
           />
           <Watchlist
             ids={doc.watchlist}
@@ -478,6 +501,43 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         </aside>
 
         <main className="center">
+          {centerView !== 'charts' ? (
+            <ModelCentre
+              view={centerView}
+              onView={setCenterView}
+              result={modelResult}
+              unit={unit}
+              state={
+                fit.run.status === 'idle' ? (
+                  <State kind="empty" title="Pick an outcome and a driver to fit a model">
+                    Use the model field above: the outcome on the left of ~, the driver on the right.
+                  </State>
+                ) : fit.run.status === 'loading' ? (
+                  <State kind="loading" title="Fitting the model…" />
+                ) : fit.run.status === 'error' && !showSample ? (
+                  <State kind="error" title="The model could not be fitted" error={fit.run.error} action={[{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }, { label: 'Show the sample model', onClick: () => setShowSample(true) }]} />
+                ) : null
+              }
+              banner={
+                fit.run.status === 'error' && showSample ? (
+                  <div className="mf-banner" role="status">
+                    <span>
+                      <b>Sample model.</b> The live fit of {yName} ~ {fit.regressors.map((id) => symbol(id)).join(' + ')} did not run: {plainError(fit.run.error)}. Below is the
+                      example model the API ships ({SAMPLE_MODEL.payload.kind === 'model' ? SAMPLE_MODEL.payload.spec.y : 'sample'}), so the views can be read; its numbers are not about your model.
+                    </span>
+                    <button type="button" className="wb-link" onClick={() => setModelSeq((n) => n + 1)}>
+                      Retry
+                    </button>
+                    <button type="button" className="wb-link" onClick={() => setShowSample(false)}>
+                      Hide sample
+                    </button>
+                  </div>
+                ) : null
+              }
+            />
+          ) : (
+          <>
+          <CenterTabs view={centerView} onView={setCenterView} />
           <div className="chart-head">
             {selection ? (
               <>
@@ -531,6 +591,8 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
               if (hit) focusItem(hit.key);
             }}
           />
+          </>
+          )}
         </main>
 
         {inspectTarget ? (
@@ -542,6 +604,8 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             symbol={(id) => symbol(id)}
             onRetry={focus ? () => retry([focus]) : undefined}
           />
+        ) : centerView !== 'charts' && modelResult ? (
+          <ModelRail result={modelResult} unit={unit} name={modelName} sample={modelIsSample} onInspect={() => setFocus('model')} />
         ) : (
           <LensPanel
             tabs={lensTabs}

@@ -7,6 +7,7 @@ import type { Series, StudyResult } from '@contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { fmtCi, fmtNum, fmtP } from '@/lib/format';
 import { explain, headline, pythonWithContext, question, seriesGlance, sourceName, type LooseStat } from '@/lib/inspector';
+import { modelPayload, proveLines } from '@/lib/modelFit';
 import { formatClock, formatDay } from '@/lib/time';
 import { NumberView } from './NumberView';
 import { State } from './State';
@@ -227,6 +228,15 @@ function StudyProve({ r }: { r: StudyResult }) {
         </div>
         {r.method.formula ? <pre className="insp-formula">{r.method.formula}</pre> : <p className="muted">No formula returned.</p>}
       </Section>
+      {modelPayload(r) && (
+        <Section title="Estimator and checks">
+          <ul className="insp-list small">
+            {proveLines(modelPayload(r)!).map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ul>
+        </Section>
+      )}
       <Section title="Statistics">
         {stats.length ? (
           <table className="insp-table mono">
