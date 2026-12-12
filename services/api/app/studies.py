@@ -37,6 +37,7 @@ from lattice_quant.series_units import change_description, change_unit, series_c
 
 from app.provider import ApiError, DataProvider, parse_query_timestamp
 from app.model_inputs import build_model_context
+from app.backtest_inputs import build_backtest_context
 from app.compass_inputs import build_compass_context, normalize_compass
 from app.pool_inputs import POOL_STUDIES, build_pool_context
 from app.ledger import digest, input_hash
@@ -375,6 +376,9 @@ class StudyEvaluator:
             return build_model_context(
                 provider, params, start_dt, end_dt, range_from_iso, range_to_iso
             )
+
+        if model.definition.id == "signal_backtest":
+            return build_backtest_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
 
         if model.definition.id in _WEEKEND_HOURLY_STUDY_IDS:
             asset = str(

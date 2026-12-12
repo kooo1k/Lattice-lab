@@ -1,0 +1,191 @@
+"""Walk-forward long-or-cash signal evaluation with dated execution costs."""
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+from lattice_contracts.models import Assumption, LensPayload, MethodInfo, Range, Stat, StudyDef, StudyInput, StudyResult
+from scipy.stats import kurtosis, norm, skew
+from statsmodels.stats.proportion import proportion_confint
+
+from lattice_quant.amm import finite
+from lattice_quant.bootstrap import stationary_interval
+from lattice_quant.execution_cost import CostCurve, fit_execution_cost
+from lattice_quant.helpers import positive_integer
+from lattice_quant.registry import Model, ModelContext, register
+from lattice_quant.study_helpers import VERSION
+
+
+@dataclass(frozen=True)
+class Forecast:
+    entry: pd.Timestamp
+    exit: pd.Timestamp
+    known: pd.Timestamp
+    train_through: pd.Timestamp
+    predicted: float
+    actual: float
+
+
+def walk_forward(frame: pd.DataFrame, train_size: int) -> list[Forecast]:
+    entries = frame.index
+    exits, known = pd.DatetimeIndex(frame["exit_at"]), pd.DatetimeIndex(frame["signal_at"])
+    if (not isinstance(entries, pd.DatetimeIndex) or any(i.tz is None or i.hasnans for i in (entries, exits, known))
+            or not entries.is_monotonic_increasing or not entries.is_unique
+            or (known >= entries).any() or (exits <= entries).any() or (exits[:-1] > entries[1:]).any()):
+        raise ValueError("Look-ahead or overlapping periods: signals must be known before entry and exits must follow entry")
+    x, y = frame["signal"].to_numpy(dtype=float), frame["gross_return"].to_numpy(dtype=float)
+    if not np.isfinite([x, y]).all() or (y <= -1).any():
+        raise ValueError("Signals and realized returns must be finite, with realized returns above -100%")
+    forecasts = []
+    for i, n in enumerate(exits.searchsorted(entries, side="left")):
+        if n < train_size:
+            continue
+        train_x, train_y = x[:n], y[:n]
+        x_mean, y_mean = train_x.mean(), train_y.mean()
+        centered = train_x - x_mean
+        variation = centered @ centered
+        if variation <= np.finfo(float).eps * (train_x @ train_x):
+            continue
+        slope = (centered @ (train_y - y_mean)) / variation
+        forecasts.append(Forecast(entries[i], exits[i], known[i], exits[n - 1],
+                                  float(y_mean + slope * (x[i] - x_mean)), float(y[i])))
+    return forecasts
+
+
+def _simulate(forecasts: list[Forecast], curve: CostCurve, capital: float, fraction: float,
+              multiple: int) -> tuple[list, list[dict], np.ndarray, float]:
+    equity, peak, turnover = capital, capital, 0.
+    path = [{"date": forecasts[0].entry.isoformat(), "equity": equity, "drawdownPct": 0.}]
+    trades, returns = [], []
+    for item in forecasts:
+        net = 0.
+        if item.predicted > 0 and equity > 0:
+            amount = equity * fraction
+            entry_cost = amount * min(1., multiple * curve.quote(amount)[0])
+            proceeds = (amount - entry_cost) * (1 + item.actual)
+            exit_cost = proceeds * min(1., multiple * curve.quote(proceeds)[0])
+            net = proceeds - exit_cost - amount
+            turnover += (amount + proceeds) / equity
+            trades.append({"entry": item.entry.isoformat(), "exit": item.exit.isoformat(),
+                           "signalAt": item.known.isoformat(), "trainingThrough": item.train_through.isoformat(),
+                           "forecastPct": item.predicted * 100, "grossReturnPct": item.actual * 100,
+                           "notionalUsd": amount, "entryCostUsd": entry_cost, "exitCostUsd": exit_cost, "pnlUsd": net})
+        returns.append(net / equity if equity > 0 else 0.)
+        equity = max(0., equity + net)
+        peak = max(peak, equity)
+        path.append({"date": item.exit.isoformat(), "equity": equity, "drawdownPct": 100 * (equity / peak - 1)})
+    return path, trades, np.asarray(returns), turnover
+
+
+def _sharpe(values: np.ndarray) -> float:
+    mean, spread = float(values.mean()), float(values.std(ddof=1))
+    return mean / spread if spread > 0 else 0. if mean == 0 else float("nan")
+
+
+def deflated_sharpe(sharpe: float, n: int, skewness: float, excess_kurtosis: float, variants: int) -> float | None:
+    variance = 1 - skewness * sharpe + (excess_kurtosis + 2) * sharpe ** 2 / 4
+    if n < 3 or not np.isfinite(variance) or variance <= 0:
+        return None
+    hurdle = 0.
+    if variants > 1:
+        gamma = np.euler_gamma
+        hurdle = ((1 - gamma) * norm.isf(1 / variants) + gamma * norm.isf(1 / (variants * np.e))) / np.sqrt(n - 1)
+    return float(norm.cdf((sharpe - hurdle) * np.sqrt((n - 1) / variance)))
+
+
+def apply_deflation(result: StudyResult, variants: int) -> None:
+    data = result.payload.data
+    moments = data["sharpeMoments"]
+    probability = deflated_sharpe(**moments, variants=variants) if moments is not None else None
+    data.update(deflatedSharpe=probability, variantCount=variants)
+    result.stats = [stat for stat in result.stats if stat.name != "Deflated Sharpe probability"]
+    if probability is not None:
+        result.stats.append(Stat(name="Deflated Sharpe probability", value=probability, p=1 - probability))
+    adequate = (data["heldOut"] >= 30 and len(data["trades"]) >= 12 and data["sharpeCi"] is not None
+                and probability is not None and data["costCoverage"])
+    supported = adequate and probability >= 0.95 and data["sharpeCi"][0] > 0 and data["sensitivity"][2]["totalReturnPct"] > 0
+    result.verdict = "significant" if supported else "not_significant" if adequate else "conditional"
+    phrase = ("passes the deflated Sharpe and cost checks" if supported else
+              "does not clear the evidence and cost checks" if adequate else "has limited held-out or cost evidence")
+    data["finding"] = f"The strategy returned {data['totalReturnPct']:.2f}% after costs and {phrase}."
+
+
+def run(ctx: ModelContext) -> StudyResult:
+    if ctx.params.get("lookAhead") or ctx.params.get("walkForward") is False:
+        raise ValueError("Only walk-forward backtests with inputs known before entry are supported")
+    needed = ("signal", "signal_at", "exit_at", "gross_return")
+    if not all(name in ctx.inputs for name in needed):
+        raise ValueError("Backtest needs observed signal, signal time, exit time, and return for each entry")
+    frame = pd.DataFrame({name: ctx.inputs[name] for name in needed}).sort_index()
+    train = positive_integer(ctx.params.get("trainSize", 30), "trainSize", 3)
+    forecasts = walk_forward(frame, train)
+    if len(forecasts) < 6:
+        raise ValueError("insufficient_data: backtest needs at least six out-of-sample observations after training")
+    raw = ctx.params["executionCost"]
+    cost_time = pd.Timestamp(raw.get("asOf"))
+    if pd.isna(cost_time) or cost_time.tz is None or cost_time >= forecasts[0].entry:
+        raise ValueError("Look-ahead: pool costs must be observed before the first held-out trade entry")
+    if not raw.get("feeKnown", True):
+        raise ValueError("Backtest requires a pool calibration with a known fee")
+    curve = fit_execution_cost(raw)
+    capital = finite(ctx.params.get("capitalUsd", 10000), "capitalUsd", positive=True)
+    fraction = finite(ctx.params.get("positionFraction", 1), "positionFraction", positive=True)
+    if fraction > 1:
+        raise ValueError("positionFraction must be at most 1")
+    weekly = ctx.params.get("cadence") == "weekly"
+    annual = np.sqrt(52 if weekly else 365)
+    simulations = [_simulate(forecasts, curve, capital, fraction, m) for m in (0, 1, 2)]
+    path, trades, returns, turnover = simulations[1]
+    total_return = 100 * (path[-1]["equity"] / capital - 1)
+    stats = [Stat(name="Total return after costs (%)", value=total_return),
+             Stat(name="Maximum drawdown (%)", value=-min(row["drawdownPct"] for row in path)),
+             Stat(name="Turnover (times equity)", value=turnover)]
+    sharpe = _sharpe(returns)
+    sharpe_ci, moments, hit_rate, hit_ci = None, None, None, None
+    if trades and returns.std(ddof=1) > 0:
+        moments = {"sharpe": sharpe, "n": len(returns), "skewness": float(skew(returns)),
+                   "excess_kurtosis": float(kurtosis(returns))}
+        try:
+            ci = stationary_interval(returns, _sharpe, block_size=3 if weekly else 5, reps=399).ci
+            sharpe_ci = tuple(float(annual * bound) for bound in ci)
+        except ValueError:
+            pass  # A degenerate resample leaves the interval unavailable.
+        stats.append(Stat(name="Annualized Sharpe", value=annual * sharpe, ci=sharpe_ci))
+    if trades:
+        wins = sum(trade["pnlUsd"] > 0 for trade in trades)
+        hit_rate = wins / len(trades)
+        hit_ci = tuple(float(x) for x in proportion_confint(wins, len(trades), method="wilson"))
+        stats.append(Stat(name="Profitable trade rate", value=hit_rate, ci=hit_ci))
+    sensitivity = [{"costMultiplier": i, "totalReturnPct": 100 * (scenario[0][-1]["equity"] / capital - 1)}
+                   for i, scenario in enumerate(simulations)]
+    cost_coverage = (curve.slope is None or (curve.slope_ci[0] > 0 and all(
+        trade["notionalUsd"] * max(1., 1 + trade["grossReturnPct"] / 100) <= curve.largest_trade for trade in trades)))
+    result = StudyResult(
+        study_id="signal_backtest", params={"trainSize": train, "capitalUsd": capital, "positionFraction": fraction},
+        range=Range(from_=ctx.range_from, to=ctx.range_to), stats=stats, provenance=ctx.provenance,
+        payload=LensPayload(lens="table", title="Walk-forward strategy results", data={
+            "columns": ["costMultiplier", "totalReturnPct"], "rows": [[x["costMultiplier"], x["totalReturnPct"]] for x in sensitivity],
+            "equity": path, "drawdown": [{"date": row["date"], "value": row["drawdownPct"]} for row in path], "trades": trades,
+            "totalReturnPct": total_return, "sharpe": float(annual * sharpe) if moments else None, "sharpeCi": sharpe_ci,
+            "sharpeMoments": moments, "hitRate": hit_rate, "hitRateCi": hit_ci, "turnover": turnover, "sensitivity": sensitivity,
+            "heldOut": len(forecasts), "costCoverage": cost_coverage, "pool": raw["pool"], "costAsOf": raw["asOf"],
+            "costMethod": curve.method,
+        }),
+        method=MethodInfo(model="Expanding one-signal regression and dated pool costs", version=VERSION, assumptions=[
+            Assumption(name="Point-in-time execution", ok=True, detail="Train only on exits strictly before entry. "
+                       "Enter long for a positive held-out forecast, close at the stated exit and otherwise stay in cash."),
+            Assumption(name="Cost calibration", ok=cost_coverage, detail="Charge size-dependent costs at entry and exit. "
+                       "Fixed historical calibration is a scenario; depth may vary later."),
+            Assumption(name="Sampling uncertainty", ok=sharpe_ci is not None,
+                       detail="Sharpe uses a stationary block bootstrap; trade hit rate uses a 95% Wilson interval. "
+                       "Deflated Sharpe uses the ledger trial count, independent trials and a null Sharpe standard error."),
+        ]),
+    )
+    apply_deflation(result, 1)
+    return result
+
+
+register(Model(StudyDef(id="signal_backtest", name="Signal backtest", category="risk", placement="lens",
+                        question="Would this signal have worked after trading costs?",
+                        method="Expanding walk-forward regression, pool execution costs and deflated Sharpe",
+                        inputs=[StudyInput(name="pool", kind="choice"), StudyInput(name="y", kind="instrument"),
+                                StudyInput(name="x", kind="instrument", default="us10y_real")]), VERSION, run, min_obs=6))

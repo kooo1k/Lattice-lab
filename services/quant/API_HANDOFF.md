@@ -120,6 +120,25 @@ body of `POST /studies/share`. The API saves the submitted snapshot and returns
 `id` and `blinkUrl`. The public Solana Action is `/actions/study/{id}`. Its button
 opens `/study-results/{id}`, with the full saved study at `/studies/shared/{id}`.
 
+## BT-04 and BT-01: execution costs and backtest
+
+Run `execution_cost` with a Solana pool address in `params.pool`, a dated
+range spanning the live pool observation, and a USD `notionalUsd`. Supply
+normalized constant-product `poolState` and `as_of` when actual reserves are
+available. The concentrated-liquidity estimate uses recent pool trades. A
+known fee can be supplied as `feeBps`. The output includes method, quote,
+interval, full-range cap, and the dated `payload.data.calibration`.
+
+Run `signal_backtest` with `params.pool`, price instrument `y`, and driver
+`x`. Use `y=nvdax_monday_gap` for the weekend strategy. `trainSize`,
+`capitalUsd`, and `positionFraction` are optional. A historical run needs a
+BT-04 calibration recorded before the first held-out entry. Pass that object
+as `historicalCost` and its source array as `costProvenance`. The API rejects
+later pool states rather than applying today's cost to an earlier trade.
+The payload includes the equity path, drawdown, trades, uncertainty, and cost
+sensitivity. Set the top-level `workspaceId` to group variants for deflated
+Sharpe and workspace q-values. `GET /ledger?workspaceId=…` returns the audit log.
+
 ## HL-02: claim-type battery planning
 
 Pass a validated `HypothesisSpec` to `choose_battery(spec)`. This is deterministic

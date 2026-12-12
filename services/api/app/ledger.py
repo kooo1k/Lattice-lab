@@ -14,6 +14,7 @@ import pandas as pd
 from fastapi import APIRouter, Query
 from lattice_contracts.models import Stat, StudyResult
 from lattice_quant.registry import ModelContext
+from lattice_quant.signal_backtest import apply_deflation
 from lattice_quant.verdicts import adjust_fdr
 
 from app.provider import ApiError, PROJECT_ROOT
@@ -115,11 +116,13 @@ def record_results(workspace: str, runs: list[tuple[StudyResult, dict | None]]) 
         conn.execute("BEGIN IMMEDIATE")
         for result, raw_params in runs:
             params = request_params(raw_params)
-            primary = _primary(result)
             data_hash = result.params.get("dataHash") or digest(result.payload.model_dump(mode="json", by_alias=True))
             variant = variant_key(result.study_id, params, result.range.from_, result.range.to,
                                   parameter_hash=result.params.get("parameterHash"))
             trial = digest([variant, data_hash, version])
+            if result.study_id == "signal_backtest":
+                apply_deflation(result, _count_variants(conn, workspace, result.study_id, including=variant))
+            primary = _primary(result)
             trials.append(trial)
             conn.execute("""
                 INSERT INTO runs (workspace,study,parameters,variant,trial,data_hash,version,timestamp,primary_stat,p,q,verdict)
@@ -137,8 +140,12 @@ def record_results(workspace: str, runs: list[tuple[StudyResult, dict | None]]) 
 
 def count_variants(workspace: str, study_id: str, *, including: str | None = None) -> int:
     with closing(_connect()) as conn:
-        variants = {row[0] for row in conn.execute("SELECT DISTINCT variant FROM runs WHERE workspace=? AND study=?",
-                                                   (workspace, study_id))}
+        return _count_variants(conn, workspace, study_id, including=including)
+
+
+def _count_variants(conn: sqlite3.Connection, workspace: str, study_id: str, *, including: str | None) -> int:
+    variants = {row[0] for row in conn.execute("SELECT DISTINCT variant FROM runs WHERE workspace=? AND study=?",
+                                               (workspace, study_id))}
     if including:
         variants.add(including)
     return len(variants)
