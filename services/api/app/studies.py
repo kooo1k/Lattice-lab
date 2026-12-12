@@ -314,6 +314,8 @@ class StudyEvaluator:
             raise ApiError(400, "invalid_params", "Field 'params' must be an object")
 
         resolved: dict[str, Any] = dict(raw_params)
+        if model.definition.id in _WEEKEND_HOURLY_STUDY_IDS and not resolved.get("asset"):
+            resolved["asset"] = resolved.get("x") or resolved.get("y") or "nvdax"
         for inp in model.definition.inputs:
             if inp.name not in resolved or resolved[inp.name] is None or resolved[inp.name] == "":
                 if inp.default is not None:
@@ -365,6 +367,7 @@ class StudyEvaluator:
                 start=start_dt,
                 end=end_dt,
                 fill_gaps=False,
+                observed_only=True,
             )
             if len(series.points) < 3:
                 raise ApiError(
