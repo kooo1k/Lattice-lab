@@ -1,5 +1,43 @@
 # Quant API handoff
 
+## Model fit
+
+Call `get("model_fit").run(ctx)` with the target and regressor inputs keyed by
+name in `ctx.inputs`, sharing a sorted UTC index. Pass the requested dates in
+`range_from` and `range_to` and include source provenance. The model uses the
+supplied values in their original units. A caller that builds this context must
+load every source column referenced by the terms.
+
+Set `params.y` to the target key and `params.terms` to a list or JSON-encoded
+list. A term can be a string naming a source column or an object:
+
+```json
+[
+  {"id": "weekend", "label": "NVDAx weekend move", "role": "regressor"},
+  {"id": "stress", "role": "regime", "state": "stressed"},
+  {"id": "stress_weekend", "role": "interaction", "inputs": ["stress", "weekend"]}
+]
+```
+
+An optional `source` overrides the regressor's source key. Interactions can
+reference source columns or earlier terms. Dummies and filters require an
+aligned `ctx.inputs.regime` with `calm`, `normal`, `stressed` labels or codes
+0, 1, 2. Set `params.regime` to `all`, `calm` or `stressed`. Drop terms made
+redundant by the selected filter. `params.estimator` is `OLS` or `HAC`, with
+`params.hacLags` the nonnegative Newey–West lag count. The default 30-row
+`params.rollingWindow` tracks the first main regressor when one is present.
+
+The result serializes directly to the `model` payload in the shared contract.
+Null diagnostic fields indicate unavailable statistics or calibration. Null
+rolling fields indicate a short or rank-deficient window. The walk-forward
+check fits on past targets and requires the current row's regressors to be
+available at prediction time.
+
+The bundled fixture uses 14 recorded DA-28 NVDAx weekends and HAC lag 3. Its
+stress interaction uses an absolute pre-open move of at least 2%. Regenerate
+it from the repo root with the standard Python paths plus `services/data`:
+`.venv/Scripts/python.exe services/quant/generate_model_fit_fixture.py`.
+
 ## QE-19: move decomposition
 
 `move_decomposition` takes the same portfolio/target and explicit factor return
@@ -102,37 +140,13 @@ percent all-in average execution shortfall, including the pool fee. The pane
 reports base-token capacities, not USD. The intervals are conditional exact
 model values, not confidence in future execution. No model fetches tick data.
 
-The quant engine and DA-28 extraction are implemented. The shared API evaluator
-currently fetches every instrument at `freq="1d"` and converts it to daily
-changes. `weekend_gap` needs raw intraday prices, so this generic path cannot
-evaluate it. Feeding daily changes into the model correctly fails validation.
+## HL-07 weekend-gap hourly context
 
-The required API-owner change is a `weekend_gap` branch at the beginning of
-`StudyEvaluator._build_context` in `services/api/app/studies.py`:
-
-```python
-if model.definition.id == "weekend_gap":
-    asset = str(params["asset"])
-    series = provider.load_or_fetch_series(
-        asset, field="price", freq="1h", start=start_dt, end=end_dt,
-    )
-    prices = pd.Series(
-        [value for _, value in series.points],
-        index=pd.to_datetime([stamp for stamp, _ in series.points], utc=True),
-        dtype=float,
-    )
-    return ModelContext(
-        inputs={asset: prices}, params=params,
-        range_from=range_from_iso, range_to=range_to_iso,
-        provenance=[series.provenance],
-    )
-```
-
-The existing API test that uses `weekend_gap` as an *unimplemented* fixture
-fallback should then verify the computed hourly result instead: 14 complete
-weekends on the recorded 100-day NVDAx snapshot, six held-out forecasts,
-`conditional` verdict, CoinGecko source provenance and nonempty bootstrap CIs.
-DA-28 calendar/fallback behaviour is covered in the quant reference tests.
+`/studies/run` loads observed hourly tokenized-stock prices with gap filling
+disabled. The quant model applies DA-28 to those prices in the requested range.
+DA-28 targets 09:35 ET and reports its first-observation fallback when the
+hourly feed lacks an exact print. The recorded NVDAx run uses 14 complete
+weekends and returns a conditional verdict with bootstrap intervals.
 
 Universe jobs operate on every series supplied in ModelContext. The generic API
 can bind the default x/y pair; a larger universe requires the API owner to load

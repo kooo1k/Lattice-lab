@@ -174,7 +174,7 @@ def test_post_studies_run_returns_422_insufficient_data_with_min_obs(
         set_provider_for_tests(None, fixture_mode=True)
 
 
-def test_fixture_fallback_for_unimplemented_studies_when_lattice_fixtures_enabled(
+def test_weekend_gap_runs_on_recorded_hourly_prices(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -189,7 +189,16 @@ def test_fixture_fallback_for_unimplemented_studies_when_lattice_fixtures_enable
         },
     )
     assert res_fix.status_code == 200
-    assert StudyResult.model_validate(res_fix.json()).study_id == "weekend_gap"
+    study = StudyResult.model_validate(res_fix.json())
+    assert study.study_id == "weekend_gap"
+    assert study.verdict == "conditional"
+    assert study.stats[0].ci is not None
+    counts = {stat.name: stat.value for stat in study.stats}
+    assert counts["Complete weekends"] == 14
+    assert counts["Exact 09:35 observations"] == 0
+    assert len(study.payload.data["points"]) == 14
+    assert study.provenance[0].source == "coingecko"
+    assert study.provenance[0].sample
 
     monkeypatch.setenv("LATTICE_FIXTURES", "0")
     cg_live = make_recorded_coingecko_adapter()

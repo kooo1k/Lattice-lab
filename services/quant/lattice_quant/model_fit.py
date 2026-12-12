@@ -1,0 +1,237 @@
+"""Regression workbench using supplied aligned inputs and an explicit design."""
+import json
+
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+from scipy.stats import probplot
+from statsmodels.tsa.stattools import acf
+
+from lattice_contracts.models import (
+    Assumption, MethodInfo, ModelAcfPoint, ModelCoefficient, ModelComparison, ModelFitPoint,
+    ModelFitSpec, ModelFitSummary, ModelPayload, ModelQqPoint, ModelTerm, Range, Stat,
+    StudyDef, StudyInput, StudyResult,
+)
+from lattice_quant.helpers import aligned_frame, positive_integer
+from lattice_quant.model_fit_diagnostics import expanding_walk, residual_diagnostics, shift_placebo
+from lattice_quant.registry import Model, ModelContext, register, verdict_from_q
+from lattice_quant.study_helpers import VERSION
+from lattice_quant.verdicts import adjust_fdr
+
+MIN_OBS = 12
+STATES = ("calm", "normal", "stressed")
+
+
+def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list[ModelTerm]]:
+    y_key = str(ctx.params.get("y", "y"))
+    selection = ctx.params.get("regime", "all")
+    if selection not in ("all", "calm", "stressed"):
+        raise ValueError("regime must be all, calm or stressed")
+    terms = ctx.params.get("terms")
+    if isinstance(terms, str):
+        terms = json.loads(terms)
+    if not isinstance(terms, list) or not terms or y_key not in ctx.inputs:
+        raise ValueError("model_fit requires a target and a nonempty list of terms")
+    inputs = {}
+    for key, series in ctx.inputs.items():
+        if key != "regime":
+            inputs[key] = series
+    frame = aligned_frame(inputs, min_obs=MIN_OBS)
+    if y_key not in frame:
+        raise ValueError("the reserved regime input cannot be the target")
+    states = pd.Series([None] * len(frame), index=frame.index, dtype=object)
+    if "regime" in ctx.inputs:
+        raw = ctx.inputs["regime"]
+        if not raw.index.equals(frame.index):
+            raise ValueError("regime labels must align with the model inputs")
+        states = raw.map({0: "calm", 1: "normal", 2: "stressed", **{s: s for s in STATES}})
+        if states.isna().any():
+            raise ValueError("regime labels must be calm, normal, stressed or codes 0, 1, 2")
+    elif selection != "all":
+        raise ValueError("regime filtering requires the regime input")
+
+    start, end = pd.Timestamp(ctx.range_from), pd.Timestamp(ctx.range_to)
+    if pd.isna(start) or pd.isna(end) or start.tz is None or end.tz is None or start > end:
+        raise ValueError("sample range must be ordered and timezone-aware")
+    frame, states = frame.loc[start:end], states.loc[start:end]
+    design = pd.DataFrame(index=frame.index)
+    definitions = []
+    for item in terms:
+        if isinstance(item, str):
+            item = {"id": item}
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
+            raise ValueError("each term needs a nonempty string id")
+        term_id = item["id"]
+        role = item.get("role", "regressor")
+        if term_id in design or term_id in (y_key, "intercept", "regime"):
+            raise ValueError("term IDs must be unique and separate from the target and reserved IDs")
+        if role == "regressor":
+            source = item.get("source", term_id)
+            if source not in frame or source == y_key:
+                raise ValueError(f"regressor {term_id} requires an available source distinct from y")
+            column = frame[source]
+        elif role == "regime":
+            state = item.get("state")
+            if state not in STATES or "regime" not in ctx.inputs:
+                raise ValueError("regime terms require a state and aligned regime labels")
+            column = states.eq(state).astype(float)
+        elif role == "interaction":
+            parts = item.get("inputs")
+            if not isinstance(parts, list) or len(parts) < 2:
+                raise ValueError("interaction terms need at least two input keys")
+            column = pd.Series(1.0, index=frame.index)
+            for part in parts:
+                if part in design:
+                    column *= design[part]
+                elif part in frame and part != y_key:
+                    column *= frame[part]
+                else:
+                    raise ValueError(f"interaction input {part!r} must be a source or an earlier term")
+        else:
+            raise ValueError("term role must be regressor, regime or interaction")
+        design[term_id] = column
+        definitions.append(ModelTerm(id=term_id, label=item.get("label", term_id), role=role))
+    if selection != "all":
+        keep = states == selection
+        frame, design, states = frame.loc[keep], design.loc[keep], states.loc[keep]
+    if not np.isfinite(design.to_numpy()).all():
+        raise ValueError("regressor terms must be finite")
+    return frame[y_key], design, states, definitions
+
+
+def _fit(y: np.ndarray, design: np.ndarray, estimator: str, lags: int):
+    model = sm.OLS(y, design)
+    if estimator == "OLS":
+        return model.fit()
+    return model.fit(cov_type="HAC", cov_kwds={
+        "maxlags": lags, "kernel": "bartlett", "use_correction": True,
+    }, use_t=False)
+
+
+def _rolling(y: np.ndarray, design: np.ndarray, first: int, window: int,
+             estimator: str, lags: int) -> dict[int, tuple[float, float, float]]:
+    results = {}
+    for end in range(window, len(y) + 1):
+        x, target = design[end - window:end], y[end - window:end]
+        if np.linalg.matrix_rank(x) == x.shape[1]:
+            fit = _fit(target, x, estimator, lags)
+            lo, hi = fit.conf_int()[first]
+            if np.isfinite([fit.params[first], lo, hi]).all():
+                results[end - 1] = float(fit.params[first]), float(lo), float(hi)
+    return results
+
+
+def _comparison(y: np.ndarray, design: np.ndarray, terms: list[ModelTerm],
+                full) -> list[ModelComparison]:
+    reduced = [i + 1 for i, term in enumerate(terms) if term.role != "interaction"]
+    rows = [("Intercept only", [], sm.OLS(y, design[:, :1]).fit())]
+    if 0 < len(reduced) < len(terms):
+        rows.append(("Without interactions", [terms[i - 1].id for i in reduced],
+                     sm.OLS(y, design[:, [0, *reduced]]).fit()))
+    rows.append(("Selected model", [term.id for term in terms], full))
+    best = min(fit.aic for _, _, fit in rows)
+    return [ModelComparison(model=name, terms=ids, r2=fit.rsquared, aic=fit.aic, delta_aic=fit.aic - best)
+            for name, ids, fit in rows]
+
+
+def run(ctx: ModelContext) -> StudyResult:
+    target, terms, labels, definitions = _design(ctx)
+    estimator = str(ctx.params.get("estimator", "OLS")).upper()
+    if estimator not in ("OLS", "HAC"):
+        raise ValueError("estimator must be OLS or HAC")
+    lags = positive_integer(ctx.params.get("hacLags", 0), "hacLags", 0)
+    if estimator == "OLS" and lags:
+        raise ValueError("hacLags applies only to HAC")
+    window = positive_integer(ctx.params.get("rollingWindow", 30), "rollingWindow", 3)
+    y = target.to_numpy()
+    design = np.column_stack([np.ones(len(y)), terms.to_numpy()])
+    n, k = design.shape
+    minimum = max(MIN_OBS, k + 5, lags + 1)
+    if n < minimum:
+        raise ValueError(f"insufficient_data: model_fit needs at least {minimum} selected observations")
+    if np.linalg.matrix_rank(design) < k:
+        raise ValueError("model design is singular; drop redundant terms or dummies constant in this regime")
+    fit = _fit(y, design, estimator, lags)
+    if fit.ssr <= np.finfo(float).eps * (y @ y) or (fit.bse <= 0).any():
+        raise ValueError("model_fit requires estimable uncertainty and nonzero residual variance")
+    params = [("intercept", "Intercept"), *((term.id, term.label) for term in definitions)]
+    ci = fit.conf_int()
+    coefficients = [ModelCoefficient(term=term, label=label, estimate=fit.params[i], se=fit.bse[i],
+                                     t=fit.tvalues[i], p=fit.pvalues[i], ci_low=ci[i, 0], ci_high=ci[i, 1])
+                    for i, (term, label) in enumerate(params)]
+    dates = [stamp.isoformat() for stamp in target.index]
+    prediction = fit.get_prediction(design).summary_frame()
+    leverage = np.sum(np.linalg.qr(design)[0] ** 2, axis=1)
+    sigma = float(np.sqrt(fit.mse_resid))
+    residual = fit.resid
+    first = next((i + 1 for i, term in enumerate(definitions) if term.role == "regressor"), 1)
+    rolling = _rolling(y, design, first, window, estimator, lags) if window > max(k, lags) else {}
+    points = []
+    for i, date in enumerate(dates):
+        beta, lo, hi = rolling.get(i, (None, None, None))
+        points.append(ModelFitPoint(
+            date=date, y=y[i], x=dict(zip(terms.columns, design[i, 1:], strict=True)),
+            fitted=fit.fittedvalues[i], pi_low=prediction.obs_ci_lower.iloc[i],
+            pi_high=prediction.obs_ci_upper.iloc[i],
+            std_resid=residual[i] / (sigma * np.sqrt(1 - leverage[i])) if leverage[i] < 1 - 1e-12 else None,
+            regime=labels.iloc[i], rolling_beta=beta, rolling_low=lo, rolling_high=hi,
+        ))
+    placebo = shift_placebo(y, design, float(fit.rsquared))
+    walk = expanding_walk(y, design, dates)
+    diagnostics = residual_diagnostics(y, design, residual, dates, placebo, walk)
+    qq, _ = probplot(residual / sigma, fit=True)
+    slope_q = adjust_fdr([coefficient.p for coefficient in coefficients[1:]])
+    stats = [Stat(name=c.label, value=c.estimate, p=c.p, ci=(c.ci_low, c.ci_high),
+                  q=None if i == 0 else float(slope_q[i - 1])) for i, c in enumerate(coefficients)]
+    stability = next(item for item in diagnostics if item.id == "bai_perron")
+    if stability.passed is False:
+        verdict, phrase = "unstable", "the break check flags instability"
+    elif n < 30 or stability.passed is None:
+        verdict, phrase = "conditional", "the available sample limits inference"
+    else:
+        verdict = verdict_from_q(max(float(min(slope_q)), placebo.p))
+        phrase = ("the in-sample association cleared the slope and placebo checks" if verdict == "significant"
+                  else "the slope and placebo checks give limited evidence")
+    payload = ModelPayload(
+        spec=ModelFitSpec(y=str(target.name), terms=definitions, estimator=estimator,
+                          hac_lags=lags, regime=ctx.params.get("regime", "all")),
+        coefficients=coefficients,
+        fit=ModelFitSummary(n=n, r2=fit.rsquared, adj_r2=fit.rsquared_adj, sigma=sigma, aic=fit.aic, bic=fit.bic),
+        series=points, diagnostics=diagnostics,
+        acf=[ModelAcfPoint(lag=lag, value=value)
+             for lag, value in enumerate(acf(residual, nlags=min(20, n - 1), fft=True))],
+        acf_bound=1.96 / np.sqrt(n),
+        qq=[ModelQqPoint(theoretical=a, sample=b) for a, b in zip(*qq, strict=True)],
+        placebo=placebo, walk_forward=walk, comparison=_comparison(y, design, definitions, fit),
+        finding=f"The fitted model explains {fit.rsquared:.0%} of the selected variation, and {phrase}.",
+    )
+    return StudyResult(
+        study_id="model_fit", params={"y": str(target.name), "estimator": estimator, "hacLags": lags,
+                                      "regime": payload.spec.regime, "rollingWindow": window},
+        range=Range(from_=ctx.range_from, to=ctx.range_to), provenance=ctx.provenance,
+        verdict=verdict, stats=stats, payload=payload,
+        method=MethodInfo(model="model_fit", version=VERSION, formula="y = intercept + X beta + error",
+                          assumptions=[
+                              Assumption(name="full rank design", ok=True, detail="Validated on the selected rows."),
+                              Assumption(name="inference and forecast calibration", ok=False,
+                                         detail="Regime filtering uses supplied labels. Lags count retained rows. "
+                                         "HAC uses Bartlett weights, small-sample correction and normal inference. "
+                                         "Observation intervals add pooled residual variance to coefficient uncertainty. "
+                                         "Diagnostic p-values are nominal and slope q-values use BH. "
+                                         f"Rolling intervals track {params[first][1]} over {window} retained rows."),
+                          ]),
+        python_snippet="from lattice_quant.registry import get\n"
+        "result = get('model_fit').run(ctx)\nprint(result.payload.coefficients, result.payload.fit)",
+    )
+
+
+register(Model(StudyDef(id="model_fit", name="Regression model fit", category="time_series",
+                        placement="lens", question="What does the supplied regression explain?",
+                        method="OLS or Newey–West, residual diagnostics and expanding evaluation",
+                        inputs=[StudyInput(name="y", kind="instrument"), StudyInput(name="terms", kind="choice"),
+                                StudyInput(name="estimator", kind="choice", default="OLS", options=["OLS", "HAC"]),
+                                StudyInput(name="hacLags", kind="number", default=0),
+                                StudyInput(name="regime", kind="choice", default="all",
+                                           options=["all", "calm", "stressed"]),
+                                StudyInput(name="rollingWindow", kind="window", default=30)]),
+               VERSION, run, min_obs=MIN_OBS))
