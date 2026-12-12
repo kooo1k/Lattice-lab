@@ -1,5 +1,7 @@
 'use client';
 
+import { estimationOf, regimesOf } from '@/lib/model';
+import { Workbench } from './Workbench';
 import { OnchainScreen } from './OnchainScreen';
 import { observedFreq } from '@/lib/freshness';
 import type { Instrument, Placement, Series, StudyResult } from '@contracts';
@@ -12,9 +14,9 @@ import { buildChartModel, seriesToPane, unionTimes, type ChartPane, type Overlay
 import type { Addable, Command, CommandContext } from '@/lib/command';
 import { buildRegistry, defaultParams, describePayload, splitResults, type Registry } from '@/lib/registry';
 import { formatDay, lastDays, secToIso } from '@/lib/time';
-import { countByCategory, type CategoryFilter } from '@/lib/catalogue';
+import type { CategoryFilter } from '@/lib/catalogue';
 import { watchField } from '@/lib/sidebar';
-import { currentPair, DEFAULT_ITEMS, seriesKey, studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
+import { currentPair, DEFAULT_ITEMS, refFromDef, seriesKey, studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
 import { AnalysisCatalogue } from './AnalysisCatalogue';
 import { AppShell } from './AppShell';
 import { useWorkspaceList } from './WorkspaceSwitcher';
@@ -217,6 +219,17 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const closeCatalogue = useCallback(() => setCatalogue((c) => ({ ...c, open: false })), []);
   const onAdd = useCallback((ref: StudyRef) => dispatch({ type: 'add', ref }), [dispatch]);
   const activeKeys = useMemo(() => new Set(items.map((i) => i.key)), [items]);
+  // Run time: from the first item starting to the last one settling.
+  const running = items.some((i) => runs[i.key]?.status === 'loading');
+  const runStart = useRef<number | null>(null);
+  const [ranIn, setRanIn] = useState<number | null>(null);
+  useEffect(() => {
+    if (running && runStart.current == null) runStart.current = performance.now();
+    if (!running && runStart.current != null) {
+      setRanIn((performance.now() - runStart.current) / 1000);
+      runStart.current = null;
+    }
+  }, [running]);
   const catalogueIds = useMemo(() => new Set(reg ? reg.byId.keys() : []), [reg]);
   const lensTabs = useMemo<LensTab[]>(
     () =>
@@ -351,56 +364,53 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
 
   return shell(
     <div className="ws">
-      <div className="toolbar">
-        {pair.y && pair.x && (
+      <Workbench
+        instruments={instruments}
+        y={pair.y}
+        x={pair.x}
+        terms={doc.terms ?? []}
+        estimation={estimationOf(items)}
+        regimes={regimesOf(items)}
+        canShade={r.byId.has('regime_shading')}
+        onY={(id) => dispatch({ type: 'instrument', y: id })}
+        onX={(id) => dispatch({ type: 'instrument', x: id })}
+        onAddTerm={(inst) => {
+          const field = watchField(inst);
+          dispatch({
+            type: 'term',
+            add: { instrumentId: inst.id, pane: { key: seriesKey(inst.id, field, '1d'), source: 'series', placement: 'pane', instrumentId: inst.id, field, freq: '1d' } },
+          });
+        }}
+        onRemoveTerm={(id) => dispatch({ type: 'term', remove: id })}
+        onParams={(set) => dispatch({ type: 'params', set })}
+        onShade={(on) => {
+          const def = r.byId.get('regime_shading');
+          if (on && def) dispatch({ type: 'add', ref: refFromDef(def, { ...defaultParams(def), ...(pair.y ? { y: pair.y } : {}) }) });
+          if (!on) for (const i of items) if (i.source === 'study' && i.studyId === 'regime_shading') dispatch({ type: 'remove', key: i.key });
+        }}
+        onAnalysis={() => openCatalogue()}
+        running={running}
+        ranIn={ranIn}
+        onRun={() => retry()}
+        status={
           <>
-            <span className="chip mono" title="Y: the studied series. Change it from the watchlist or with “use ETH”.">
-              {symbol(pair.y)}
-            </span>
-            <span className="muted">vs</span>
-            <span className="chip mono" title="X: the driver. Change it from the watchlist (vs) or with “vs Reserves”.">
-              {symbol(pair.x)}
-            </span>
-            <span className="vsep" />
-          </>
-        )}
-        <button type="button" className="btn-primary" onClick={() => openCatalogue()} aria-haspopup="dialog">
-          ＋ Analysis
-        </button>
-        <span className="mono muted">
-          {r.defs.length} analyses · {Object.entries(countByCategory(r.defs)).filter(([c, n]) => c !== 'all' && n > 0).length} categories
-        </span>
-        <span className="toolbar-right mono">
-          {selection ? (
-            <>
-              Selected {formatDay(selection.from, false)} → {formatDay(selection.to, false)} · {days} days
-              <button type="button" className="btn-ghost" onClick={() => onSelect(null)}>
-                Clear
-              </button>
-            </>
-          ) : (
-            <span className="muted">Drag across the chart to select a range · double-click clears</span>
-          )}
-          {failed && (
-            <>
-              <span className="vsep" />
-              <span className="error" role="status">
+            {failed && (
+              <span className="wb-status error" role="status">
                 {failed}
+                <button type="button" className="wb-link" onClick={() => retry()}>
+                  Retry
+                </button>
               </span>
-              <button type="button" className="btn-ghost" onClick={() => retry()}>
-                Retry
+            )}
+            <span className={`wb-status${storageError ? ' error' : ''}`} title={storageError ?? 'Saved in this browser after every change'}>
+              {storageError ? 'Not saved' : restored ? 'Restored' : 'Autosaved'}
+              <button type="button" className="wb-link" onClick={reset} title="Replace this workspace with the default one">
+                Reset
               </button>
-            </>
-          )}
-          <span className="vsep" />
-          <span className={storageError ? 'error' : 'muted'} title={storageError ?? 'Saved in this browser (localStorage) after every change'}>
-            {storageError ? 'Not saved' : restored ? 'Restored' : 'Autosaved'}
-          </span>
-          <button type="button" className="btn-ghost" onClick={reset} title="Replace this workspace with the default one">
-            Reset
-          </button>
-        </span>
-      </div>
+            </span>
+          </>
+        }
+      />
 
       <div className="ws-body">
         <aside className="side" aria-label="Watchlist and active studies">
@@ -429,6 +439,20 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         </aside>
 
         <main className="center">
+          <div className="chart-head">
+            {selection ? (
+              <>
+                <span>
+                  Selected {formatDay(selection.from, false)} → {formatDay(selection.to, false)} · {days} days
+                </span>
+                <button type="button" className="wb-link" onClick={() => onSelect(null)}>
+                  Clear
+                </button>
+              </>
+            ) : (
+              <span className="dim">Drag across the chart to select a range · double-click clears</span>
+            )}
+          </div>
           <div className="chart-area">
             {chartState ?? (
             <StackedChart

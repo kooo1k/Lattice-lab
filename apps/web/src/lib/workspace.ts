@@ -1,5 +1,6 @@
 // Workspace document (BL-02): what is on screen, saved to localStorage and restored on reload.
 // Pure data and pure functions; the React hook lives in components/useWorkspace.ts.
+import { applyParams } from './model';
 import type { Field, Freq, Placement, StudyDef } from '@contracts';
 import { defaultParams, type Registry } from './registry';
 import type { Sec } from './time';
@@ -42,6 +43,8 @@ export interface WorkspaceDoc {
   selection: { from: Sec; to: Sec } | null;
   /** Instrument ids in the watchlist (BL-09), in display order. */
   watchlist: string[];
+  /** Extra model terms beyond the driver X (v2 toolbar), instrument ids in order. Drawn as panes; studies use X. */
+  terms?: string[];
   layout: {
     bottomTab: BottomTab;
     /** Relative pane heights, by pane key (from dragging the pane separators). */
@@ -200,6 +203,7 @@ export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
   const watchlist = Array.isArray(v.watchlist)
     ? [...new Set(v.watchlist.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 64))]
     : [...DEFAULT_WATCHLIST];
+  const terms = Array.isArray(v.terms) ? [...new Set(v.terms.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 64))] : [];
   return {
     version: WORKSPACE_VERSION,
     id: v.id,
@@ -208,6 +212,7 @@ export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
     lensTab,
     selection,
     watchlist,
+    ...(terms.length ? { terms } : {}),
     layout: { bottomTab, paneStretch },
   };
 }
@@ -237,6 +242,10 @@ export type WorkspaceAction =
   /** Change the instrument: Y (the studied series, and its price pane) and/or X (the driver). */
   | { type: 'instrument'; y?: string; x?: string }
   | { type: 'watch'; instrumentId: string; on: boolean }
+  /** Add an extra model term (with its pane), or remove one (and its pane). */
+  | { type: 'term'; add?: { instrumentId: string; pane: ItemRef }; remove?: string }
+  /** Estimation and regime settings for every item that takes them (v2 toolbar). */
+  | { type: 'params'; set: { window?: string; maxlags?: number; state?: string } }
   | { type: 'reset'; doc: WorkspaceDoc };
 
 export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): WorkspaceDoc {
@@ -276,6 +285,29 @@ export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): Workspa
       const has = doc.watchlist.includes(a.instrumentId);
       if (a.on === has) return doc;
       return { ...doc, watchlist: a.on ? [...doc.watchlist, a.instrumentId] : doc.watchlist.filter((x) => x !== a.instrumentId) };
+    }
+    case 'term': {
+      const terms = doc.terms ?? [];
+      if (a.add) {
+        if (terms.includes(a.add.instrumentId)) return doc;
+        const items = doc.items.some((i) => i.key === a.add!.pane.key) ? doc.items : [...doc.items, a.add.pane];
+        return { ...doc, terms: [...terms, a.add.instrumentId], items };
+      }
+      if (a.remove) {
+        const id = a.remove;
+        return {
+          ...doc,
+          terms: terms.filter((t) => t !== id),
+          items: doc.items.filter((i) => !(i.source === 'series' && i.instrumentId === id && i.placement === 'pane')),
+        };
+      }
+      return doc;
+    }
+    case 'params': {
+      const { items, renamed } = applyParams(doc.items, a.set, studyKey);
+      const paneStretch: Record<string, number> = {};
+      for (const [k, v] of Object.entries(doc.layout.paneStretch)) paneStretch[renamed.get(k) ?? k] = v;
+      return { ...doc, items, lensTab: doc.lensTab ? (renamed.get(doc.lensTab) ?? doc.lensTab) : null, layout: { ...doc.layout, paneStretch } };
     }
     case 'reset':
       return a.doc;
