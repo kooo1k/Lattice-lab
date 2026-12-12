@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StudyResult } from '@contracts';
-import { byEvidence, cellKey, closest, compassAssets, compassCsv, compassTable, quadrant, significant, type CompassPoint } from './compass';
+import { byEvidence, cellKey, correctionSummary, closest, compassAssets, compassCsv, compassTable, quadrant, significant, type CompassPoint } from './compass';
 
 const result = {
   params: { driver: 'us10y_real', series: 'btc,sol' },
@@ -62,5 +62,17 @@ describe('regime compass', () => {
     const csv = compassCsv([pts[1]], 'us10y_real', 60).split('\n');
     expect(csv[0]).toBe('asset,class,correlation_to_btc_60,corr_lo,corr_hi,beta_to_us10y_real_60,beta_lo,beta_hi,beta_p,beta_q');
     expect(csv[1]).toBe('B,Crypto major,0.85,,,-0.45,,,,0.001');
+  });
+
+  it('counts the assets tested at a window and how many pass the correction', () => {
+    const e = (q: number | null) => ({ value: 0.1, lo: 0, hi: 0.2, p: 0.01, q });
+    const pts = [
+      { beta: e(0.2) },
+      { beta: e(0.5) },
+      { beta: e(null) },
+      { beta: null },
+    ] as unknown as CompassPoint[];
+    expect(correctionSummary(pts)).toEqual({ tested: 2, passing: 0 });
+    expect(correctionSummary([...pts, { beta: e(0.01) }] as unknown as CompassPoint[])).toEqual({ tested: 3, passing: 1 });
   });
 });

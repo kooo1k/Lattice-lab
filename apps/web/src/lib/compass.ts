@@ -168,3 +168,12 @@ export function compassCsv(points: readonly CompassPoint[], driverId: string, wi
   const rows = points.map((p) => [p.symbol, CLASS_WORDS[p.assetClass] ?? p.assetClass, cell(p.corr?.value), cell(p.corr?.lo), cell(p.corr?.hi), cell(p.beta?.value), cell(p.beta?.lo), cell(p.beta?.hi), cell(p.beta?.p), cell(p.beta?.q)]);
   return [head, ...rows].map((r) => r.map((c) => (/[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(',')).join('\n');
 }
+
+/**
+ * How many assets were tested at this window (a β with a q value from the API) and how many pass after the
+ * correction across them. The correction spans every asset, whatever the class filter shows.
+ */
+export function correctionSummary(points: readonly CompassPoint[]): { tested: number; passing: number } {
+  const tested = points.filter((p) => p.beta?.q != null);
+  return { tested: tested.length, passing: tested.filter((p) => significant(p.beta)).length };
+}

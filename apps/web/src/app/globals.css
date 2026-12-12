@@ -1084,3 +1084,4 @@ th { color: var(--dim); font-weight: 400; }
 .blink-button { align-self: stretch; text-align: center; padding: 7px 10px; border-radius: 8px; background: var(--blue); color: #0b0f14; font-size: 12px; font-weight: 600; }
 .lab-blink { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .sb-failed, .calls-failed { color: var(--orange); }
+.cmp-none { margin: 0 0 6px; font-size: 12.5px; color: var(--text); }
