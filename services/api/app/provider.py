@@ -185,17 +185,19 @@ class DataProvider:
         start: datetime,
         end: datetime,
         fill_gaps: bool,
+        force_replace: bool = False,
     ) -> None:
         if not series.points:
             return
         key = (series.instrument_id, series.field, series.freq, fill_gaps)
         now_mono = time.monotonic()
         with self._series_cache_lock:
-            existing = self._series_cache.get(key)
-            if existing is not None and (now_mono - existing[0]) <= self._series_cache_ttl_seconds:
-                _, prev_start, prev_end, prev_series = existing
-                if prev_start <= start and prev_end >= end and len(prev_series.points) >= len(series.points):
-                    return
+            if not force_replace:
+                existing = self._series_cache.get(key)
+                if existing is not None and (now_mono - existing[0]) <= self._series_cache_ttl_seconds:
+                    _, prev_start, prev_end, prev_series = existing
+                    if prev_start <= start and prev_end >= end and len(prev_series.points) >= len(series.points):
+                        return
             self._series_cache[key] = (now_mono, start, end, series.model_copy(deep=True))
 
     def load_or_fetch_series(
@@ -208,10 +210,11 @@ class DataProvider:
         end: datetime,
         fill_gaps: bool = True,
         observed_only: bool = False,
+        force_refresh: bool = False,
     ) -> Series:
         """Load cleaned storage or fetch exact adapter observations for a point-in-time study."""
         inst, adapter = self.resolve_instrument(instrument_id)
-        if not observed_only:
+        if not observed_only and not force_refresh:
             mem_hit = self._get_cached_series(inst.id, field, freq, start, end, fill_gaps)
             if mem_hit is not None:
                 return mem_hit
@@ -222,7 +225,7 @@ class DataProvider:
             drop_stale_prices=False,
         )
 
-        if (not observed_only and self._store is not None
+        if (not observed_only and not force_refresh and self._store is not None
                 and self._store.covers_range(inst.id, field, freq, start, end)):
             stored = self._store.load_series(inst.id, field, freq, start, end)
             if stored is not None:
@@ -264,7 +267,13 @@ class DataProvider:
             self._store.put_series(cleaned, requested_start=start, requested_end=end)
 
         result = clean_series(cleaned, instrument=inst, config=gap_only_cfg) if fill_gaps else cleaned
-        self._put_cached_series(result, start=start, end=end, fill_gaps=fill_gaps)
+        self._put_cached_series(
+            result,
+            start=start,
+            end=end,
+            fill_gaps=fill_gaps,
+            force_replace=force_refresh,
+        )
         return result
 
     def get_series(

@@ -6,7 +6,8 @@ and live mode (LATTICE_FIXTURES=0) backed by live source adapters.
 """
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 import json
 import logging
 import os
@@ -23,6 +24,7 @@ from app.provider import ApiError, get_provider, is_fixture_mode, is_snapshot_mo
 from app.auth import router as auth_router
 from app.demo import demo_requests, warm_demo
 from app.hypotheses import router as hypotheses_router
+from app.refresh import refresh_interval_seconds, run_refresh_loop, should_enable_refresh
 from app.source_calls import source_feed
 from app.studies import catalogue_definitions, get_study_evaluator
 
@@ -31,15 +33,29 @@ FIX = Path(__file__).resolve().parents[3] / "contracts" / "fixtures"
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    refresh_task: asyncio.Task[None] | None = None
     try:
         provider = get_provider()
-        if provider.fixture_mode or provider.snapshot_at or all(
-            os.getenv(key) for key in ("COINGECKO_API_KEY", "FRED_API_KEY")
-        ):
+        live_keys = all(os.getenv(key) for key in ("COINGECKO_API_KEY", "FRED_API_KEY"))
+        if provider.fixture_mode or provider.snapshot_at or live_keys:
             await run_in_threadpool(warm_demo, provider, get_study_evaluator())
+        if should_enable_refresh(provider) and live_keys:
+            refresh_task = asyncio.create_task(
+                run_refresh_loop(
+                    provider,
+                    get_study_evaluator(),
+                    interval_seconds=refresh_interval_seconds(),
+                )
+            )
     except ApiError as exc:
         logging.getLogger(__name__).warning("Demo warmup unavailable (%s): %s", exc.code, exc.message)
-    yield
+    try:
+        yield
+    finally:
+        if refresh_task is not None:
+            refresh_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await refresh_task
 
 
 app = FastAPI(title="Lattice API", version="0.1.0", lifespan=lifespan)
