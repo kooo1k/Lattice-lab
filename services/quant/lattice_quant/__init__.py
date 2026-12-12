@@ -7,3 +7,4 @@ from lattice_quant import placebo as placebo
 from lattice_quant import rolling_ols as rolling_ols
 from lattice_quant import unusualness as unusualness
 from lattice_quant import walk_forward as walk_forward
+from lattice_quant import weekend_gap as weekend_gap

@@ -1,0 +1,159 @@
+"""DA-28 calendar proxy, with prediction assessed beyond the known pre-open price."""
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+from lattice_contracts.models import (
+    Assumption, LensPayload, MethodInfo, Range, Series, Stat, StudyDef, StudyInput, StudyResult,
+)
+from scipy.stats import norm
+
+from lattice_quant.bootstrap import stationary_interval
+from lattice_quant.helpers import aligned_frame, positive_integer
+from lattice_quant.registry import Model, ModelContext, register, verdict_from_q
+from lattice_quant.rolling_ols import ols_hac
+from lattice_quant.study_helpers import VERSION
+
+
+@dataclass(frozen=True)
+class WeekendEvidence:
+    beta: float
+    intercept: float
+    beta_ci: tuple[float, float]
+    slope_p: float
+    placebo_p: float
+    gain: float
+    gain_ci: tuple[float, float]
+    forecast_p: float
+    predictions: np.ndarray
+    hit_rate: float
+
+
+def _beta_batch(a: np.ndarray) -> np.ndarray:
+    centered = a - a.mean(axis=1, keepdims=True)
+    x, y = centered[:, :, 0], centered[:, :, 1]
+    sxx = (x * x).sum(axis=1)
+    return np.divide((x * y).sum(axis=1), sxx,
+                     out=np.full(len(a), np.nan), where=sxx > 0)
+
+
+def weekend_evidence(values: np.ndarray, train_size: int = 8) -> WeekendEvidence:
+    train_size = positive_integer(train_size, "train_size", 8)
+    if (values.ndim != 2 or values.shape[1] != 2 or len(values) < max(12, train_size + 4)
+            or not np.isfinite(values).all()):
+        raise ValueError(f"insufficient_data: at least {max(12, train_size + 4)} complete weekends required")
+    x, y = values.T
+    fitted = ols_hac(x, y)
+    # Testing beta=0 would mostly rediscover the shared Friday-price denominator.
+    incremental = ols_hac(x, y - x)
+    interval = stationary_interval(values, lambda a: float(_beta_batch(a[None])[0]),
+                                   block_size=min(3, len(values)), reps=399,
+                                   vectorized_statistic=_beta_batch)
+    forecasts = []
+    for i in range(train_size, len(x)):
+        design = np.column_stack([np.ones(i), x[:i]])
+        coefficients, _, rank, _ = np.linalg.lstsq(design, y[:i], rcond=None)
+        if rank < 2:
+            raise ValueError("weekend forecast training predictor is constant")
+        forecasts.append(float(np.array([1, x[i]]) @ coefficients))
+    forecasts = np.asarray(forecasts)
+    # Persistence baseline: Monday price equals the already observed pre-open price.
+    actual, baseline = y[train_size:], x[train_size:]
+    gains = (actual - baseline) ** 2 - (actual - forecasts) ** 2
+    gain_interval = stationary_interval(gains, np.mean, block_size=min(3, len(gains)), reps=399,
+                                        vectorized_statistic=lambda a: a.mean(axis=1))
+    lags = min(len(gains) - 1, int(np.floor(4 * (len(gains) / 100) ** (2 / 9))))
+    inference = sm.OLS(gains, np.ones((len(gains), 1))).fit(
+        cov_type="HAC", cov_kwds={"maxlags": lags, "use_correction": True}, use_t=False)
+    p_forecast = float(norm.sf(inference.tvalues[0])) if inference.bse[0] > 0 else 1.0
+    xc, residual = x - x.mean(), (y - x) - (y - x).mean()
+    scale = np.sqrt((xc @ xc) * (residual @ residual))
+    observed = abs(float(xc @ residual / scale)) if scale > 0 else 0.0
+    null = [abs(float(np.roll(xc, shift) @ residual / scale)) if scale > 0 else 0.0
+            for shift in range(1, len(x))]
+    placebo = float((1 + np.count_nonzero(np.asarray(null) >= observed - 1e-12)) / len(x))
+    hit = float(np.mean(np.sign(forecasts - baseline) == np.sign(actual - baseline)))
+    return WeekendEvidence(fitted.beta, fitted.intercept, interval.ci, incremental.p, placebo,
+                           float(gains.mean()), gain_interval.ci, p_forecast, forecasts, hit)
+
+
+def run(ctx: ModelContext) -> StudyResult:
+    # Local import keeps quant's other models independent of the data service.
+    from lattice_data.monday_open import extract_monday_open_windows
+
+    asset = str(ctx.params.get("asset", next(iter(ctx.inputs), "nvdax")))
+    if asset not in ctx.inputs or not ctx.provenance:
+        raise ValueError("weekend_gap requires tokenized prices and their provenance")
+    frame = aligned_frame({asset: ctx.inputs[asset]}, min_obs=3)
+    start, end = pd.Timestamp(ctx.range_from), pd.Timestamp(ctx.range_to)
+    if start.tz is None or end.tz is None or start > end:
+        raise ValueError("range must be ordered and timezone-aware")
+    prices = frame.loc[start:end, asset]
+    if (prices <= 0).any():
+        raise ValueError("tokenized prices must be positive")
+    source = Series(instrument_id=asset, field="price", freq="1h",
+                    points=[(t.isoformat(), float(p)) for t, p in prices.items()],
+                    provenance=ctx.provenance[0])
+    windows = extract_monday_open_windows(source)
+    values = np.array([(w.weekend_return, w.monday_gap) for w in windows]).reshape(-1, 2)
+    train = positive_integer(ctx.params.get("train_size", 8), "train_size", 8)
+    evidence = weekend_evidence(values, train)
+    ps = [evidence.slope_p, evidence.forecast_p, evidence.placebo_p]
+    q = max(ps)  # intersection-union evidence: every prespecified check must support the claim
+    adequate = len(windows) >= 30 and len(evidence.predictions) >= 12
+    effect = (evidence.gain > 0 and evidence.gain_ci[0] > 0
+              and (evidence.beta_ci[0] > 1 or evidence.beta_ci[1] < 1))
+    verdict = verdict_from_q(q, effect) if adequate else "conditional"
+    exact = sum(w.exact_0935 for w in windows)
+    stats = [Stat(name="Monday-gap beta", value=evidence.beta, ci=evidence.beta_ci,
+                  p=evidence.slope_p, q=evidence.slope_p),
+             Stat(name="Walk-forward MSE gain over pre-open persistence", value=evidence.gain,
+                  ci=evidence.gain_ci, p=evidence.forecast_p, q=evidence.forecast_p),
+             Stat(name="Incremental-link placebo p", value=evidence.placebo_p,
+                  p=evidence.placebo_p, q=evidence.placebo_p),
+             Stat(name="Incremental-direction hit rate", value=evidence.hit_rate),
+             Stat(name="Complete weekends", value=len(windows)),
+             Stat(name="Held-out weekends", value=len(evidence.predictions)),
+             Stat(name="Exact 09:35 observations", value=exact)]
+    return StudyResult(
+        study_id="weekend_gap", params={"asset": asset, "train_size": train},
+        range=Range(from_=ctx.range_from, to=ctx.range_to), verdict=verdict, stats=stats,
+        payload=LensPayload(lens="scatter", title="Weekend tokenized trading → opening-price proxy",
+                            data={"points": [{"x": float(x), "y": float(y), "group": "weekend"}
+                                             for x, y in values],
+                                  "fits": [{"group": "weekend", "slope": evidence.beta,
+                                            "intercept": evidence.intercept, "ci": list(evidence.beta_ci)}]}),
+        method=MethodInfo(model="weekend_gap", version=VERSION,
+                          formula="x=P_pre/P_Fri-1; y=P_open/P_Fri-1; y=a+b*x; incremental null b=1",
+                          assumptions=[
+                              Assumption(name="Monday open proxy", ok=exact == len(windows),
+                                         detail="DA-28: Friday 16:00 ET; latest price before 09:30 ET; "
+                                         "open target 09:35 ET. Hourly fallback is first price at/after "
+                                         "09:35 within 30 minutes (usually 10:00 ET). NYSE holidays "
+                                         "shift to adjacent sessions; ET DST is respected. "
+                                         f"{exact}/{len(windows)} openings observed exactly at 09:35 ET."),
+                              Assumption(name="adequate validation history", ok=adequate,
+                                         detail="Strong verdict requires 30 complete weekends and 12 "
+                                         "held-out weekends; shorter history is conditional."),
+                              Assumption(name="incremental prediction", ok=effect,
+                                         detail="Tests beta=1, not zero; forecasts must beat holding "
+                                         "the pre-open price. Max of three prespecified p-values "
+                                         "gates the conjunction; no cross-study FDR claim."),
+                              Assumption(name="weak dependence and shift-invariant null", ok=False,
+                                         detail="Not established. Paired stationary bootstrap uses "
+                                         "399 draws, expected block length 3 and seed 0. Circular "
+                                         "placebo shifts pre-open returns against incremental gaps. "
+                                         "On-chain tokenized prices are not exchange prints. "
+                                         "Data by CoinGecko API.")]), provenance=ctx.provenance,
+        python_snippet="import numpy as np\nfrom lattice_quant.weekend_gap import weekend_evidence\n"
+        f"evidence = weekend_evidence(np.column_stack([weekend_return, monday_gap]), {train})\n"
+        "print(evidence.beta, evidence.beta_ci, evidence.gain, evidence.gain_ci)")
+
+
+register(Model(StudyDef(id="weekend_gap", name="Weekend-gap prediction", category="lens",
+                        placement="lens", question="Does weekend trading predict the opening proxy?",
+                        method="DA-28; bootstrap; walk-forward; persistence baseline; placebo",
+                        inputs=[StudyInput(name="asset", kind="instrument", default="nvdax"),
+                                StudyInput(name="train_size", kind="number", default=8)]),
+               VERSION, run, min_obs=12))
