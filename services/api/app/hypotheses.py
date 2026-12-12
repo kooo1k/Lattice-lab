@@ -1,5 +1,5 @@
 """Parse supported claims and execute their quant battery against real inputs."""
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 import re
 
 import pandas as pd
@@ -7,7 +7,6 @@ from fastapi import APIRouter, Request
 from lattice_contracts.models import CleaningStep, HypothesisSpec, Instrument, Provenance
 from lattice_data.adapters.fred import FredAdapter
 from lattice_data.fred_client import FredAPIError
-from lattice_data.recorded_fixtures import RECORDED_AS_OF
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.hypothesis_battery import choose_battery, claim_type
 from lattice_quant.hypothesis_runner import run_hypothesis
@@ -75,7 +74,7 @@ def parse_claim(claim: str, provider: DataProvider) -> HypothesisSpec:
         direction = "opposite"
     elif re.search(r"\b(?:positive\w*|same sign|same direction)\b", text):
         direction = "same"
-    end = RECORDED_AS_OF if provider.fixture_mode else datetime.now(UTC)
+    end = provider.as_of()
     spec = HypothesisSpec(
         claim=claim.strip(), cause={"instrumentId": cause.id, "transform": x},
         effect={"instrumentId": effect.id, "transform": y,
@@ -141,6 +140,7 @@ def _context(spec: HypothesisSpec, provider: DataProvider) -> ModelContext:
     end = parse_query_timestamp(spec.sample.to, is_end=True)
     if start is None or end is None or start >= end:
         raise ApiError(400, "invalid_range", "Provide an ordered hypothesis sample")
+    start, end = provider.snapshot_range(start, end)
     # Normalize to explicit timestamps before the quant range cuts.
     spec.sample.from_, spec.sample.to = start.isoformat(), end.isoformat()
     if claim_type(spec) != "weekend":
@@ -169,11 +169,14 @@ def run(body: HypothesisSpec, request: Request):
         raise ApiError(400, "invalid_params", "Supply a claim and alpha between zero and one")
     try:
         choose_battery(body)
+        provider = get_provider()
         with source_feed("lab", "Hypothesis tests"):
-            context = _context(body, get_provider())
+            context = _context(body, provider)
             result = run_hypothesis(body, context)
     except ValueError as exc:
         raise ApiError(400, "invalid_params", str(exc)) from exc
+    for test in result.tests:
+        test.params.update(provider.snapshot_tags())
     save_result(result)
     result.blink_url = blink_url(request, result.id)
     return result.model_dump(by_alias=True, mode="json")

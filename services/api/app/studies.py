@@ -221,6 +221,7 @@ class StudyEvaluator:
         start_dt = parse_query_timestamp(from_str, is_end=False)
         end_dt = parse_query_timestamp(to_str, is_end=True)
         assert start_dt is not None and end_dt is not None
+        start_dt, end_dt = provider.snapshot_range(start_dt, end_dt)
         if start_dt > end_dt:
             raise ApiError(
                 400,
@@ -249,7 +250,7 @@ class StudyEvaluator:
                 "params": resolved_params,
                 "from": range_from_iso,
                 "to": range_to_iso,
-                "provider": id(provider) if compass else None,
+                "provider": id(provider) if compass or provider.snapshot_at else None,
             },
             sort_keys=True,
         )
@@ -631,6 +632,7 @@ class StudyEvaluator:
             {
                 "fixture": provider.fixture_mode,
                 "studyId": "onchain_screen",
+                "snapshot": provider.snapshot_tags().get("snapshotAt"),
                 "minLiq": effective_min_liq,
                 "minAge": min_age,
                 "maxT10": max_t10,

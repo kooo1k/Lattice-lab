@@ -1,0 +1,91 @@
+"""Read-only replay of public market responses captured for the demo."""
+from datetime import datetime
+import gzip
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+from lattice_data.adapters.coingecko import CoinGeckoAdapter
+from lattice_data.adapters.fred import FredAdapter
+from lattice_data.coingecko_client import CoinGeckoClient
+from lattice_data.fred_client import FredClient
+
+from app.provider import ApiError, DataProvider, PROJECT_ROOT
+
+SNAPSHOT_PATH = PROJECT_ROOT / "data" / "demo-snapshot.json.gz"
+
+
+def request_key(request: httpx.Request) -> str:
+    """Use public endpoint selectors without credentials or variable history bounds."""
+    params = dict(request.url.params)
+    for key in ("api_key", "x_cg_pro_api_key", "x_cg_demo_api_key"):
+        params.pop(key, None)
+    path = request.url.path
+    if path.endswith("/market_chart/range"):
+        params.pop("from", None)
+        params.pop("to", None)
+    elif path.endswith("/market_chart") and "interval" in params:
+        params.pop("days", None)
+    elif path.endswith("/series/observations"):
+        params.pop("observation_start", None)
+        params.pop("realtime_start", None)
+    elif path.endswith("/pools/megafilter"):
+        # The capture queries the broad page. The adapter reapplies these filters from raw values.
+        for key in ("reserve_in_usd_min", "pool_created_hour_min", "pool_created_hour_max"):
+            params.pop(key, None)
+    return json.dumps([path, params], sort_keys=True)
+
+
+class SnapshotRecorder(httpx.BaseTransport):
+    def __init__(self, transport: httpx.BaseTransport) -> None:
+        self.transport = transport
+        self.responses: dict[str, Any] = {}
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        response = self.transport.handle_request(request)
+        response.read()
+        if response.is_success:
+            key = request_key(request)
+            payload = response.json()
+            previous = self.responses.get(key)
+            if previous and request.url.path.endswith("/market_chart/range"):
+                for field, points in payload.items():
+                    if field in ("prices", "total_volumes", "market_caps"):
+                        by_time = dict(previous.get(field, []) + points)
+                        payload[field] = sorted(by_time.items())
+            self.responses[key] = payload
+        return response
+
+    def close(self) -> None:
+        self.transport.close()
+
+
+def open_snapshot(path: Path) -> DataProvider:
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as stream:
+            archive = json.load(stream)
+        captured = datetime.fromisoformat(archive["capturedAt"])
+        responses = archive["responses"]
+        if archive["version"] != 1 or captured.utcoffset() is None or not isinstance(responses, dict) or not responses:
+            raise ValueError("Invalid snapshot metadata")
+    except (OSError, EOFError, ValueError, TypeError, KeyError) as exc:
+        raise ApiError(503, "snapshot_unavailable", "The demo snapshot is missing or invalid") from exc
+
+    def replay(request: httpx.Request) -> httpx.Response:
+        data = responses.get(request_key(request))
+        if data is None:
+            return httpx.Response(404, json={"error_message": "Endpoint or instrument was not captured"})
+        if request.url.path.endswith("/market_chart/range"):
+            start, end = (1000 * int(request.url.params[name]) for name in ("from", "to"))
+            data = {field: [row for row in rows if start <= row[0] <= end]
+                    for field, rows in data.items() if field in ("prices", "total_volumes", "market_caps")}
+        return httpx.Response(200, json=data)
+
+    def clock() -> datetime:
+        return captured
+
+    cg = CoinGeckoClient(api_key="", transport=httpx.MockTransport(replay), now_fn=clock)
+    fred = FredClient(api_key="", transport=httpx.MockTransport(replay), now_fn=clock)
+    return DataProvider([CoinGeckoAdapter(cg, now_fn=clock), FredAdapter(fred, now_fn=clock)],
+                        fixture_mode=False, snapshot_at=captured)

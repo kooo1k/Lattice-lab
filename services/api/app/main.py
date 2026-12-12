@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.provider import ApiError, get_provider, is_fixture_mode
+from app.provider import ApiError, get_provider, is_fixture_mode, is_snapshot_mode
 from app.auth import router as auth_router
 from app.hypotheses import router as hypotheses_router
 from app.source_calls import source_feed
@@ -29,6 +30,7 @@ app.add_middleware(
     allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Lattice-Data-Mode", "X-Lattice-Snapshot-At"],
 )
 app.include_router(__import__("app.actions", fromlist=["actions_router"]).actions_router(app))
 app.include_router(auth_router)
@@ -41,6 +43,20 @@ def handle_api_error(_: Request, exc: ApiError) -> JSONResponse:
         status_code=exc.status_code,
         content={"error": {"code": exc.code, "message": exc.message}},
     )
+
+
+@app.middleware("http")
+async def label_snapshot(request: Request, call_next):
+    if not is_snapshot_mode():
+        return await call_next(request)
+    try:
+        tags = get_provider().snapshot_tags()
+    except ApiError as exc:
+        return handle_api_error(request, exc)
+    response = await call_next(request)
+    response.headers["X-Lattice-Data-Mode"] = tags["dataMode"]
+    response.headers["X-Lattice-Snapshot-At"] = tags["snapshotAt"]
+    return response
 
 
 def fixture(name: str):
@@ -59,13 +75,15 @@ def _evaluate_study_item(body: dict[str, Any]) -> dict[str, Any]:
 
     evaluator = get_study_evaluator()
     if study_id in evaluator.registered_ids():
+        provider = get_provider()
         with source_feed("workstation", study_id):
             result = evaluator.run(
-                get_provider(),
+                provider,
                 study_id=study_id,
                 raw_params=body.get("params"),
                 raw_range=body.get("range"),
             )
+        result.params.update(provider.snapshot_tags())
         return result.model_dump(by_alias=True, mode="json")
 
     if is_fixture_mode() and (FIX / f"study_{study_id}.json").is_file():
@@ -76,7 +94,10 @@ def _evaluate_study_item(body: dict[str, Any]) -> dict[str, Any]:
 
 @app.get("/health")
 def health():
-    return {"ok": True, "version": app.version, "fixtures": is_fixture_mode()}
+    status = {"ok": True, "version": app.version, "fixtures": is_fixture_mode()}
+    if is_snapshot_mode():
+        status.update(get_provider().snapshot_tags())
+    return status
 
 
 @app.get("/instruments")
@@ -152,16 +173,25 @@ def onchain_screen(
     preset = quote_token_preset.strip() if quote_token_preset and quote_token_preset.strip() else None
 
     with source_feed("workstation", "On-chain screen"):
-        result = get_provider().screen_onchain(
+        provider = get_provider()
+        result = provider.screen_onchain(
             min_liquidity_usd=min_liq if min_liq is not None else (0.0 if preset else 10_000.0),
             min_age_hours=min_age, max_top10_pct=max_t10, exclude_honeypots=exclude_honeypots,
             quote_token_preset=preset,
         )
+    result.params.update(provider.snapshot_tags())
     return result.model_dump(by_alias=True, mode="json")
 
 
 @app.get("/sources")
 def sources():
+    if is_snapshot_mode():
+        captured = get_provider().snapshot_at
+        age = max(0, (datetime.now(UTC) - captured).total_seconds())
+        return [{"source": source, "status": "degraded", "lastSuccess": captured.isoformat(),
+                 "freshnessSeconds": age, "usagePct": None, "feeds": feeds}
+                for source, feeds in (("coingecko", ["Snapshot prices and pool screen"]),
+                                      ("fred", ["Snapshot US yields and reserves"]))]
     return fixture("sources")
 
 

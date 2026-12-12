@@ -1,0 +1,59 @@
+import json
+
+import httpx
+from fastapi.testclient import TestClient
+from lattice_data.recorded_fixtures import RECORDED_AS_OF
+
+from app import snapshot
+from app.main import app
+from capture_demo_snapshot import capture_snapshot
+
+
+def test_demo_snapshot_replays_public_market_data_without_network(tmp_path, monkeypatch):
+    path = tmp_path / "snapshot.json.gz"
+    assert capture_snapshot(path, recorded=True) == RECORDED_AS_OF
+    original = path.read_bytes()
+    monkeypatch.setenv("LATTICE_SNAPSHOT", "1")
+    monkeypatch.setenv("LATTICE_FIXTURES", "1")
+    monkeypatch.setattr(snapshot, "SNAPSHOT_PATH", path)
+
+    def deny_network(*args, **kwargs):
+        raise AssertionError("Snapshot replay must not call a live transport")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", deny_network)
+    client = TestClient(app)
+    captured = RECORDED_AS_OF.isoformat()
+    series = client.get("/series", params={"ids": "nvdax", "freq": "1h"})
+    assert series.status_code == 200, series.text
+    assert series.headers["X-Lattice-Data-Mode"] == "snapshot"
+    assert series.headers["X-Lattice-Snapshot-At"] == captured
+    for reply in (series, client.get("/series", params={"ids": "btc,sol"}),
+                  client.get("/series", params={"ids": "us10y_real", "field": "yield"}),
+                  client.get("/series", params={"ids": "reserves", "field": "level", "freq": "1w"})):
+        assert reply.status_code == 200, reply.text
+        assert all(item["points"] and not item["provenance"]["sample"] for item in reply.json())
+    pools = client.get("/onchain/screen")
+    assert pools.status_code == 200, pools.text
+    assert pools.json()["params"]["snapshotAt"] == captured
+    assert pools.json()["provenance"][0]["sample"] is False
+    assert client.get("/health").json()["fixtures"] is False
+    assert client.get("/health").json()["snapshotAt"] == captured
+    calls = client.get("/sources/calls").json()
+    assert any(row["status"] == "snapshot" for row in calls)
+    assert all(row["status"] in ("snapshot", 404) and row["lastAt"] == captured for row in calls)
+    assert path.read_bytes() == original
+
+
+def test_missing_snapshot_reports_unavailability(tmp_path, monkeypatch):
+    monkeypatch.setenv("LATTICE_SNAPSHOT", "1")
+    monkeypatch.setattr(snapshot, "SNAPSHOT_PATH", tmp_path / "missing.json.gz")
+    response = TestClient(app).get("/health")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "snapshot_unavailable"
+
+
+def test_request_key_omits_private_credentials():
+    request = httpx.Request("GET", "https://example.test/fred/series/observations",
+                            params={"api_key": "placeholder-secret", "series_id": "WRESBAL"})
+    _, params = json.loads(snapshot.request_key(request))
+    assert params == {"series_id": "WRESBAL"}

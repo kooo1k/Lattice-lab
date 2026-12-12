@@ -89,7 +89,9 @@ def _summary(verdict: str | None, key: Stat | None, sources: list[Provenance]) -
 
 def _hypothesis_summary(result: HypothesisResult) -> str:
     key = next((test.stats[0] for test in result.tests if test.stats), None)
-    return _summary(result.overall, key, [p for test in result.tests for p in test.provenance])
+    snapshot = next((test.params.get("snapshotAt") for test in result.tests if test.params.get("snapshotAt")), None)
+    prefix = f"Snapshot captured {snapshot}. " if snapshot else ""
+    return prefix + _summary(result.overall, key, [p for test in result.tests for p in test.provenance])
 
 
 def _study_label(result: StudyResult) -> str:
@@ -103,7 +105,9 @@ def _study_summary(result: StudyResult) -> str:
         headline = Stat(name="R²", value=result.payload.fit.r2)
     else:
         headline = result.stats[0] if result.stats else None
-    return _summary(result.verdict, headline, result.provenance)
+    snapshot = result.params.get("snapshotAt")
+    prefix = f"Snapshot captured {snapshot}. " if snapshot else ""
+    return prefix + _summary(result.verdict, headline, result.provenance)
 
 
 def _missing() -> JSONResponse:

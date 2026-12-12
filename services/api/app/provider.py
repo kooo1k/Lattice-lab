@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
+from pathlib import Path
 from typing import get_args
 
 from lattice_contracts.models import FieldName, Freq, Instrument, Portfolio, Series, StudyResult
@@ -23,6 +25,7 @@ from app.source_calls import SourceCalls
 
 _VALID_FIELDS: set[str] = set(get_args(FieldName))
 _VALID_FREQS: set[str] = set(get_args(Freq))
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
 class ApiError(Exception):
@@ -37,7 +40,11 @@ class ApiError(Exception):
 
 def is_fixture_mode() -> bool:
     """Return True when LATTICE_FIXTURES=1 (default)."""
-    return os.getenv("LATTICE_FIXTURES", "1") == "1"
+    return not is_snapshot_mode() and os.getenv("LATTICE_FIXTURES", "1") == "1"
+
+
+def is_snapshot_mode() -> bool:
+    return os.getenv("LATTICE_SNAPSHOT") == "1"
 
 
 def parse_query_timestamp(raw: str | None, *, is_end: bool) -> datetime | None:
@@ -73,11 +80,13 @@ class DataProvider:
         *,
         fixture_mode: bool,
         store: SeriesStore | None = None,
+        snapshot_at: datetime | None = None,
     ) -> None:
         self._adapters = list(adapters)
         self._fixture_mode = fixture_mode
         self._store = store
-        self.source_calls = SourceCalls()
+        self.snapshot_at = snapshot_at
+        self.source_calls = SourceCalls(snapshot_at=snapshot_at)
         self._instrument_map: dict[str, tuple[Instrument, Adapter]] = {}
         for adapter in self._adapters:
             if isinstance(adapter, (CoinGeckoAdapter, FredAdapter)):
@@ -90,6 +99,21 @@ class DataProvider:
     @property
     def fixture_mode(self) -> bool:
         return self._fixture_mode
+
+    def as_of(self) -> datetime:
+        return self.snapshot_at or (RECORDED_AS_OF if self.fixture_mode else datetime.now(UTC))
+
+    def snapshot_tags(self) -> dict[str, str]:
+        if self.snapshot_at is None:
+            return {}
+        return {"dataMode": "snapshot", "snapshotAt": self.snapshot_at.isoformat()}
+
+    def snapshot_range(self, start: datetime, end: datetime) -> tuple[datetime, datetime]:
+        if self.snapshot_at is None or end <= self.snapshot_at or start > end:
+            return start, end
+        if start >= self.snapshot_at:
+            start = self.snapshot_at - (end - start)
+        return start, self.snapshot_at
 
     @property
     def adapters(self) -> list[Adapter]:
@@ -205,10 +229,11 @@ class DataProvider:
                 f"Invalid freq {freq_raw!r}; expected one of {sorted(_VALID_FREQS)}",
             )
 
-        default_end = RECORDED_AS_OF if self._fixture_mode else datetime.now(UTC)
+        default_end = self.as_of()
         end_dt = parse_query_timestamp(to_raw, is_end=True) or default_end
         default_lookback = timedelta(days=100 if freq_raw == "1h" else 730)
         start_dt = parse_query_timestamp(from_raw, is_end=False) or (end_dt - default_lookback)
+        start_dt, end_dt = self.snapshot_range(start_dt, end_dt)
 
         if start_dt > end_dt:
             raise ApiError(
@@ -308,12 +333,23 @@ def build_default_provider(*, fixture_mode: bool) -> DataProvider:
 
 
 def get_provider() -> DataProvider:
+    if is_snapshot_mode():
+        from app.snapshot import SNAPSHOT_PATH
+
+        return _snapshot_provider(SNAPSHOT_PATH)
     mode = is_fixture_mode()
     provider = _PROVIDERS.get(mode)
     if provider is None:
         provider = build_default_provider(fixture_mode=mode)
         _PROVIDERS[mode] = provider
     return provider
+
+
+@lru_cache(maxsize=1)
+def _snapshot_provider(path: Path) -> DataProvider:
+    from app.snapshot import open_snapshot
+
+    return open_snapshot(path)
 
 
 def set_provider_for_tests(provider: DataProvider | None, *, fixture_mode: bool) -> None:

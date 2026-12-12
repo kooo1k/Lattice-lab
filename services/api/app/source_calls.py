@@ -22,9 +22,10 @@ def source_feed(screen: str, consumer: str):
 
 
 class SourceCalls:
-    def __init__(self):
+    def __init__(self, *, snapshot_at: datetime | None = None):
         self._recent = deque(maxlen=256)
         self._lock = Lock()
+        self._snapshot_at = snapshot_at
 
     def bind(self, client, source: str) -> None:
         call = client.get_with_meta
@@ -40,14 +41,14 @@ class SourceCalls:
                 self._append(source, endpoint, exc.status_code or "upstream_error")
                 raise
             if not response.from_cache:
-                self._append(source, endpoint, "ok")
+                self._append(source, endpoint, "snapshot" if self._snapshot_at else "ok")
             return response
 
         client.get_with_meta = observe
 
     def _append(self, source: str, endpoint: str, status: str | int) -> None:
         screen, consumer = _consumer.get()
-        time = datetime.now(UTC).isoformat()
+        time = (self._snapshot_at or datetime.now(UTC)).isoformat()
         with self._lock:
             self._recent.append({"source": source, "endpoint": endpoint, "status": status,
                                  "time": time, "screen": screen, "fed": consumer})
