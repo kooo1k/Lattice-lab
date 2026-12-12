@@ -9,7 +9,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { CLEANING_LABEL, cleaningLog, dataWindowRows, type HoverStore } from '@/lib/bottomTabs';
 import type { ChartPane } from '@/lib/chartModel';
 import { fmtNum } from '@/lib/format';
-import { SOURCE_LABEL } from '@/lib/provenance';
+import { feedLabel, SOURCE_LABEL } from '@/lib/provenance';
 import { formatClock, formatDay, type Sec } from '@/lib/time';
 import { BOTTOM_TABS, type BottomTab } from '@/lib/workspace';
 import { stateHint } from '@/lib/states';
@@ -77,7 +77,7 @@ export function BottomPanel({
           {tab === 'tests' && (selected ? 'on the selected range' : 'on the full window')}
           {tab === 'data' && 'values at the crosshair'}
           {tab === 'cleaning' && `${log.feeds} data feed${log.feeds === 1 ? '' : 's'} on screen`}
-          {tab === 'screen' && 'Solana DEX pools · GET /onchain/screen'}
+          {tab === 'screen' && 'Solana DEX pools'}
         </span>
       </div>
       <div id="bottom-tabpanel" role="tabpanel" aria-labelledby={`bottom-tab-${tab}`} className="bottom-body">
@@ -212,7 +212,7 @@ function CleaningLog({ log }: { log: ReturnType<typeof cleaningLog> }) {
             {r.detail}
           </span>
           <span role="cell" className="dim">
-            {r.source === 'coingecko' ? 'Data by CoinGecko API' : (SOURCE_LABEL[r.source] ?? r.source)} {r.endpoint} · {formatClock(r.asOf)}
+            {r.source === 'coingecko' ? 'Data by CoinGecko API' : (SOURCE_LABEL[r.source] ?? r.source)} · {feedLabel(r)} · {formatClock(r.asOf)}
             {r.sample && <span className="tag-sample">sample</span>}
           </span>
           <span role="cell" className="dim">

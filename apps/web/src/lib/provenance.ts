@@ -52,3 +52,29 @@ export function summarizeSources(list: readonly SourceHealth[]): SourcesSummary 
         : `${live} of ${connected.length} sources live`;
   return { live, total: connected.length, tone, label };
 }
+
+/**
+ * What a feed is, in words: the UI never shows an API path (the exact request is in the Inspector's Prove layer).
+ * "price history", "1h pool candles", "Solana pool screen".
+ */
+export function feedLabel(p: Pick<Provenance, 'source' | 'endpoint'>): string {
+  const e = p.endpoint.toLowerCase();
+  if (p.source === 'derived') return 'computed by Lattice';
+  if (e.includes('megafilter') || e.includes('/pools/screen')) return 'Solana pool screen';
+  if (e.includes('ohlcv/hour') || e.includes('ohlcv/1h')) return '1h pool candles';
+  if (e.includes('ohlcv')) return 'pool candles';
+  if (e.includes('/rwas/')) return 'tokenized asset prices';
+  if (e.includes('market_chart')) return 'price history';
+  if (e.includes('/pools')) return 'pool data';
+  if (e.includes('observations')) return 'economic series';
+  if (e.includes('wallet') || e.includes('portfolio')) return 'wallet holdings';
+  return 'data feed';
+}
+
+/** An error in words: the reason without the request path, status and error code (those stay in the hover). */
+export function plainError(message: string): string {
+  if (/cannot reach the api/i.test(message) || /\(network\)/.test(message)) return 'The Lattice API is not answering.';
+  const m = message.match(/^\/\S*\s+returned\s+\d+\s+\([^)]*\):\s*(.*)$/s);
+  const reason = (m ? m[1] : message).trim();
+  return reason ? reason.charAt(0).toUpperCase() + reason.slice(1) : 'Something went wrong.';
+}

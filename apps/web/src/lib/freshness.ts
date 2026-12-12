@@ -3,7 +3,7 @@
 // a daily 24/7 price should have yesterday's bar; a US-session price may skip a weekend; a FRED release may lag a
 // week. Lattice's own computations ("derived") are judged by their inputs, not on their own.
 import type { Calendar, Freq, Provenance, SourceId } from '@contracts';
-import { SOURCE_LABEL } from './provenance';
+import { feedLabel, SOURCE_LABEL } from './provenance';
 import { formatClock, formatDay } from './time';
 
 const HOUR = 3600_000;
@@ -137,7 +137,7 @@ export function provenanceTitle(provs: readonly Provenance[] | undefined, cadenc
     .map((p) => {
       const f = freshness(p, group, now);
       const parts = [
-        `${sourceLabel(p.source)} ${p.endpoint}`,
+        `${sourceLabel(p.source)} · ${feedLabel(p)}`,
         `as of ${formatDay(p.asOf)}${/T00:00:00/.test(p.asOf) ? '' : ` ${formatClock(p.asOf)}`} (${f.age})`,
         `fetched ${formatDay(p.fetchedAt, false)} ${formatClock(p.fetchedAt)}`,
       ];

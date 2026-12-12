@@ -45,7 +45,7 @@ export function OnchainScreen({ studyIds }: { studyIds: ReadonlySet<string> }) {
   }, [draft]);
   const set = <K extends keyof ScreenFilters>(k: K, v: ScreenFilters[K]) => setDraft((d) => ({ ...d, [k]: v }));
   const title = result ? provenanceTitle(result.provenance) : undefined;
-  const missing = ['pool_depth', 'exit_liquidity'].filter((id) => !studyIds.has(id));
+  const missing = ['pool_depth', 'exit_liquidity'].filter((id) => !studyIds.has(id)); // shown in words below
 
   return (
     <div className="screen">
@@ -97,7 +97,7 @@ export function OnchainScreen({ studyIds }: { studyIds: ReadonlySet<string> }) {
       {load.status === 'error' && (
         <State compact kind="error" title="The pool screen could not be loaded" error={load.error} action={{ label: 'Retry', onClick: () => setTick((t) => t + 1) }} />
       )}
-      {result && !table && <State compact kind="error" title="The screen did not return a table" error={`GET /onchain/screen returned a ${result.payload.kind} payload`} />}
+      {result && !table && <State compact kind="error" title="The screen did not return a table" error={`The screen answered with a ${result.payload.kind} instead of a table.`} />}
       {result && table && (
         <>
           <div className="screen-summary">
@@ -152,7 +152,7 @@ export function OnchainScreen({ studyIds }: { studyIds: ReadonlySet<string> }) {
       )}
       {missing.length > 0 && (
         <p className="small dim screen-next">
-          Pool-depth pane and exit-liquidity lens come next: the API does not offer {missing.join(' or ')} yet.
+          Pool depth and exit liquidity come next, once the API offers them.
         </p>
       )}
     </div>

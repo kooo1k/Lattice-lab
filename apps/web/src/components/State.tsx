@@ -2,6 +2,7 @@
 
 // Empty, loading and error states (UI-05): one look everywhere. Loading is a polite status, an error is an alert,
 // and each says what happened and what to do next.
+import { plainError } from '@/lib/provenance';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { stateHint } from '@/lib/states';
@@ -44,7 +45,11 @@ export function State({
       </div>
       {children && <div className="st-body">{children}</div>}
       {hint && <div className="st-body">{hint}</div>}
-      {error && <div className="st-detail mono">{error}</div>}
+      {error && (
+        <div className="st-detail" title={error}>
+          {plainError(error)}
+        </div>
+      )}
       {actions.length > 0 && (
         <div className="st-actions">
           {actions.map((a) =>

@@ -2,6 +2,7 @@
 
 // Renders any StudyResult by payload.kind (BL-01). Pane results draw in the stacked chart; this view also gives
 // a standalone card for every kind so nothing the API returns is dropped.
+import { feedLabel } from '@/lib/provenance';
 import type { LensPayload, OverlayPayload, Provenance, Stat, StudyResult, TestPayload } from '@contracts';
 import dynamic from 'next/dynamic';
 import { useMemo } from 'react';
@@ -52,7 +53,7 @@ export function ProvenanceLine({ provenance }: { provenance: Provenance[] }) {
         const f = freshness(p, group);
         return (
           <span key={i} title={provenanceTitle([p], group)}>
-            {sourceLabel(p.source)} · {p.endpoint} · as of {formatDay(p.asOf, false)}
+            {sourceLabel(p.source)} · {feedLabel(p)} · as of {formatDay(p.asOf, false)}
             {f.status !== 'unjudged' && <span className="dim"> · {f.age}</span>}
             {f.status === 'stale' && (
               <span className="stale-tag" title={f.reason}>

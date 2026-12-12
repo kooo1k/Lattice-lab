@@ -616,3 +616,46 @@ th { color: var(--dim); font-weight: 400; }
 .screen-table td.right { text-align: right; }
 .screen-table tbody tr:hover td { background: #181d25; }
 .screen-next { margin: 0; }
+
+/* ---------- v2 shell (docs/design/workstation-v2.html) ---------- */
+.header { height: 44px; flex: 0 0 44px; gap: 18px; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; }
+.logo { gap: 8px; font-size: 13.5px; font-weight: 600; flex: none; }
+.header-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+.header-tabs::-webkit-scrollbar { display: none; }
+.ws-tabs, .page-tabs { display: flex; align-items: center; gap: 2px; flex: none; }
+.tabs-sep { width: 1px; height: 16px; background: var(--border); margin: 0 6px; flex: none; }
+.ws-tab, .tab-btn {
+  height: 30px; display: inline-flex; align-items: center; padding: 0 11px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--text-2); font: 500 12px var(--sans); white-space: nowrap; cursor: pointer;
+}
+.ws-tab:hover, .tab-btn:hover { color: var(--text); background: var(--hover); }
+.ws-tab[aria-current='page'], .tab-btn[aria-current='page'], .ws-tab-wrap.active .ws-tab { background: var(--active); color: var(--text); }
+.ws-add { padding: 0 9px; color: var(--dim); }
+.cmdbar {
+  flex: 1 1 220px; max-width: 380px; height: 30px; gap: 8px; padding: 0 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+}
+.cmdbar:focus-within { border-color: var(--blue); }
+.cmdbar input { font: 12px var(--sans); }
+.cmdbar input::placeholder { color: var(--dim); }
+.cmdbar .cmd-icon { color: var(--dim); flex: none; }
+.cmdbar kbd { font: 10.5px var(--sans); color: var(--dim); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; flex: none; }
+.cmdbar.is-idle { opacity: 0.7; }
+.header-right { gap: 16px; font-size: 11.5px; color: var(--text-2); flex: none; }
+.tick { color: var(--dim); white-space: nowrap; cursor: help; }
+.tick-val { color: var(--text); }
+.tick-chg.up { color: var(--green); }
+.tick-chg.down { color: var(--red); }
+.tick-chg.flat { color: var(--dim); }
+.live { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--text-2); cursor: help; }
+.dot-down { background: var(--red); box-shadow: none; }
+.badge-sample { height: 22px; display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid rgba(255, 181, 71, 0.45); background: rgba(255, 181, 71, 0.08); color: var(--orange); border-radius: 11px; font-size: 11px; }
+.statusbar {
+  height: 26px; flex: 0 0 26px; gap: 18px; padding: 0 14px; background: var(--panel); border-top: 1px solid var(--border);
+  color: var(--dim); font: 11px var(--sans); white-space: nowrap; overflow: visible; min-width: 0;
+}
+.statusbar > span:not(.sb-right) { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.statusbar .cg { color: var(--dim); }
+.sb-right { gap: 18px; }
+.sb-btn { height: auto; padding: 0; border: 0; background: transparent; color: var(--dim); font: 11px var(--sans); }
+.sb-btn:hover, .sb-btn[aria-expanded='true'] { color: var(--text); }
+@media (max-width: 1360px) { .tick { display: none; } .header { gap: 12px; } }

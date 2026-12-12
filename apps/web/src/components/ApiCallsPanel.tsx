@@ -2,6 +2,7 @@
 
 // API calls panel (UI-11): every CoinGecko / FRED / ... call behind what is on screen, from the provenance each
 // number carries; call counts come from GET /sources/calls when the API has its call log.
+import { feedLabel, plainError } from '@/lib/provenance';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api, describeError } from '@/lib/api';
@@ -20,7 +21,7 @@ export function ApiCallsButton() {
   return (
     <>
       <button type="button" className="sb-btn" aria-expanded={open} aria-controls="api-calls" onClick={() => setOpen((o) => !o)}>
-        API calls · {rows.length}
+        {rows.length} API {rows.length === 1 ? 'call' : 'calls'}
       </button>
       {open && <ApiCallsPanel onClose={() => setOpen(false)} />}
     </>
@@ -66,7 +67,7 @@ function ApiCallsPanel({ onClose }: { onClose: () => void }) {
       <div className="calls-head">
         <h2>API calls behind this screen</h2>
         <span className="muted">
-          {rows.length} {rows.length === 1 ? 'endpoint' : 'endpoints'}
+          {rows.length} {rows.length === 1 ? 'call' : 'calls'}
           {bySource.map((s) => ` · ${sourceName({ source: s.source }).replace('Data by ', '')} ${s.n}`).join('')}
         </span>
         <button type="button" className="btn-x calls-close" onClick={onClose} aria-label="Close API calls">
@@ -76,7 +77,7 @@ function ApiCallsPanel({ onClose }: { onClose: () => void }) {
       <div className="calls-table" role="table" aria-label="API calls">
         <div className="calls-row calls-row-head" role="row">
           <span role="columnheader">Source</span>
-          <span role="columnheader">Endpoint</span>
+          <span role="columnheader">Feed</span>
           <span role="columnheader">Behind</span>
           <span role="columnheader">Fetched</span>
           <span role="columnheader">Data as of</span>
@@ -90,8 +91,8 @@ function ApiCallsPanel({ onClose }: { onClose: () => void }) {
               {sourceName(r)}
               {r.sample && <span className="tag-sample">sample</span>}
             </span>
-            <span role="cell" className="mono">
-              {r.endpoint}
+            <span role="cell" title={`Request: ${r.endpoint}`}>
+              {feedLabel(r)}
             </span>
             <span role="cell" className="muted" title={r.usedBy.join('\n')}>
               {r.usedBy.length <= 2 ? r.usedBy.join(', ') : `${r.usedBy.slice(0, 2).join(', ')} +${r.usedBy.length - 2} more`}
@@ -111,8 +112,8 @@ function ApiCallsPanel({ onClose }: { onClose: () => void }) {
       </div>
       <div className="calls-foot small dim">
         {derived > 0 && <span>{derived} computed by Lattice from these calls (rolling betas, tests, lenses). </span>}
-        {log.status === 'missing' && <span>Call counts need the API’s call log (GET /sources/calls), which is not available yet; the list comes from the provenance on screen.</span>}
-        {log.status === 'error' && <span className="error">Could not read the call log: {log.error}</span>}
+        {log.status === 'missing' && <span>Call counts appear once the API keeps a call log; until then the list comes from the sources on screen.</span>}
+        {log.status === 'error' && <span className="error" title={log.error}>Could not read the call log: {plainError(log.error)}</span>}
         {log.status === 'loading' && <span>Reading the call log…</span>}
       </div>
     </section>
