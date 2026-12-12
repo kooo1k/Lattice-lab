@@ -183,8 +183,9 @@ th { color: var(--dim); font-weight: 400; }
   position: absolute; left: 8px; z-index: 3; pointer-events: none; display: flex; flex-wrap: wrap;
   align-items: baseline; gap: 4px 12px; max-width: calc(100% - 90px);
 }
-.pane-title { color: #a3acba; font-size: 11px; }
-.legend-val { font-size: 11px; color: var(--text); }
+.pane-title { color: #a3acba; font-size: 12px; }
+.legend-val { font-size: 12px; color: var(--text-2); font-family: inherit; }
+.legend-val b, .pane-legend b { font-weight: 500; font-variant-numeric: tabular-nums; }
 .legend-swatch { display: inline-block; width: 10px; height: 2px; margin-right: 5px; vertical-align: 3px; }
 .chart-empty, .chart-loading { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--dim); }
 
@@ -885,24 +886,24 @@ th { color: var(--dim); font-weight: 400; }
 .mf-panes svg { display: block; font-family: var(--sans); outline: none; }
 .mf-panes svg:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .mf-empty { display: flex; align-items: center; justify-content: center; color: var(--dim); }
-.mf-pane-title { font-size: 11.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 18px; font-variant-numeric: tabular-nums; }
+.mf-pane-title { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 18px; font-variant-numeric: tabular-nums; }
 .mf-pane-title b { font-weight: 500; }
 .mf-pane-bg { fill: var(--bg); opacity: .35; }
 .mf-regime { fill: rgba(255, 181, 71, .07); }
 .mf-grid { stroke: var(--border); stroke-width: 1; }
 .mf-zero { stroke: var(--border-2); stroke-width: 1; }
 .mf-limit { stroke: var(--red); stroke-width: 1; stroke-dasharray: 3 3; opacity: .55; }
-.mf-tick { fill: var(--dim); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.mf-tick { fill: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
 .mf-pi { fill: rgba(90, 169, 255, .14); }
 .mf-fit { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; }
-.mf-out-label { fill: var(--red); font-size: 10px; }
+.mf-out-label { fill: var(--red); font-size: 11px; }
 .mf-warm { fill: rgba(255, 255, 255, .025); }
 .mf-beta-band { fill: rgba(183, 148, 246, .18); }
 .mf-beta { fill: none; stroke: var(--purple); stroke-width: 2; }
 .mf-ref { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 4 3; }
 .mf-cross { stroke: var(--text-2); stroke-width: 1; opacity: .6; pointer-events: none; }
 .mf-cross-tag { fill: var(--text); }
-.mf-cross-text { fill: var(--bg); font-size: 10.5px; font-weight: 600; }
+.mf-cross-text { fill: var(--bg); font-size: 11px; font-weight: 600; }
 .mf-diag { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; flex: none; }
 .mf-card { margin: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px 4px; min-width: 0; }
 .mf-card figcaption { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--text); font-weight: 500; white-space: nowrap; }

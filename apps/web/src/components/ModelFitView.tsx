@@ -180,8 +180,10 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
   const h = y - gap + M.b;
   const t = rows.map((r) => Date.parse(r.date));
   const span = t[t.length - 1] - t[0] || 86_400_000;
-  const t0 = t[0] - span * 0.02;
-  const t1 = t[t.length - 1] + span * 0.02;
+  // Half a slot of room at each end, so the first and last bars (70% of a slot) stay inside the plot.
+  const pad = Math.max(span * 0.02, (span / Math.max(1, t.length - 1)) * 0.5);
+  const t0 = t[0] - pad;
+  const t1 = t[t.length - 1] + pad;
   const sx = (v: number) => M.l + ((v - t0) / (t1 - t0)) * (w - M.l - M.r);
   const scale = (box: (typeof boxes)[number], [lo, hi]: [number, number]) => (v: number) => box.top + box.height - ((v - lo) / (hi - lo)) * box.height;
   const mk = marks(rows.length);
@@ -363,7 +365,7 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
                   largestOutliers(rows, (r) => r.stdResid, outsideBand).map((i) => {
                     const r = rows[i];
                     const text = formatDay(r.date, false);
-                    const tw = textWidth(text, 10);
+                    const tw = textWidth(text);
                     const right = sx(t[i]) + 4 + tw <= w - M.r;
                     // Above a high point or below a low one, but always inside the plot, clear of the pane title.
                     const rb = boxes[2];
@@ -385,6 +387,16 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
             const s = ys.beta;
             const b = boxes[3];
             const warmEnd = firstBeta < 0 ? t1 : firstBeta === 0 ? t0 : (t[firstBeta - 1] + t[firstBeta]) / 2;
+            // Labels: "full sample" first; "warm-up" takes the first of three heights that clears it, or is left out
+            // (the shaded region still shows the warm-up). Never one label over another.
+            const fullText = slope ? `full sample ${signed(slope.estimate, 2)}` : '';
+            const fullY = slope ? (s(slope.estimate) - b.top < 14 ? s(slope.estimate) + 12 : s(slope.estimate) - 4) : 0;
+            const fullBox = slope ? [{ key: 'full', x: M.l + 6, y: fullY - 10, w: textWidth(fullText), h: 12 }] : [];
+            const warmText = firstBeta < 0 ? `warm-up: the window is longer than the ${rows.length} rows here` : 'warm-up';
+            const warmX = (M.l + Math.min(w - M.r, sx(warmEnd))) / 2;
+            const warmY = [b.top + b.height / 2 + 4, b.top + 14, b.top + b.height - 6].find(
+              (yy) => placeLabels([...fullBox, { key: 'warm', x: warmX - textWidth(warmText) / 2, y: yy - 10, w: textWidth(warmText), h: 12 }]).length === fullBox.length + 1,
+            );
             return (
               <g>
                 {niceTicks(...dom.beta, 2).map((v) => (
@@ -398,9 +410,11 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
                 {warmEnd > t0 && (
                   <>
                     <rect x={M.l} y={b.top} width={Math.max(0, Math.min(w - M.r, sx(warmEnd)) - M.l)} height={b.height} className="mf-warm" />
-                    <text x={(M.l + Math.min(w - M.r, sx(warmEnd))) / 2} y={b.top + b.height / 2 + 4} className="mf-tick" textAnchor="middle">
-                      {firstBeta < 0 ? `warm-up: the window is longer than the ${rows.length} rows here` : 'warm-up'}
-                    </text>
+                    {warmY != null && (
+                      <text x={warmX} y={warmY} className="mf-tick" textAnchor="middle">
+                        {warmText}
+                      </text>
+                    )}
                   </>
                 )}
                 <path d={band((r) => r.rollingLow, (r) => r.rollingHigh, s)} className="mf-beta-band" />
@@ -411,8 +425,8 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
                 {slope && (
                   <>
                     <line x1={M.l} x2={w - M.r} y1={s(slope.estimate)} y2={s(slope.estimate)} className="mf-ref" />
-                    <text x={M.l + 6} y={s(slope.estimate) - b.top < 14 ? s(slope.estimate) + 12 : s(slope.estimate) - 4} className="mf-tick">
-                      full sample {signed(slope.estimate, 2)}
+                    <text x={M.l + 6} y={fullY} className="mf-tick">
+                      {fullText}
                     </text>
                   </>
                 )}

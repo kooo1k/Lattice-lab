@@ -285,7 +285,7 @@ export function StackedChart({
         background: { type: ColorType.Solid, color: C.bg },
         textColor: C.text,
         fontFamily: 'Inter, system-ui, sans-serif',
-        fontSize: 10,
+        fontSize: 11,
         attributionLogo: true,
         panes: { separatorColor: C.border, separatorHoverColor: '#2c3440', enableResize: true },
       },
@@ -545,7 +545,7 @@ export function StackedChart({
               return (
                 <span key={l.key} className="mono legend-val" title={provenanceTitle(l.provenance, l.cadence)}>
                   <span className="legend-swatch" style={{ background: l.color }} aria-hidden="true" />
-                  {l.name} {v ? fmtNum(v.value) : '—'}
+                  {l.name} <b style={{ color: l.color }}>{v ? fmtNum(v.value) : '—'}</b>
                   {lo && hi && (
                     <span className="muted">
                       {' '}
