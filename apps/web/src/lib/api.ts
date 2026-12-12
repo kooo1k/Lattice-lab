@@ -12,7 +12,13 @@ import type {
 } from '@contracts';
 import type { LoggedCall } from './apiCalls';
 
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+/**
+ * The Lattice API's address, from NEXT_PUBLIC_API_URL only (inlined at build time). Locally `next dev` reads it from
+ * .env.development; a deployment sets it in the host's environment. With no address, requests fail clearly
+ * instead of guessing one.
+ */
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? '').trim().replace(/\/$/, '');
+export const API_CONFIGURED = API_URL !== '';
 
 /** An error from the Lattice API, normalised from `{ error: { code, message } }` (contract) or FastAPI's `{ detail }`. */
 export class ApiError extends Error {
@@ -48,6 +54,7 @@ export function describeError(err: unknown): string {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (!API_CONFIGURED) throw new ApiError(0, 'not_configured', 'The API address is not set (NEXT_PUBLIC_API_URL)', path);
   let res: Response;
   try {
     res = await fetch(API_URL + path, {

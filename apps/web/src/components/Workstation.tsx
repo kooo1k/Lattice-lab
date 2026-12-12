@@ -360,7 +360,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   if (registry.status === 'error')
     return shell(
       <State kind="error" title="Could not load the study catalogue" error={registry.error} action={{ label: 'Retry', onClick: reloadCatalogue }}>
-        The workstation needs GET /studies from the API at {API_URL}.
+        {API_URL ? `The workstation needs its study catalogue from the API at ${API_URL}.` : 'The workstation needs the Lattice API, and no API address is set for this deployment.'}
       </State>,
     );
   if (!entry && mounted)

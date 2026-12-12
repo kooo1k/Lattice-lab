@@ -34,6 +34,8 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 !.env.example
+# The local API address for `next dev` only (not secret; production reads NEXT_PUBLIC_API_URL from the host).
+!.env.development
 
 # vercel
 .vercel

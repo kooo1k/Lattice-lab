@@ -14,23 +14,23 @@
  "stats": [
   {
    "name": "Monday-gap beta",
-   "value": 1.4085820428472848,
+   "value": 1.4096481947419925,
    "ci": [
-    0.8076502383215899,
-    1.4909876767529429
+    1.285139630144182,
+    1.5341567593398031
    ],
-   "p": 3.1700315107571536e-10,
-   "q": 3.1700315107571536e-10
+   "p": 1.1294922210449632e-10,
+   "q": 1.1294922210449632e-10
   },
   {
    "name": "Walk-forward MSE gain over pre-open persistence",
-   "value": -0.0015281120460806305,
+   "value": -0.0013857212625558064,
    "ci": [
-    -0.0031899638986352514,
-    3.658814470585252e-06
+    -0.0028984995710362254,
+    7.291575888640121e-06
    ],
-   "p": 0.9268158565300236,
-   "q": 0.9268158565300236
+   "p": 0.9290184334653643,
+   "q": 0.9290184334653643
   },
   {
    "name": "Incremental-link placebo p",
@@ -41,7 +41,7 @@
   },
   {
    "name": "Incremental-direction hit rate",
-   "value": 0.3333333333333333,
+   "value": 0.5,
    "ci": null,
    "p": null,
    "q": null
@@ -66,6 +66,16 @@
    "ci": null,
    "p": null,
    "q": null
+  },
+  {
+   "name": "Monday-gap beta (stationary bootstrap percentile)",
+   "value": 1.4096481947419925,
+   "ci": [
+    0.8042187279472511,
+    1.490002542079943
+   ],
+   "p": null,
+   "q": null
   }
  ],
  "payload": {
@@ -85,13 +95,13 @@
      "group": "weekend"
     },
     {
-     "x": 0.00897023818110343,
+     "x": 0.0077584147918263735,
      "y": 0.010470026192367587,
      "group": "weekend"
     },
     {
      "x": 0.020154678875108134,
-     "y": 0.027279845368629374,
+     "y": 0.03118537398178467,
      "group": "weekend"
     },
     {
@@ -106,7 +116,7 @@
     },
     {
      "x": 0.017392718145297525,
-     "y": 0.0060350411082636946,
+     "y": 0.004840755762755444,
      "group": "weekend"
     },
     {
@@ -148,11 +158,11 @@
    "fits": [
     {
      "group": "weekend",
-     "slope": 1.4085820428472848,
-     "intercept": 0.007885584155200173,
+     "slope": 1.4096481947419925,
+     "intercept": 0.008194955295477185,
      "ci": [
-      0.8076502383215899,
-      1.4909876767529429
+      1.285139630144182,
+      1.5341567593398031
      ]
     }
    ]
@@ -176,7 +186,7 @@
    {
     "name": "incremental prediction",
     "ok": false,
-    "detail": "Tests beta=1, not zero; forecasts must beat holding the pre-open price. Max of three prespecified p-values gates the conjunction; no cross-study FDR claim."
+    "detail": "The primary 95% slope interval uses Bartlett Newey–West with finite-sample correction and normal critical values, consistent with the test of beta=1. The paired bootstrap percentile interval is a separate sensitivity check and can be asymmetric. Forecasts must beat holding the pre-open price. Max of three prespecified p-values gates the conjunction; no cross-study FDR claim."
    },
    {
     "name": "weak dependence and shift-invariant null",
@@ -191,15 +201,9 @@
    "endpoint": "/rwas/{id}/market_chart",
    "fetchedAt": "2026-12-11T14:31:00Z",
    "asOf": "2026-12-11T12:00:00Z",
-   "cleaning": [
-    {
-     "kind": "outlier_cap",
-     "count": 8,
-     "detail": "Capped 8 extreme price outlier(s) on NVDAx exceeding 5.0 trailing MADs (window=30)."
-    }
-   ],
+   "cleaning": [],
    "sample": true
   }
  ],
- "pythonSnippet": "import numpy as np\nfrom lattice_quant.weekend_gap import weekend_evidence\nevidence = weekend_evidence(np.column_stack([weekend_return, monday_gap]), 8)\nprint(evidence.beta, evidence.beta_ci, evidence.gain, evidence.gain_ci)"
+ "pythonSnippet": "import numpy as np\nfrom lattice_quant.weekend_gap import weekend_evidence\nevidence = weekend_evidence(np.column_stack([weekend_return, monday_gap]), 8)\nprint(evidence.beta, evidence.beta_ci, evidence.beta_percentile_ci, evidence.gain, evidence.gain_ci)"
 }
