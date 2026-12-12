@@ -197,6 +197,24 @@ class StudyEvaluator:
         range_from_iso: str,
         range_to_iso: str,
     ) -> ModelContext:
+        if model.definition.id == "weekend_gap":
+            asset = str(params["asset"]).strip()
+            instrument, _ = provider.resolve_instrument(asset)
+            if instrument.asset_class != "tokenized_stock":
+                raise ApiError(400, "invalid_params", "Weekend gap requires a tokenized stock")
+            series = provider.load_or_fetch_series(
+                instrument.id, field="price", freq="1h", start=start_dt, end=end_dt, fill_gaps=False,
+            )
+            if len(series.points) < 3:
+                raise ApiError(422, "insufficient_data", "Weekend gap requires at least 12 complete weekends")
+            # DA-28 extracts the close, pre-open and opening proxy from observed intraday prices.
+            index = pd.to_datetime([stamp for stamp, _ in series.points], utc=True)
+            prices = pd.Series([value for _, value in series.points], index=index, dtype=float)
+            return ModelContext(
+                inputs={instrument.id: prices}, params={**params, "asset": instrument.id},
+                range_from=range_from_iso, range_to=range_to_iso, provenance=[series.provenance],
+            )
+
         instrument_inputs = [inp for inp in model.definition.inputs if inp.kind == "instrument"]
         requested_inst_ids: list[str] = []
         for inp in instrument_inputs:

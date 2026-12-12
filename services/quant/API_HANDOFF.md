@@ -102,37 +102,13 @@ percent all-in average execution shortfall, including the pool fee. The pane
 reports base-token capacities, not USD. The intervals are conditional exact
 model values, not confidence in future execution. No model fetches tick data.
 
-The quant engine and DA-28 extraction are implemented. The shared API evaluator
-currently fetches every instrument at `freq="1d"` and converts it to daily
-changes. `weekend_gap` needs raw intraday prices, so this generic path cannot
-evaluate it. Feeding daily changes into the model correctly fails validation.
+## HL-07 weekend-gap hourly context
 
-The required API-owner change is a `weekend_gap` branch at the beginning of
-`StudyEvaluator._build_context` in `services/api/app/studies.py`:
-
-```python
-if model.definition.id == "weekend_gap":
-    asset = str(params["asset"])
-    series = provider.load_or_fetch_series(
-        asset, field="price", freq="1h", start=start_dt, end=end_dt,
-    )
-    prices = pd.Series(
-        [value for _, value in series.points],
-        index=pd.to_datetime([stamp for stamp, _ in series.points], utc=True),
-        dtype=float,
-    )
-    return ModelContext(
-        inputs={asset: prices}, params=params,
-        range_from=range_from_iso, range_to=range_to_iso,
-        provenance=[series.provenance],
-    )
-```
-
-The existing API test that uses `weekend_gap` as an *unimplemented* fixture
-fallback should then verify the computed hourly result instead: 14 complete
-weekends on the recorded 100-day NVDAx snapshot, six held-out forecasts,
-`conditional` verdict, CoinGecko source provenance and nonempty bootstrap CIs.
-DA-28 calendar/fallback behaviour is covered in the quant reference tests.
+`/studies/run` loads observed hourly tokenized-stock prices with gap filling
+disabled. The quant model applies DA-28 to those prices in the requested range.
+DA-28 targets 09:35 ET and reports its first-observation fallback when the
+hourly feed lacks an exact print. The recorded NVDAx run uses 14 complete
+weekends and returns a conditional verdict with bootstrap intervals.
 
 Universe jobs operate on every series supplied in ModelContext. The generic API
 can bind the default x/y pair; a larger universe requires the API owner to load
