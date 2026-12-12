@@ -385,3 +385,23 @@ th { color: var(--dim); font-weight: 400; }
 .insp-layers .tab:hover { color: var(--text); }
 .insp-layers .tab:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .inspector .insp-close { opacity: 1; }
+
+/* Number view (VW-06) */
+.num-grid { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.num-tile { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: #0f151b; min-width: 0; }
+.num-label { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.num-value { font-family: var(--sans); font-variant-numeric: tabular-nums; font-weight: 600; font-size: 22px; line-height: 1.2; margin: 2px 0 4px; color: var(--text); }
+.num-meta { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.num-reading { font-size: 11px; color: var(--text-2); margin-top: 2px; }
+.num-strip { display: block; width: 100%; height: 18px; margin: 2px 0 4px; }
+.strip-track { stroke: #253140; stroke-width: 2; }
+.strip-zero { stroke: var(--muted); stroke-width: 1; }
+.strip-ci { stroke: var(--blue); stroke-width: 4; stroke-linecap: round; }
+.strip-est { stroke: var(--text); stroke-width: 2; }
+.num-grid.hero { grid-template-columns: 1fr; margin: 0 0 12px; }
+.num-grid.hero .num-value { font-size: 34px; }
+.seg { align-self: flex-start; width: max-content; display: inline-flex; border: 1px solid var(--border-2); border-radius: 6px; overflow: hidden; margin: 6px 0 2px; }
+.seg-btn { background: transparent; border: 0; color: var(--muted); font-size: 11px; padding: 3px 10px; cursor: pointer; }
+.seg-btn + .seg-btn { border-left: 1px solid var(--border-2); }
+.seg-btn[aria-pressed='true'] { background: #1e2a36; color: var(--text); }
+.seg-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }

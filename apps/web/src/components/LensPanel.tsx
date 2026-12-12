@@ -3,7 +3,9 @@
 // Lens panel (BL-07): one tab per lens study in the workspace; each recomputes on the selected range.
 import type { StudyResult } from '@contracts';
 import { formatDay } from '@/lib/time';
+import { useState } from 'react';
 import { LensPlot } from './LensPlot';
+import { NumberView } from './NumberView';
 import { ProvenanceLine, StatList, VerdictBadge } from './StudyResultView';
 
 export type LensRun = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
@@ -82,6 +84,8 @@ function LensError({ message }: { message: string }) {
 }
 
 function LensResult({ result, selected, onInspect }: { result: StudyResult; selected: boolean; onInspect?: () => void }) {
+  // VW-06: the same result as stat tiles. Kept per lens panel, so it holds while switching tabs.
+  const [view, setView] = useState<'chart' | 'numbers'>('chart');
   if (result.payload.kind !== 'lens') return <div className="lens-error">This study returned a {result.payload.kind}, not a lens.</div>;
   const p = result.payload;
   return (
@@ -98,8 +102,21 @@ function LensResult({ result, selected, onInspect }: { result: StudyResult; sele
       <div className="mono muted small">
         {selected ? 'selected range' : 'full window'} · computed on {formatDay(result.range.from, false)} → {formatDay(result.range.to)}
       </div>
-      <LensPlot payload={p} height={p.lens === 'surface3d' ? 340 : 330} />
-      <StatList stats={result.stats} />
+      <div className="seg" role="group" aria-label="View">
+        {(['chart', 'numbers'] as const).map((v) => (
+          <button key={v} type="button" className="seg-btn" aria-pressed={view === v} onClick={() => setView(v)}>
+            {v === 'chart' ? 'Chart' : 'Numbers'}
+          </button>
+        ))}
+      </div>
+      {view === 'chart' ? (
+        <>
+          <LensPlot payload={p} height={p.lens === 'surface3d' ? 340 : 330} />
+          <StatList stats={result.stats} />
+        </>
+      ) : (
+        <NumberView stats={result.stats} />
+      )}
       {result.method.assumptions.length > 0 && (
         <ul className="assumptions small">
           {result.method.assumptions.map((a) => (

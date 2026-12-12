@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { fmtCi, fmtNum, fmtP } from '@/lib/format';
 import { explain, headline, pythonWithContext, question, seriesGlance, sourceName, type LooseStat } from '@/lib/inspector';
 import { formatClock, formatDay } from '@/lib/time';
+import { NumberView } from './NumberView';
 import { VerdictBadge } from './StudyResultView';
 
 export type InspectTarget =
@@ -100,16 +101,7 @@ export function Inspector({
 export function HeadlineNumber({ r }: { r: StudyResult }) {
   const h = headline(r);
   if (!h) return <div className="muted">This result has no headline number; see Prove for everything it returned.</div>;
-  return (
-    <div className="insp-headline">
-      <div className="insp-hl-label">{h.name}</div>
-      <div className="insp-hl-value">{fmtNum(h.value)}</div>
-      <div className="mono small muted">
-        {[h.ci && `interval ${fmtCi(h.ci)}`, h.p != null && `p ${fmtP(h.p)}`, h.q != null && `q ${fmtP(h.q)}`].filter(Boolean).join(' · ') ||
-          'no interval or p value returned'}
-      </div>
-    </div>
-  );
+  return <NumberView hero stats={[h]} />;
 }
 
 function StudyGlance({ r }: { r: StudyResult }) {
