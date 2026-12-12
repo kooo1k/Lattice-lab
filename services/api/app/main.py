@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 
 from app.provider import ApiError, get_provider, is_fixture_mode
 from app.auth import router as auth_router
+from app.hypotheses import router as hypotheses_router
 from app.source_calls import source_feed
 from app.studies import catalogue_definitions, get_study_evaluator
 
@@ -31,6 +32,7 @@ app.add_middleware(
 )
 app.include_router(__import__("app.actions", fromlist=["actions_router"]).actions_router(app))
 app.include_router(auth_router)
+app.include_router(hypotheses_router)
 
 
 @app.exception_handler(ApiError)
@@ -115,16 +117,6 @@ def run_batch(body: dict[str, Any]):
     if not isinstance(raw_items, list):
         raise ApiError(400, "invalid_params", "Field 'items' must be a list")
     return [_evaluate_study_item(item) for item in raw_items]
-
-
-@app.post("/hypothesis/parse")
-def parse(body: dict[str, Any]):
-    return fixture("hypothesis_spec")
-
-
-@app.post("/hypothesis/run")
-def run_hypothesis(body: dict[str, Any]):
-    return fixture("hypothesis_result")
 
 
 @app.get("/portfolio/{wallet}")
