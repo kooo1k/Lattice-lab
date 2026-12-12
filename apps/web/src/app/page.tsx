@@ -116,7 +116,7 @@ export default function Landing() {
             </dl>
             <figcaption>
               {model.finding} {sample ? 'Recorded on sample data; ' : ''}
-              <Link href="/app">open the workstation</Link>.
+              <Link href="/app/weekend">open it in the workbench</Link>.
             </figcaption>
           </figure>
         </section>
@@ -157,7 +157,11 @@ export default function Landing() {
           </Feature>
         </section>
 
-        <section className="lp-strip lp-strip-3" aria-label="Where to start">
+        <section className="lp-strip" aria-label="Where to start">
+          <Link href="/app/weekend">
+            <b>Weekend gap</b>
+            <span>The NVIDIA model above, with its diagnostics</span>
+          </Link>
           <Link href="/app">
             <b>Macro liquidity</b>
             <span>BTC against the US 10Y real yield and bank reserves</span>
