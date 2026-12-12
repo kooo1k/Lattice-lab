@@ -1,10 +1,15 @@
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
+import pytest
 from fastapi.testclient import TestClient
-from lattice_contracts.models import HypothesisResult
+from lattice_contracts.models import HypothesisResult, StudyResult
+from lattice_data.recorded_fixtures import make_recorded_coingecko_adapter
 
 from app import actions
 from app.main import app
+from app.provider import DataProvider
+from app.studies import get_study_evaluator
 
 
 def test_blink_serves_saved_evidence_and_opens_same_result(tmp_path, monkeypatch):
@@ -33,3 +38,64 @@ def test_blink_serves_saved_evidence_and_opens_same_result(tmp_path, monkeypatch
     for path in (url, "/actions.json"):
         preflight = client.options(path, headers={"Origin": "https://dial.to", "Access-Control-Request-Method": "POST"})
         assert preflight.status_code == 204 and preflight.headers["access-control-allow-origin"] == "*"
+
+
+@pytest.mark.parametrize(("study_id", "params"), [
+    ("weekend_gap", {"asset": "nvdax"}),
+    ("model_fit", {"y": "nvda_monday_gap", "terms": ["weekend"], "estimator": "HAC", "hacLags": 3}),
+])
+def test_study_blink_round_trips_the_api_result(tmp_path, monkeypatch, study_id, params):
+    provider = DataProvider([make_recorded_coingecko_adapter()], fixture_mode=True)
+    monkeypatch.setattr("app.main.get_provider", lambda: provider)
+    monkeypatch.setattr(actions, "RESULT_DB", tmp_path / "results.sqlite3")
+    get_study_evaluator().clear_cache()
+    client = TestClient(app, base_url="https://api.lattice.test")
+    response = client.post("/studies/run", json={"studyId": study_id, "params": params,
+                                               "range": {"from": "2026-09-02", "to": "2026-12-11"}})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    result = StudyResult.model_validate(body)
+    share = client.post("/studies/share", json=body)
+    assert share.status_code == 201, share.text
+    result_id = share.json()["id"]
+    assert client.post("/studies/share", json=body).json() == share.json()
+    action_url = f"https://api.lattice.test/actions/study/{result_id}"
+    assert parse_qs(urlsplit(share.json()["blinkUrl"]).query)["action"] == [f"solana-action:{action_url}"]
+
+    response = client.get(action_url, headers={"Origin": "https://dial.to"})
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "*"
+    metadata = response.json()
+    assert metadata["title"] == result.params["label"]
+    assert "Verdict: conditional" in metadata["description"]
+    assert "Sample data." in metadata["description"] and "Data by CoinGecko API." in metadata["description"]
+    headline = f"R²: {result.payload.fit.r2:.4g}" if study_id == "model_fit" else f"Monday-gap beta: {result.stats[0].value:.4g}"
+    assert headline in metadata["description"]
+    button = metadata["links"]["actions"][0]
+    assert button["type"] == "external-link"
+    opened = client.post(button["href"]).json()
+    assert opened == {"type": "external-link", "externalLink": f"https://api.lattice.test/study-results/{result_id}"}
+    page = client.get(opened["externalLink"])
+    assert page.status_code == 200 and headline in page.text
+    assert f'href="/studies/shared/{result_id}"' in page.text
+    assert client.get(f"/studies/shared/{result_id}").json() == body
+    assert client.get(f"/actions/hypothesis/{result_id}").status_code == 404
+    assert client.get("/actions/study/study_missing").status_code == 404
+    preflight = client.options(action_url, headers={"Origin": "https://dial.to", "Access-Control-Request-Method": "POST"})
+    assert preflight.status_code == 204 and preflight.headers["access-control-allow-origin"] == "*"
+    assert {"pathPattern": "/study-results/*", "apiPath": "/actions/study/*"} in client.get("/actions.json").json()["rules"]
+
+
+def test_study_without_stats_can_be_shared_without_inventing_a_number(tmp_path, monkeypatch):
+    monkeypatch.setattr(actions, "RESULT_DB", tmp_path / "results.sqlite3")
+    client = TestClient(app, base_url="https://api.lattice.test")
+    root = Path(__file__).resolve().parents[3]
+    result = StudyResult.model_validate_json((root / "contracts/fixtures/study_weekend_gap.json").read_bytes())
+    result.stats.clear()
+    result.params["label"] = "<script>My study</script>"
+    response = client.post("/studies/share", json=result.model_dump(mode="json", by_alias=True))
+    assert response.status_code == 201
+    result_id = response.json()["id"]
+    assert "No computed headline number." in client.get(f"/actions/study/{result_id}").json()["description"]
+    page = client.get(f"/study-results/{result_id}")
+    assert "&lt;script&gt;My study&lt;/script&gt;" in page.text and "<script>" not in page.text

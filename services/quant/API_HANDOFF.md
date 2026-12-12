@@ -115,6 +115,11 @@ establish that assumption. `would_change` reports concrete failed/missing gates.
 The deterministic result ID hashes the spec and computed results. Persistence,
 HTTP endpoints and share/Blink links remain API responsibilities.
 
+To share an individual study, post the `StudyResult` from `/studies/run` as the
+body of `POST /studies/share`. The API saves the submitted snapshot and returns
+`id` and `blinkUrl`. The public Solana Action is `/actions/study/{id}`. Its button
+opens `/study-results/{id}`, with the full saved study at `/studies/shared/{id}`.
+
 ## HL-02: claim-type battery planning
 
 Pass a validated `HypothesisSpec` to `choose_battery(spec)`. This is deterministic

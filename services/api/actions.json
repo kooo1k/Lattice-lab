@@ -1,6 +1,8 @@
 {
   "rules": [
     {"pathPattern": "/results/*", "apiPath": "/actions/hypothesis/*"},
-    {"pathPattern": "/actions/hypothesis/*", "apiPath": "/actions/hypothesis/*"}
+    {"pathPattern": "/actions/hypothesis/*", "apiPath": "/actions/hypothesis/*"},
+    {"pathPattern": "/study-results/*", "apiPath": "/actions/study/*"},
+    {"pathPattern": "/actions/study/*", "apiPath": "/actions/study/*"}
   ]
 }
