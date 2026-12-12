@@ -181,3 +181,29 @@ def test_get_onchain_screen_endpoint_contract(monkeypatch: pytest.MonkeyPatch) -
     sr_rwa = StudyResult.model_validate(res_rwa.json())
     assert sr_rwa.params["quoteTokenPreset"] == "rwa_stock"
     assert len(sr_rwa.payload.data["rows"]) > 0
+
+    # Also listed in GET /studies and executable via POST /studies/run
+    cat_res = api_client.get("/studies")
+    assert cat_res.status_code == 200
+    assert any(d["id"] == "onchain_screen" for d in cat_res.json())
+
+    run_res = api_client.post(
+        "/studies/run",
+        json={
+            "studyId": "onchain_screen",
+            "params": {
+                "minLiquidityUsd": 10000,
+                "excludeHoneypots": "true",
+                "quoteTokenPreset": "rwa_stock",
+            },
+            "range": {"from": "2026-12-01T00:00:00Z", "to": "2026-12-12T00:00:00Z"},
+        },
+    )
+    assert run_res.status_code == 200
+    sr_post = StudyResult.model_validate(run_res.json())
+    assert sr_post.study_id == "onchain_screen"
+    assert sr_post.payload.kind == "lens"
+    assert sr_post.payload.lens == "table"
+    assert sr_post.range.from_ == "2026-12-01T00:00:00Z"
+    assert len(sr_post.payload.data["rows"]) > 0
+

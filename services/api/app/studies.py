@@ -21,6 +21,7 @@ from lattice_contracts.models import (
     CleaningStep,
     Instrument,
     Provenance,
+    Range,
     Series,
     StudyDef,
     StudyInput,
@@ -54,6 +55,34 @@ _DEFAULT_UNIVERSE_MEMBERS: tuple[str, ...] = (
 _LEVEL_REGRESSION_STUDY_IDS: frozenset[str] = frozenset(
     {"adf_residuals", "cointegration"}
 )
+
+ONCHAIN_SCREEN_DEF = StudyDef(
+    id="onchain_screen",
+    name="On-chain Solana pool screen",
+    category="onchain",
+    placement="lens",
+    question="Which Solana DEX pools pass liquidity, age, concentration and honeypot checks?",
+    method="CoinGecko megafilter; SPL token info; 24h sell-flow verification",
+    inputs=[
+        StudyInput(name="minLiquidityUsd", kind="number", default=10000),
+        StudyInput(name="minAgeHours", kind="number", default=0),
+        StudyInput(name="maxTop10Pct", kind="number", default=0),
+        StudyInput(
+            name="excludeHoneypots",
+            kind="choice",
+            default="true",
+            options=["true", "false"],
+        ),
+        StudyInput(
+            name="quoteTokenPreset",
+            kind="choice",
+            default="any",
+            options=["any", "rwa_stock"],
+        ),
+    ],
+)
+
+_API_SERVER_STUDY_DEFS: tuple[StudyDef, ...] = (ONCHAIN_SCREEN_DEF,)
 
 
 def _is_yield_rate(inst: Instrument) -> bool:
@@ -91,6 +120,12 @@ def catalogue_definitions(
         seen.add(raw_def.id)
         defs.append(_enrich_study_def(raw_def))
 
+    for srv_def in _API_SERVER_STUDY_DEFS:
+        if srv_def.id in seen:
+            continue
+        seen.add(srv_def.id)
+        defs.append(_enrich_study_def(srv_def))
+
     for extra in extra_defs or []:
         if extra.id in seen:
             continue
@@ -124,7 +159,7 @@ class StudyEvaluator:
             self._cache.clear()
 
     def registered_ids(self) -> set[str]:
-        return {d.id for d in catalogue()}
+        return {d.id for d in catalogue()} | {d.id for d in _API_SERVER_STUDY_DEFS}
 
     def run(
         self,
@@ -136,6 +171,13 @@ class StudyEvaluator:
     ) -> StudyResult:
         if not study_id:
             raise ApiError(400, "invalid_params", "Field 'studyId' is required")
+
+        if study_id == "onchain_screen":
+            return self._run_onchain_screen(
+                provider,
+                raw_params=raw_params,
+                raw_range=raw_range,
+            )
 
         try:
             model = get_registered_model(study_id)
@@ -429,6 +471,91 @@ class StudyEvaluator:
             range_to=range_to_iso,
             provenance=provenance_list,
         )
+
+    def _run_onchain_screen(
+        self,
+        provider: DataProvider,
+        *,
+        raw_params: dict[str, Any] | None,
+        raw_range: dict[str, Any] | None,
+    ) -> StudyResult:
+        if raw_params is not None and not isinstance(raw_params, dict):
+            raise ApiError(400, "invalid_params", "Field 'params' must be an object")
+        p = dict(raw_params or {})
+
+        def _opt_float(*keys: str) -> float | None:
+            for k in keys:
+                if k in p and p[k] is not None and p[k] != "":
+                    try:
+                        v = float(p[k])
+                    except (TypeError, ValueError) as exc:
+                        raise ApiError(400, "invalid_params", f"Parameter {k!r} must be numeric") from exc
+                    if v < 0.0:
+                        raise ApiError(400, "invalid_params", f"Parameter {k!r} must be >= 0")
+                    return v
+            return None
+
+        raw_preset = p.get("quoteTokenPreset", p.get("quote_token_preset"))
+        preset_str = str(raw_preset).strip() if raw_preset is not None else ""
+        preset = None if preset_str in ("", "any", "none", "null") else preset_str
+
+        min_liq = _opt_float("minLiquidityUsd", "min_liquidity_usd")
+        min_age = _opt_float("minAgeHours", "min_age_hours")
+        max_t10 = _opt_float("maxTop10Pct", "max_top10_pct")
+        if min_age == 0.0:
+            min_age = None
+        if max_t10 == 0.0:
+            max_t10 = None
+
+        raw_excl = p.get("excludeHoneypots", p.get("exclude_honeypots", True))
+        if isinstance(raw_excl, bool):
+            exclude_hp = raw_excl
+        else:
+            exclude_hp = str(raw_excl).strip().lower() not in ("false", "0", "no")
+
+        range_override: Range | None = None
+        if isinstance(raw_range, dict) and raw_range.get("from") and raw_range.get("to"):
+            s_dt = parse_query_timestamp(str(raw_range["from"]), is_end=False)
+            e_dt = parse_query_timestamp(str(raw_range["to"]), is_end=True)
+            if s_dt is not None and e_dt is not None:
+                if s_dt > e_dt:
+                    raise ApiError(400, "invalid_range", "range.from must be <= range.to")
+                range_override = Range(from_=format_iso_utc(s_dt), to=format_iso_utc(e_dt))
+
+        effective_min_liq = min_liq if min_liq is not None else (0.0 if preset else 10_000.0)
+        cache_key = json.dumps(
+            {
+                "fixture": provider.fixture_mode,
+                "studyId": "onchain_screen",
+                "minLiq": effective_min_liq,
+                "minAge": min_age,
+                "maxT10": max_t10,
+                "exclHp": exclude_hp,
+                "preset": preset,
+                "range": range_override.model_dump(by_alias=True) if range_override else None,
+            },
+            sort_keys=True,
+        )
+        with self._lock:
+            cached = self._cache.get(cache_key)
+            if cached is not None:
+                return cached.model_copy(deep=True)
+
+        result = provider.screen_onchain(
+            min_liquidity_usd=effective_min_liq,
+            min_age_hours=min_age,
+            max_top10_pct=max_t10,
+            exclude_honeypots=exclude_hp,
+            quote_token_preset=preset,
+        )
+        if range_override is not None:
+            result = result.model_copy(update={"range": range_override})
+
+        with self._lock:
+            if len(self._cache) >= self._max_cache_entries:
+                self._cache.pop(next(iter(self._cache)), None)
+            self._cache[cache_key] = result.model_copy(deep=True)
+        return result
 
 
 _EVALUATOR = StudyEvaluator()
