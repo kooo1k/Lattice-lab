@@ -77,11 +77,11 @@ export function WalletButton() {
               ) : (
                 <div className="wallet-empty">
                   No Solana wallet found in this browser. Install{' '}
-                  <a href="https://phantom.com/download" target="_blank" rel="noreferrer">
+                  <a href="https://phantom.com/download" target="_blank" rel="noopener noreferrer">
                     Phantom
                   </a>{' '}
                   or{' '}
-                  <a href="https://solflare.com/download" target="_blank" rel="noreferrer">
+                  <a href="https://solflare.com/download" target="_blank" rel="noopener noreferrer">
                     Solflare
                   </a>
                   , then reload.

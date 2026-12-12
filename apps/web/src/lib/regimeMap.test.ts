@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { StudyResult } from '@contracts';
-import { byEvidence, cellKey, correctionSummary, closest, compassAssets, compassCsv, compassTable, quadrant, significant, type CompassPoint } from './compass';
+import { byEvidence, cellKey, correctionSummary, closest, regimeMapAssets, regimeMapCsv, regimeMapTable, quadrant, significanceNote, significant, type RegimeMapPoint } from './regimeMap';
 
 const result = {
   params: { driver: 'us10y_real', series: 'btc,sol' },
   payload: {
     kind: 'lens',
     lens: 'table',
-    title: 'Market compass',
+    title: 'Market regime map',
     data: {
       // A column the page does not know, and a different order, must not matter.
       columns: ['asset', 'window', 'offsetDays', 'asOf', 'extra', 'beta', 'betaLo', 'betaHi', 'betaP', 'betaQ', 'correlation', 'corrLo', 'corrHi', 'corrP', 'corrQ', 'volatilityPercentile'],
@@ -21,9 +21,9 @@ const result = {
   },
 } as unknown as StudyResult;
 
-describe('regime compass', () => {
-  it('reads the compass table by asset, window and offset', () => {
-    const t = compassTable(result);
+describe('regime map', () => {
+  it('reads the regime map table by asset, window and offset', () => {
+    const t = regimeMapTable(result);
     expect(t.size).toBe(3);
     expect(t.get(cellKey('sol', 60, 0))).toEqual({
       beta: { value: -0.05, lo: -0.17, hi: 0.07, p: 0.4, q: 0.97 },
@@ -34,8 +34,8 @@ describe('regime compass', () => {
     expect(t.get(cellKey('sol', 60, 30))?.beta).toEqual({ value: 0.1, lo: null, hi: null, p: null, q: null });
     expect(t.get(cellKey('btc', 60, 0))?.corr).toBeNull();
     expect(t.get(cellKey('sol', 120, 0))).toBeUndefined();
-    expect(compassTable(null).size).toBe(0);
-    expect(compassAssets(result)).toEqual(['btc', 'sol']);
+    expect(regimeMapTable(null).size).toBe(0);
+    expect(regimeMapAssets(result)).toEqual(['btc', 'sol']);
   });
 
   it('labels quadrants against fixed lines and flags significance at q < 0.05', () => {
@@ -46,7 +46,7 @@ describe('regime compass', () => {
     expect(significant(null)).toBe(false);
   });
 
-  const pt = (id: string, corr: number, beta: number, q: number | null): CompassPoint => ({
+  const pt = (id: string, corr: number, beta: number, q: number | null): RegimeMapPoint => ({
     id,
     symbol: id.toUpperCase(),
     name: id,
@@ -59,7 +59,7 @@ describe('regime compass', () => {
     const pts = [pt('a', 0.9, -0.5, 0.2), pt('b', 0.85, -0.45, 0.001), pt('c', 0.1, 0.3, null), pt('d', 0.8, -0.6, 0.04)];
     expect([...pts].sort(byEvidence).map((p) => p.id)).toEqual(['b', 'd', 'a', 'c']);
     expect(closest(pts, 'a', { x: 1, y: 1 }, 2).map((p) => p.id)).toEqual(['b', 'd']);
-    const csv = compassCsv([pts[1]], 'us10y_real', 60).split('\n');
+    const csv = regimeMapCsv([pts[1]], 'us10y_real', 60).split('\n');
     expect(csv[0]).toBe('asset,class,correlation_to_btc_60,corr_lo,corr_hi,beta_to_us10y_real_60,beta_lo,beta_hi,beta_p,beta_q');
     expect(csv[1]).toBe('B,Crypto major,0.85,,,-0.45,,,,0.001');
   });
@@ -71,8 +71,17 @@ describe('regime compass', () => {
       { beta: e(0.5) },
       { beta: e(null) },
       { beta: null },
-    ] as unknown as CompassPoint[];
+    ] as unknown as RegimeMapPoint[];
     expect(correctionSummary(pts)).toEqual({ tested: 2, passing: 0 });
-    expect(correctionSummary([...pts, { beta: e(0.01) }] as unknown as CompassPoint[])).toEqual({ tested: 3, passing: 1 });
+    expect(correctionSummary([...pts, { beta: e(0.01) }] as unknown as RegimeMapPoint[])).toEqual({ tested: 3, passing: 1 });
+  });
+});
+
+describe('significance note', () => {
+  it('says in one line how many assets survive the correction', () => {
+    expect(significanceNote({ tested: 17, passing: 3 }, 60)).toBe('3 of 17 assets stay significant after correcting for 17 tests at the 60-day window (q < 0.05).');
+    expect(significanceNote({ tested: 17, passing: 1 }, 30)).toContain('1 of 17 assets stays significant');
+    expect(significanceNote({ tested: 17, passing: 0 }, 60)).toBe('No asset passes after correcting for 17 tests at the 60-day window.');
+    expect(significanceNote({ tested: 0, passing: 0 }, 60)).toBe('');
   });
 });

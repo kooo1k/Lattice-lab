@@ -109,7 +109,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const { doc, dispatch, reset, restored, storageError } = useWorkspace(workspaceId, entry?.name ?? workspaceId, entry ? reg : null);
   const selection = doc?.selection ?? null;
 
-  // A hand-off from another page (the compass's "Open in workstation"): ?y=…&x=… sets the model once, then the
+  // A hand-off from another page (the regime map's "Open in workstation"): ?y=…&x=… sets the model once, then the
   // query is dropped so a reload keeps the saved workspace.
   const handedOff = useRef(false);
   useEffect(() => {

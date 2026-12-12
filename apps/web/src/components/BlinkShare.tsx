@@ -7,7 +7,7 @@
 import type { HypothesisResult } from '@contracts';
 import { useEffect, useRef, useState } from 'react';
 import { api, describeError } from '@/lib/api';
-import { actionUrlOf, isLocalAction, parseAction, type ActionPreview } from '@/lib/blink';
+import { actionUrlOf, httpUrl, isLocalAction, parseAction, type ActionPreview } from '@/lib/blink';
 import { VERDICT } from '@/lib/format';
 
 type Preview = { status: 'loading' } | { status: 'ok'; preview: ActionPreview } | { status: 'error'; error: string };
@@ -15,6 +15,7 @@ type Preview = { status: 'loading' } | { status: 'ok'; preview: ActionPreview } 
 /** The Blink link of a saved result and a preview of what it displays. */
 export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
   const action = actionUrlOf(blinkUrl);
+  const openable = httpUrl(blinkUrl);
   const [preview, setPreview] = useState<Preview>({ status: 'loading' });
   const [copied, setCopied] = useState<string | null>(null);
 
@@ -51,9 +52,11 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
           <button type="button" className="wb-ctl" onClick={copy}>
             Copy
           </button>
-          <a className="wb-ctl" href={blinkUrl} target="_blank" rel="noopener noreferrer">
-            Open
-          </a>
+          {openable && (
+            <a className="wb-ctl" href={openable} target="_blank" rel="noopener noreferrer">
+              Open
+            </a>
+          )}
         </span>
       </label>
       <span className="small dim" aria-live="polite">

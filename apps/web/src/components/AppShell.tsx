@@ -31,7 +31,7 @@ function Logo() {
 
 /** Pages that sit beside the workspaces in the header. */
 const PAGES = [
-  { href: '/app/compass', label: 'Compass' },
+  { href: '/app/regime-map', label: 'Regime map' },
   { href: '/lab', label: 'Hypothesis lab' },
 ] as const;
 

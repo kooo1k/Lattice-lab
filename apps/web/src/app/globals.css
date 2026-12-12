@@ -756,7 +756,7 @@ th { color: var(--dim); font-weight: 400; }
 .mp-clean-row span:last-child { color: var(--text); }
 .mp-clean .wb-link { align-self: flex-start; font-size: 11.5px; }
 
-/* ---------- Regime compass (v2) ---------- */
+/* ---------- Regime map (v2) ---------- */
 .cmp { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; }
 .cmp-main { min-width: 0; overflow-y: auto; padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 12px; }
 .cmp-intro { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }

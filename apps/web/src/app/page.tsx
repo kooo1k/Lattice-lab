@@ -38,7 +38,7 @@ export default async function Landing() {
         </Link>
         <nav aria-label="Product">
           <Link href="/app">Workstation</Link>
-          <Link href="/app/compass">Compass</Link>
+          <Link href="/app/regime-map">Regime map</Link>
           <Link href="/lab">Hypothesis lab</Link>
         </nav>
         <Link href="/app" className="wb-run lp-cta-sm">
@@ -144,8 +144,8 @@ export default async function Landing() {
             <b>Macro liquidity</b>
             <span>BTC against the US 10Y real yield and bank reserves</span>
           </Link>
-          <Link href="/app/compass">
-            <b>Regime compass</b>
+          <Link href="/app/regime-map">
+            <b>Regime map</b>
             <span>Every asset by its link to BTC and to real yields</span>
           </Link>
           <Link href="/app/onchain">
