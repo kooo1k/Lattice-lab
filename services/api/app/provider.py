@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -87,6 +91,12 @@ class DataProvider:
         self._store = store
         self.snapshot_at = snapshot_at
         self.source_calls = SourceCalls(snapshot_at=snapshot_at)
+        self._series_cache_lock = threading.Lock()
+        self._series_cache_ttl_seconds = 300.0
+        self._series_cache: dict[
+            tuple[str, str, str, bool],
+            tuple[float, datetime, datetime, Series],
+        ] = {}
         self._instrument_map: dict[str, tuple[Instrument, Adapter]] = {}
         for adapter in self._adapters:
             if isinstance(adapter, (CoinGeckoAdapter, FredAdapter)):
@@ -136,6 +146,58 @@ class DataProvider:
             )
         return found
 
+    def _get_cached_series(
+        self,
+        instrument_id: str,
+        field: FieldName,
+        freq: Freq,
+        start: datetime,
+        end: datetime,
+        fill_gaps: bool,
+    ) -> Series | None:
+        key = (instrument_id, field, freq, fill_gaps)
+        now_mono = time.monotonic()
+        with self._series_cache_lock:
+            entry = self._series_cache.get(key)
+        if entry is None:
+            return None
+        stored_at, cov_start, cov_end, cached = entry
+        if (now_mono - stored_at) > self._series_cache_ttl_seconds:
+            return None
+        covers_end = cov_end >= end or (freq == "1d" and cov_end.date() >= end.date())
+        if not (cov_start <= start and covers_end):
+            return None
+        sliced_points = [
+            pt
+            for pt in cached.points
+            if start <= datetime.fromisoformat(pt[0].replace("Z", "+00:00")).astimezone(UTC) <= end
+        ]
+        if not sliced_points:
+            return None
+        copied = cached.model_copy(deep=True)
+        copied.points = sliced_points
+        return copied
+
+    def _put_cached_series(
+        self,
+        series: Series,
+        *,
+        start: datetime,
+        end: datetime,
+        fill_gaps: bool,
+    ) -> None:
+        if not series.points:
+            return
+        key = (series.instrument_id, series.field, series.freq, fill_gaps)
+        now_mono = time.monotonic()
+        with self._series_cache_lock:
+            existing = self._series_cache.get(key)
+            if existing is not None and (now_mono - existing[0]) <= self._series_cache_ttl_seconds:
+                _, prev_start, prev_end, prev_series = existing
+                if prev_start <= start and prev_end >= end and len(prev_series.points) >= len(series.points):
+                    return
+            self._series_cache[key] = (now_mono, start, end, series.model_copy(deep=True))
+
     def load_or_fetch_series(
         self,
         instrument_id: str,
@@ -149,6 +211,11 @@ class DataProvider:
     ) -> Series:
         """Load cleaned storage or fetch exact adapter observations for a point-in-time study."""
         inst, adapter = self.resolve_instrument(instrument_id)
+        if not observed_only:
+            mem_hit = self._get_cached_series(inst.id, field, freq, start, end, fill_gaps)
+            if mem_hit is not None:
+                return mem_hit
+
         gap_only_cfg = CleaningConfig(
             fill_gaps=True,
             cap_outliers=False,
@@ -159,9 +226,9 @@ class DataProvider:
                 and self._store.covers_range(inst.id, field, freq, start, end)):
             stored = self._store.load_series(inst.id, field, freq, start, end)
             if stored is not None:
-                if fill_gaps:
-                    return clean_series(stored, instrument=inst, config=gap_only_cfg)
-                return stored
+                result = clean_series(stored, instrument=inst, config=gap_only_cfg) if fill_gaps else stored
+                self._put_cached_series(result, start=start, end=end, fill_gaps=fill_gaps)
+                return result
 
         try:
             raw_series = adapter.fetch(
@@ -196,9 +263,9 @@ class DataProvider:
         if self._store is not None and cleaned.points:
             self._store.put_series(cleaned, requested_start=start, requested_end=end)
 
-        if fill_gaps:
-            return clean_series(cleaned, instrument=inst, config=gap_only_cfg)
-        return cleaned
+        result = clean_series(cleaned, instrument=inst, config=gap_only_cfg) if fill_gaps else cleaned
+        self._put_cached_series(result, start=start, end=end, fill_gaps=fill_gaps)
+        return result
 
     def get_series(
         self,
@@ -242,16 +309,29 @@ class DataProvider:
                 f"Range 'from' ({start_dt.isoformat()}) must be <= 'to' ({end_dt.isoformat()})",
             )
 
-        return [
-            self.load_or_fetch_series(
+        if len(ids) == 1:
+            return [
+                self.load_or_fetch_series(
+                    ids[0],
+                    field=field_raw,  # type: ignore[arg-type]
+                    freq=freq_raw,  # type: ignore[arg-type]
+                    start=start_dt,
+                    end=end_dt,
+                )
+            ]
+
+        def _fetch_one(inst_id: str) -> Series:
+            return self.load_or_fetch_series(
                 inst_id,
                 field=field_raw,  # type: ignore[arg-type]
                 freq=freq_raw,  # type: ignore[arg-type]
                 start=start_dt,
                 end=end_dt,
             )
-            for inst_id in ids
-        ]
+
+        with ThreadPoolExecutor(max_workers=min(len(ids), 8)) as pool:
+            futures = [pool.submit(copy_context().run, _fetch_one, inst_id) for inst_id in ids]
+            return [fut.result() for fut in futures]
 
     def coingecko_adapter(self) -> CoinGeckoAdapter:
         for adapter in self._adapters:

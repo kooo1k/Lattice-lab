@@ -47,4 +47,27 @@ def warm_demo(provider: DataProvider, evaluator: StudyEvaluator) -> None:
                 evaluator.run(provider, study_id=item["studyId"], raw_params=item["params"], raw_range=item["range"])
         except ApiError as exc:
             logger.warning("Demo warmup %s unavailable (%s): %s", name, exc.code, exc.message)
+
+    # Warm daily price series for the Compass universe so Last and 1D columns serve from memory
+    compass_assets = [
+        inst.id
+        for inst in provider.instruments()
+        if inst.asset_class in {"crypto", "solana_token", "tokenized_stock", "tokenized_commodity"}
+    ]
+    if compass_assets:
+        as_of = provider.as_of().astimezone(UTC)
+        price_start = (as_of - timedelta(days=30)).replace(hour=0, minute=0, second=0, microsecond=0)
+        price_end = as_of.replace(hour=23, minute=59, second=59, microsecond=0)
+        try:
+            with source_feed("workstation", "Startup warmup: compassPrices"):
+                provider.get_series(
+                    ids_raw=",".join(compass_assets),
+                    field_raw="price",
+                    freq_raw="1d",
+                    from_raw=price_start.isoformat(),
+                    to_raw=price_end.isoformat(),
+                )
+        except ApiError as exc:
+            logger.warning("Demo warmup compassPrices unavailable (%s): %s", exc.code, exc.message)
+
     logger.info("Demo warmup finished in %.2fs", (datetime.now(UTC) - started).total_seconds())
