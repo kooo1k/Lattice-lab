@@ -27,6 +27,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(__import__("app.actions", fromlist=["actions_router"]).actions_router(app))
 
 
 @app.exception_handler(ApiError)
