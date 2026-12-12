@@ -63,8 +63,9 @@ def test_weekend_series_to_shared_model_blink(demo_client):
     assert all(price > 0 for _, price in series.points)
     gap = _run(demo_client, requests["weekendGap"])
     model = _run(demo_client, requests["weekendModel"])
-    assert gap.verdict == model.verdict == "conditional"
-    assert gap.stats[0].ci and len(gap.payload.data["points"]) == model.payload.fit.n == 14
+    assert gap.verdict == "not_significant"
+    assert model.verdict == "unstable"
+    assert gap.stats[0].ci and len(gap.payload.data["points"]) == model.payload.fit.n == 52
     assert model.payload.coefficients[1].estimate == pytest.approx(gap.stats[0].value)
     assert json.loads(model.params["seriesMetadata"])["weekend"]["unit"] == "%"
 
