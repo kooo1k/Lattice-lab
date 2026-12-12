@@ -29,6 +29,7 @@ import {
   type ModelRow,
   type Unit,
 } from '@/lib/modelFit';
+import { modelUnits, UNIT_SUFFIX } from '@/lib/units';
 import { formatDay } from '@/lib/time';
 import type { CenterView } from '@/lib/workspace';
 
@@ -95,7 +96,6 @@ export function ModelCentre({
   view,
   onView,
   result,
-  unit,
   state,
   banner,
   pools = false,
@@ -104,12 +104,12 @@ export function ModelCentre({
   pools?: boolean;
   onView: (v: CenterView) => void;
   result: StudyResult | null;
-  unit: Unit;
   state?: ReactNode;
   banner?: ReactNode;
 }) {
   const [linked, setLinked] = useState(true);
   const p = result?.payload.kind === 'model' ? (result.payload as ModelPayload) : null;
+  const u = useMemo(() => modelUnits(result), [result]);
   return (
     <div className="mf">
       <CenterTabs view={view} onView={onView} pools={pools}>
@@ -135,11 +135,11 @@ export function ModelCentre({
         (p && result ? (
           view === 'series' ? (
             <>
-              <Panes p={p} unit={unit} linked={linked} title={provenanceTitle(result.provenance)} />
-              <DiagnosticRow p={p} unit={unit} />
+              <Panes p={p} u={u} linked={linked} title={provenanceTitle(result.provenance)} />
+              <DiagnosticRow p={p} unit={u.y} />
             </>
           ) : (
-            <DataTable p={p} unit={unit} />
+            <DataTable p={p} u={u} />
           )
         ) : null)}
     </div>
@@ -153,7 +153,10 @@ const PANES = [
   { id: 'beta', weight: 0.9 },
 ] as const;
 
-function Panes({ p, unit, linked, title }: { p: ModelPayload; unit: Unit; linked: boolean; title: string }) {
+type Units = ReturnType<typeof modelUnits>;
+
+function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boolean; title: string }) {
+  const unit = u.y;
   const [ref, { w, h }] = useSize<HTMLDivElement>();
   const [hover, setHover] = useState<{ i: number; pane: number } | null>(null);
   const rows = p.series;
@@ -195,6 +198,8 @@ function Panes({ p, unit, linked, title }: { p: ModelPayload; unit: Unit; linked
   const crossPanes = (pane: number) => hover != null && (linked || hover.pane === pane);
   const firstBeta = rows.findIndex((r) => r.rollingBeta != null);
   const fmtV = (v: number | null | undefined) => fmtMove(v, unit);
+  const xUnit = reg ? u.x(reg.id) : unit;
+  const fmtX = (v: number | null | undefined) => fmtMove(v, xUnit);
 
   const path = (pts: [number, number][]) => pts.map(([a, b], i) => `${i ? 'L' : 'M'}${a.toFixed(1)},${b.toFixed(1)}`).join('');
   const band = (lo: (r: ModelRow) => number | null, hi: (r: ModelRow) => number | null, s: (v: number) => number) => {
@@ -208,7 +213,7 @@ function Panes({ p, unit, linked, title }: { p: ModelPayload; unit: Unit; linked
   };
   const titles = [
     <>
-      {reg?.label ?? 'Regressor'} <b style={{ color: C.x }}>{fmtV(reg ? row.x[reg.id] : null)}</b>
+      {reg?.label ?? 'Regressor'} <b style={{ color: C.x }}>{fmtX(reg ? row.x[reg.id] : null)}</b>
     </>,
     <>
       {p.spec.y} vs model, 95% prediction interval <span className="dim">actual</span> <b style={{ color: C.y }}>{fmtV(row.y)}</b> <span className="dim">fitted</span> <b style={{ color: C.fit }}>{fmtV(row.fitted)}</b>{' '}
@@ -255,7 +260,7 @@ function Panes({ p, unit, linked, title }: { p: ModelPayload; unit: Unit; linked
           height={h}
           role="img"
           tabIndex={0}
-          aria-label={`Four linked panes for ${formatDay(row.date)}: ${reg?.label ?? 'regressor'} ${fmtV(reg ? row.x[reg.id] : null)}, actual ${fmtV(row.y)}, fitted ${fmtV(row.fitted)}. Use the arrow keys to move the crosshair.`}
+          aria-label={`Four linked panes for ${formatDay(row.date)}: ${reg?.label ?? 'regressor'} ${fmtX(reg ? row.x[reg.id] : null)}, actual ${fmtV(row.y)}, fitted ${fmtV(row.fitted)}. Use the arrow keys to move the crosshair.`}
           onMouseMove={onMove}
           onMouseLeave={() => setHover(null)}
           onKeyDown={onKey}
@@ -284,7 +289,7 @@ function Panes({ p, unit, linked, title }: { p: ModelPayload; unit: Unit; linked
                   <g key={v}>
                     <line x1={M.l} x2={w - M.r} y1={s(v)} y2={s(v)} className={v === 0 ? 'mf-zero' : 'mf-grid'} />
                     <text x={w - M.r + 6} y={s(v) + 3.5} className="mf-tick">
-                      {fmtMove(v, unit, 0)}
+                      {fmtMove(v, xUnit, 0)}
                     </text>
                   </g>
                 ))}
@@ -511,7 +516,7 @@ function DiagnosticRow({ p, unit }: { p: ModelPayload; unit: Unit }) {
           <circle key={i} cx={fx(r.fitted)} cy={fy(r.stdResid!)} r={2.4} fill={outsideBand(r) ? C.out : r.regime === 'stressed' ? C.y : C.x} />
         ))}
         <text x={W / 2} y={H - 4} className="mf-tick" textAnchor="middle">
-          fitted, {unit === 'bp' ? 'bp' : '%'}
+          fitted{UNIT_SUFFIX[unit] ? `, ${UNIT_SUFFIX[unit]}` : ''}
         </text>
       </MiniCard>
       <MiniCard title="Shuffled timing" stat={placeboD?.p != null ? `p ${fmtP(placeboD.p)}` : `p ${fmtP(p.placebo.p)}`} pass={placeboD?.pass ?? null} label={`Fit under ${sh.length} shuffles of the timing, with the real fit`}>
@@ -530,7 +535,8 @@ function DiagnosticRow({ p, unit }: { p: ModelPayload; unit: Unit }) {
   );
 }
 
-function DataTable({ p, unit }: { p: ModelPayload; unit: Unit }) {
+function DataTable({ p, u }: { p: ModelPayload; u: Units }) {
+  const unit = u.y;
   return (
     <div className="mf-table-wrap">
       <table className="mt mf-table">
@@ -565,7 +571,7 @@ function DataTable({ p, unit }: { p: ModelPayload; unit: Unit }) {
               <td className="n">{fmtMove(r.y, unit)}</td>
               {p.spec.terms.map((t) => (
                 <td key={t.id} className="n">
-                  {t.role === 'regressor' ? fmtMove(r.x[t.id], unit) : fmtNum(r.x[t.id], 3)}
+                  {t.role === 'regressor' ? fmtMove(r.x[t.id], u.x(t.id)) : fmtNum(r.x[t.id], 3)}
                 </td>
               ))}
               <td className="n">{fmtMove(r.fitted, unit)}</td>
@@ -583,7 +589,8 @@ function DataTable({ p, unit }: { p: ModelPayload; unit: Unit }) {
 
 // ---------- right rail ----------
 
-export function ModelRail({ result, unit, name, sample, onInspect }: { result: StudyResult; unit: Unit; name: string; sample: boolean; onInspect: () => void }) {
+export function ModelRail({ result, name, sample, onInspect }: { result: StudyResult; name: string; sample: boolean; onInspect: () => void }) {
+  const unit = modelUnits(result).y;
   const p = result.payload as ModelPayload;
   const eq = equation(p);
   const v = result.verdict ? VERDICT[result.verdict] : null;

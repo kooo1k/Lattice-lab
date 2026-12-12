@@ -7,14 +7,16 @@ import type { StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError, describeError } from '@/lib/api';
 import { estimationOf } from '@/lib/model';
-import { modelRequest, type ModelTermSpec } from '@/lib/modelFit';
+import { modelRequest, withOutcomeLabel, type ModelTermSpec } from '@/lib/modelFit';
+import { seriesMetadata } from '@/lib/units';
 import type { ItemRef } from '@/lib/workspace';
 import { currentPair } from '@/lib/workspace';
 import type { SelectedRange } from './StackedChart';
 import sample from '../../../../contracts/fixtures/study_model_fit.json';
 
 /** The offline fallback: the example model the API ships, never shown as a live fit. */
-export const SAMPLE_MODEL = sample as unknown as StudyResult;
+const raw = sample as unknown as StudyResult;
+export const SAMPLE_MODEL = withOutcomeLabel(raw, seriesMetadata(raw)[String(raw.params.y)]?.label ?? String(raw.params.y));
 
 export type ModelRun =
   | { status: 'idle' }

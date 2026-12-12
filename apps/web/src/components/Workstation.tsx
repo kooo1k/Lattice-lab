@@ -412,8 +412,6 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const focusedItem = focus ? items.find((i) => i.key === focus) : undefined;
   const yName = fit.y ? symbol(fit.y) : '—';
   const modelName = modelIsSample ? 'Example model (offline)' : preset ? 'Weekend gap model' : `Model: ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`;
-  const yInst = instruments.find((i) => i.id === fit.y);
-  const unit = !modelIsSample && !preset && yInst?.assetClass === 'rate' ? 'bp' : 'pct';
   const inspectTarget: InspectTarget | null = (() => {
     if (focus === 'model' && modelResult) return { kind: 'study', name: modelName, result: modelResult };
     if (!focusedItem) return null;
@@ -569,7 +567,6 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
               onView={setCenterView}
               pools={onchain}
               result={modelResult}
-              unit={unit}
               state={
                 fit.run.status === 'idle' ? (
                   <State kind="empty" title="Pick an outcome and a driver to fit a model">
@@ -669,7 +666,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             onRetry={focus ? () => retry([focus]) : undefined}
           />
         ) : centerView !== 'charts' && centerView !== 'pools' && modelResult ? (
-          <ModelRail result={modelResult} unit={unit} name={modelName} sample={modelIsSample} onInspect={() => setFocus('model')} />
+          <ModelRail result={modelResult} name={modelName} sample={modelIsSample} onInspect={() => setFocus('model')} />
         ) : (
           <LensPanel
             tabs={lensTabs}
