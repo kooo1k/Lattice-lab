@@ -1,4 +1,6 @@
 import type {
+  HypothesisResult,
+  HypothesisSpec,
   Freq,
   Field,
   Instrument,
@@ -102,4 +104,8 @@ export const api = {
     return request<Series[]>('/series?' + p.toString());
   },
   sources: () => request<SourceHealth[]>('/sources'),
+  parseHypothesis: (claim: string) =>
+    request<HypothesisSpec>('/hypothesis/parse', { method: 'POST', body: JSON.stringify({ claim }) }),
+  runHypothesis: (spec: HypothesisSpec) =>
+    request<HypothesisResult>('/hypothesis/run', { method: 'POST', body: JSON.stringify(spec) }),
 };
