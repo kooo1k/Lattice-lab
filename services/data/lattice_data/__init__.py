@@ -10,6 +10,13 @@ from lattice_data.adapters.fred import (
     FredAdapter,
     FredObservation,
 )
+from lattice_data.cleaning import (
+    CleaningConfig,
+    causal_utc_day,
+    clean_onchain_pools,
+    clean_series,
+    winsorize_innovations,
+)
 from lattice_data.coingecko_client import (
     PRO_BASE_URL,
     CoinGeckoAPIError,
@@ -52,6 +59,7 @@ __all__ = [
     "RWA_INSTRUMENTS",
     "RWA_MAX_HOURLY_DAYS",
     "BackfillReport",
+    "CleaningConfig",
     "CoinGeckoAPIError",
     "CoinGeckoAdapter",
     "CoinGeckoClient",
@@ -67,10 +75,14 @@ __all__ = [
     "ProxyMetric",
     "SeriesStore",
     "StoredObservation",
+    "causal_utc_day",
+    "clean_onchain_pools",
+    "clean_series",
     "default_field_for_instrument",
     "extract_monday_open_windows",
     "is_nyse_trading_day",
     "load_dotenv",
     "monday_open_proxy_series",
     "nyse_holidays",
+    "winsorize_innovations",
 ]

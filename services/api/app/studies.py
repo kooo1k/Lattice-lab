@@ -25,6 +25,7 @@ from lattice_contracts.models import (
     StudyInput,
     StudyResult,
 )
+from lattice_data.cleaning import causal_utc_day, winsorize_innovations
 from lattice_data.coingecko_client import format_iso_utc
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import Model, ModelContext, catalogue
@@ -37,24 +38,6 @@ _DEFAULT_INSTRUMENT_BY_INPUT: dict[str, str] = {
     "y": "btc",
     "asset": "nvdax",
 }
-
-
-def _causal_utc_day(ts_iso: str) -> pd.Timestamp:
-    """Map an ISO UTC timestamp to its causal UTC midnight (00:00:00Z).
-
-    Observations already stamped at 00:00:00Z stay on that day; intraday release
-    timestamps (e.g. Thursday 20:30:00Z H.4.1 release) map to the next UTC
-    midnight so daily prices never react before a release occurs.
-    """
-    ts = pd.Timestamp(ts_iso)
-    if ts.tzinfo is None:
-        ts = ts.tz_localize("UTC")
-    else:
-        ts = ts.tz_convert("UTC")
-    floored = ts.floor("D")
-    if ts == floored:
-        return floored
-    return floored + pd.Timedelta(days=1)
 
 
 def _is_yield_rate(inst: Instrument) -> bool:
@@ -235,11 +218,12 @@ class StudyEvaluator:
                 freq="1d",
                 start=pad_start,
                 end=end_dt,
+                fill_gaps=False,
             )
             by_day: dict[pd.Timestamp, float] = {}
             for ts_iso, val in series.points:
                 if np.isfinite(val):
-                    by_day[_causal_utc_day(ts_iso)] = float(val)
+                    by_day[causal_utc_day(ts_iso)] = float(val)
             if not by_day:
                 raise ApiError(
                     422,
@@ -270,13 +254,16 @@ class StudyEvaluator:
 
         common_index = common_index.sort_values()
         transformed: dict[str, pd.Series] = {}
+        innovation_caps: dict[str, int] = {}
         for inst_id, (inst, _, pd_series) in raw_by_id.items():
             aligned_levels = pd_series.reindex(common_index)
             if _is_yield_rate(inst):
                 change = aligned_levels.diff()
             else:
                 change = aligned_levels.pct_change()
-            transformed[inst_id] = change
+            clean_change, capped_n = winsorize_innovations(change)
+            transformed[inst_id] = clean_change
+            innovation_caps[inst_id] = capped_n
 
         frame = pd.DataFrame(transformed).replace([np.inf, -np.inf], np.nan).dropna()
         ts_start = pd.Timestamp(start_dt)
@@ -293,17 +280,37 @@ class StudyEvaluator:
 
         provenance_list: list[Provenance] = []
         for inst_id in requested_inst_ids:
-            inst, orig_series, _ = raw_by_id[inst_id]
+            inst, orig_series, orig_pd = raw_by_id[inst_id]
             prov = orig_series.provenance.model_copy(deep=True)
+            if innovation_caps[inst_id] > 0:
+                prov.cleaning.append(
+                    CleaningStep(
+                        kind="outlier_cap",
+                        count=innovation_caps[inst_id],
+                        detail=(
+                            f"Winsorized {innovation_caps[inst_id]} extreme daily innovation(s) "
+                            f"on {inst.symbol} exceeding 5.0 trailing MADs."
+                        ),
+                    )
+                )
+            in_range_orig = int(((orig_pd.index >= ts_start) & (orig_pd.index <= ts_end)).sum())
+            dropped_days = max(0, in_range_orig - len(frame))
+            align_count = dropped_days if dropped_days > 0 else len(frame)
             transform_desc = "first differences (dy)" if _is_yield_rate(inst) else "simple returns"
+            align_detail = (
+                f"Excluded {dropped_days} non-overlapping weekend/holiday session(s) on {inst.symbol} "
+                f"to match paired calendar ({len(frame)} shared UTC dates; {transform_desc})."
+                if dropped_days > 0
+                else (
+                    f"Aligned {inst.symbol} onto {len(frame)} shared causal UTC dates "
+                    f"and computed {transform_desc}."
+                )
+            )
             prov.cleaning.append(
                 CleaningStep(
                     kind="calendar_align",
-                    count=len(frame),
-                    detail=(
-                        f"Aligned {inst.symbol} onto {len(frame)} shared causal UTC dates "
-                        f"and computed {transform_desc}."
-                    ),
+                    count=align_count,
+                    detail=align_detail,
                 )
             )
             prov.as_of = format_iso_utc(frame.index[-1].to_pydatetime())
