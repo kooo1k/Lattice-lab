@@ -1,5 +1,6 @@
 """Bulk input loading for one dated universe compass."""
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -54,7 +55,9 @@ def build_compass_context(provider: DataProvider, params: dict[str, Any], start:
 
     inputs, provenance = {}, []
     with ThreadPoolExecutor(max_workers=min(len(keys), 8)) as executor:
-        for key, loaded in zip(keys, executor.map(load, keys), strict=True):
+        futures = [executor.submit(copy_context().run, load, key) for key in keys]
+        for key, future in zip(keys, futures, strict=True):
+            loaded = future.result()
             if loaded is None:
                 continue
             dates = loaded.values.index.ceil("D")

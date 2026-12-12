@@ -19,6 +19,7 @@ from lattice_data.recorded_fixtures import (
     make_recorded_fred_adapter,
 )
 from lattice_data.storage import SeriesStore
+from app.source_calls import SourceCalls
 
 _VALID_FIELDS: set[str] = set(get_args(FieldName))
 _VALID_FREQS: set[str] = set(get_args(Freq))
@@ -76,8 +77,12 @@ class DataProvider:
         self._adapters = list(adapters)
         self._fixture_mode = fixture_mode
         self._store = store
+        self.source_calls = SourceCalls()
         self._instrument_map: dict[str, tuple[Instrument, Adapter]] = {}
         for adapter in self._adapters:
+            if isinstance(adapter, (CoinGeckoAdapter, FredAdapter)):
+                source = "coingecko" if isinstance(adapter, CoinGeckoAdapter) else "fred"
+                self.source_calls.bind(adapter.client, source)
             for inst in adapter.instruments():
                 if inst.id not in self._instrument_map:
                     self._instrument_map[inst.id] = (inst, adapter)

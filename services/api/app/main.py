@@ -16,6 +16,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.provider import ApiError, get_provider, is_fixture_mode
+from app.auth import router as auth_router
+from app.source_calls import source_feed
 from app.studies import catalogue_definitions, get_study_evaluator
 
 FIX = Path(__file__).resolve().parents[3] / "contracts" / "fixtures"
@@ -28,6 +30,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(__import__("app.actions", fromlist=["actions_router"]).actions_router(app))
+app.include_router(auth_router)
 
 
 @app.exception_handler(ApiError)
@@ -54,12 +57,13 @@ def _evaluate_study_item(body: dict[str, Any]) -> dict[str, Any]:
 
     evaluator = get_study_evaluator()
     if study_id in evaluator.registered_ids():
-        result = evaluator.run(
-            get_provider(),
-            study_id=study_id,
-            raw_params=body.get("params"),
-            raw_range=body.get("range"),
-        )
+        with source_feed("workstation", study_id):
+            result = evaluator.run(
+                get_provider(),
+                study_id=study_id,
+                raw_params=body.get("params"),
+                raw_range=body.get("range"),
+            )
         return result.model_dump(by_alias=True, mode="json")
 
     if is_fixture_mode() and (FIX / f"study_{study_id}.json").is_file():
@@ -87,13 +91,10 @@ def series(
     from_raw: str | None = Query(default=None, alias="from"),
     to_raw: str | None = Query(default=None, alias="to"),
 ):
-    items = get_provider().get_series(
-        ids_raw=ids,
-        field_raw=field,
-        freq_raw=freq,
-        from_raw=from_raw,
-        to_raw=to_raw,
-    )
+    with source_feed("workstation", "Chart series"):
+        items = get_provider().get_series(
+            ids_raw=ids, field_raw=field, freq_raw=freq, from_raw=from_raw, to_raw=to_raw,
+        )
     return [item.model_dump(by_alias=True, mode="json") for item in items]
 
 
@@ -128,7 +129,8 @@ def run_hypothesis(body: dict[str, Any]):
 
 @app.get("/portfolio/{wallet}")
 def portfolio(wallet: str):
-    result = get_provider().get_portfolio(wallet)
+    with source_feed("workstation", "Portfolio holdings"):
+        result = get_provider().get_portfolio(wallet)
     return result.model_dump(by_alias=True, mode="json")
 
 
@@ -157,19 +159,23 @@ def onchain_screen(
     max_t10 = _parse_optional_nonneg_float(max_top10_pct, "maxTop10Pct")
     preset = quote_token_preset.strip() if quote_token_preset and quote_token_preset.strip() else None
 
-    result = get_provider().screen_onchain(
-        min_liquidity_usd=min_liq if min_liq is not None else (0.0 if preset else 10_000.0),
-        min_age_hours=min_age,
-        max_top10_pct=max_t10,
-        exclude_honeypots=exclude_honeypots,
-        quote_token_preset=preset,
-    )
+    with source_feed("workstation", "On-chain screen"):
+        result = get_provider().screen_onchain(
+            min_liquidity_usd=min_liq if min_liq is not None else (0.0 if preset else 10_000.0),
+            min_age_hours=min_age, max_top10_pct=max_t10, exclude_honeypots=exclude_honeypots,
+            quote_token_preset=preset,
+        )
     return result.model_dump(by_alias=True, mode="json")
 
 
 @app.get("/sources")
 def sources():
     return fixture("sources")
+
+
+@app.get("/sources/calls")
+def source_calls(screen: str | None = None):
+    return get_provider().source_calls.recent(screen)
 
 
 __all__ = ["HTTPException", "app"]
