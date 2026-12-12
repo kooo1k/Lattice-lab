@@ -48,7 +48,7 @@ export interface WorkspaceDoc {
   watchlist: string[];
   /** Extra model terms beyond the driver X (v2 toolbar), instrument ids in order. Drawn as panes; studies use X. */
   terms?: string[];
-  /** A recorded model the workbench shows instead of fitting the toolbar's model (the Weekend gap starter, BL-11). */
+  /** A fixed model the workbench fits instead of the toolbar's model (the Weekend gap starter, BL-11). */
   model?: ModelPreset;
   layout: {
     /** Which centre view is open: the model (time series or data table) or the charts and tests. */
@@ -247,7 +247,7 @@ export type WorkspaceAction =
   | { type: 'lensTab'; key: string }
   | { type: 'bottomTab'; tab: BottomTab }
   | { type: 'centerView'; view: CenterView }
-  /** Leave the recorded model and fit the toolbar's model instead. */
+  /** Leave the workspace's fixed model and fit the toolbar's model instead. */
   | { type: 'clearModel' }
   | { type: 'paneStretch'; stretch: Record<string, number> }
   /** Change the instrument: Y (the studied series, and its price pane) and/or X (the driver). */

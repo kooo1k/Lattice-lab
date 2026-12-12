@@ -171,13 +171,18 @@ export function modelCsv(p: ModelPayload): string {
   return [head, ...rows].map((r) => r.join(',')).join('\n');
 }
 
-/** The request for a live fit of the workbench's model. */
-export function modelRequest(y: string, terms: readonly string[], opts: { window?: number; lags?: number; range: { from: Iso; to: Iso } }) {
+export type ModelTermSpec =
+  | { id: string; label?: string; source?: string }
+  | { id: string; label?: string; role: 'interaction'; inputs: string[] }
+  | { id: string; label?: string; role: 'regime'; state: 'calm' | 'normal' | 'stressed' };
+
+/** The request for a live fit: an outcome key and its terms (instrument ids, or the API's derived sources). */
+export function modelRequest(y: string, terms: readonly (string | ModelTermSpec)[], opts: { window?: number; lags?: number; range: { from: Iso; to: Iso } }) {
   return {
     studyId: 'model_fit',
     params: {
       y,
-      terms: JSON.stringify(terms.map((id) => ({ id }))),
+      terms: JSON.stringify(terms.map((t) => (typeof t === 'string' ? { id: t } : t))),
       estimator: 'HAC',
       hacLags: opts.lags ?? 5,
       regime: 'all',
@@ -187,15 +192,37 @@ export function modelRequest(y: string, terms: readonly string[], opts: { window
   };
 }
 
+/**
+ * The Weekend gap model (BL-11): NVDA Monday gap ~ NVDAx weekend move + stress × weekend, on the API's derived
+ * weekend series, with stress the BTC high-volatility state the API labels before each Friday close.
+ */
+export const WEEKEND_MODEL = {
+  y: 'nvdax_monday_gap',
+  yLabel: 'NVDA Monday gap',
+  terms: [
+    { id: 'weekend', source: 'nvdax_weekend_move', label: 'NVDAx weekend move' },
+    { id: 'stress_weekend', role: 'interaction', inputs: ['regime:stressed', 'weekend'], label: 'Stress × weekend' },
+  ] as ModelTermSpec[],
+  lags: 3,
+  window: 30,
+};
+
+/** The result with a display name for its outcome (the API echoes the key, e.g. nvdax_monday_gap). */
+export function withOutcomeLabel(r: StudyResult, yLabel: string): StudyResult {
+  const p = modelPayload(r);
+  if (!p || p.spec.y === yLabel) return r;
+  return { ...r, payload: { ...p, spec: { ...p.spec, y: yLabel } } };
+}
+
 /** What each variable of the recorded weekend-gap model measures, for the left panel. */
 const RECORDED_DEFS: Record<string, string> = {
   y: 'Tokenized NVIDIA at 09:35 ET Monday vs Friday close, %',
   weekend: 'Tokenized NVIDIA over the weekend, %',
   stress_weekend: 'The weekend move when BTC is in its high-volatility state',
 };
-export function recordedVars(p: ModelPayload): { name: string; def: string; role: 'y' | 'x' }[] {
+export function recordedVars(m: { yLabel: string; terms: readonly ModelTermSpec[] }): { name: string; def: string; role: 'y' | 'x' }[] {
   return [
-    { name: p.spec.y, def: RECORDED_DEFS.y, role: 'y' },
-    ...p.spec.terms.map((t) => ({ name: termLabel(t.label), def: RECORDED_DEFS[t.id] ?? (t.role === 'interaction' ? 'interaction term' : 'regressor'), role: 'x' as const })),
+    { name: m.yLabel, def: RECORDED_DEFS.y, role: 'y' },
+    ...m.terms.map((t) => ({ name: t.label ?? t.id, def: RECORDED_DEFS[t.id] ?? ('role' in t && t.role === 'interaction' ? 'interaction term' : 'regressor'), role: 'x' as const })),
   ];
 }

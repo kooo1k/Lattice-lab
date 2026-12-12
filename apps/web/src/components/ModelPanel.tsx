@@ -33,7 +33,7 @@ export function ModelPanel({
   provenance: readonly Provenance[];
   onAdd: (inst: Instrument) => void;
   onCleaningLog: () => void;
-  /** A recorded model (Weekend gap): its own variables, rows and provenance instead of the workspace's series. */
+  /** A workspace's fixed model (Weekend gap): its own variables, rows and provenance instead of the workspace's series. */
   recorded?: RecordedModel;
 }) {
   if (recorded) return <RecordedPanel m={recorded} instruments={instruments} onAdd={onAdd} onCleaningLog={onCleaningLog} />;
@@ -118,10 +118,10 @@ export function ModelPanel({
 
 export interface RecordedModel {
   vars: { name: string; def: string; role: 'y' | 'x'; }[];
-  rows: number;
+  rows: number | null;
   unit: [string, string];
-  from: string;
-  to: string;
+  from: string | null;
+  to: string | null;
   provenance: readonly Provenance[];
 }
 
@@ -149,19 +149,25 @@ function RecordedPanel({ m, instruments, onAdd, onCleaningLog }: { m: RecordedMo
       })}
 
       <div className="mp-head mp-sep">Add a variable</div>
-      <p className="mp-note">Adding a variable leaves the recorded model and fits your own.</p>
+      <p className="mp-note">Adding a variable leaves this model and fits your own.</p>
       <div className="mp-pad">
         <VariablePicker instruments={instruments} exclude={[]} onPick={onAdd} autoFocus={false} limit={6} listWhenEmpty={false} />
       </div>
 
       <div className="mp-head mp-sep">Sample</div>
       <div className="mp-pad mp-sample">
-        <span className="mp-n">
-          {m.rows} {m.rows === 1 ? m.unit[0] : m.unit[1]}
-        </span>
-        <span className="mp-range">
-          {formatDay(m.from)} – {formatDay(m.to)}
-        </span>
+        {m.rows != null && m.from && m.to ? (
+          <>
+            <span className="mp-n">
+              {m.rows} {m.rows === 1 ? m.unit[0] : m.unit[1]}
+            </span>
+            <span className="mp-range">
+              {formatDay(m.from)} – {formatDay(m.to)}
+            </span>
+          </>
+        ) : (
+          <span className="mp-range">Fitting…</span>
+        )}
       </div>
       <div className="mp-clean">
         {[...cleaned.entries()].map(([kind, n]) => (

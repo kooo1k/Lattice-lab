@@ -1,37 +1,55 @@
 'use client';
 
-// Runs the live model_fit for the workbench's model (outcome ~ driver + terms) whenever the model, the estimation
-// settings, the selected range or Run change. When the live fit fails, the page can show the sample model the
-// API ships in contracts/fixtures, always labelled as such and never as the user's model.
+// Runs the live model_fit whenever the model, the estimation settings, the selected range or Run change: the
+// toolbar's model (outcome ~ driver + terms), or a workspace's fixed model such as the Weekend gap. Only when the
+// API cannot be reached does the page fall back to the example model shipped in contracts/fixtures, labelled.
 import type { StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
-import { api, describeError } from '@/lib/api';
-import { modelRequest } from '@/lib/modelFit';
-import type { ItemRef } from '@/lib/workspace';
-import type { SelectedRange } from './StackedChart';
-import { currentPair } from '@/lib/workspace';
+import { api, ApiError, describeError } from '@/lib/api';
 import { estimationOf } from '@/lib/model';
+import { modelRequest, type ModelTermSpec } from '@/lib/modelFit';
+import type { ItemRef } from '@/lib/workspace';
+import { currentPair } from '@/lib/workspace';
+import type { SelectedRange } from './StackedChart';
 import sample from '../../../../contracts/fixtures/study_model_fit.json';
 
+/** The offline fallback: the example model the API ships, never shown as a live fit. */
 export const SAMPLE_MODEL = sample as unknown as StudyResult;
 
 export type ModelRun =
   | { status: 'idle' }
   | { status: 'loading' }
   | { status: 'ok'; result: StudyResult }
-  | { status: 'error'; error: string };
+  /** offline: the API could not be reached at all (as opposed to answering with an error). */
+  | { status: 'error'; error: string; offline: boolean };
+
+export interface FixedModel {
+  y: string;
+  terms: ModelTermSpec[];
+  lags?: number;
+  window?: number;
+}
 
 const iso = (sec: number) => new Date(sec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-export function useModelFit(items: readonly ItemRef[] | null, terms: readonly string[], selection: SelectedRange | null, seq: number) {
+export function useModelFit(
+  items: readonly ItemRef[] | null,
+  terms: readonly string[],
+  selection: SelectedRange | null,
+  seq: number,
+  opts: { fixed?: FixedModel | null; labelOf?: (id: string) => string } = {},
+) {
   const pair = useMemo(() => (items ? currentPair({ items: [...items] }) : { y: null, x: null }), [items]);
   const est = useMemo(() => (items ? estimationOf(items) : { window: null, lags: null }), [items]);
   const regressors = useMemo(() => [pair.x, ...terms].filter((v, i, a): v is string => !!v && v !== pair.y && a.indexOf(v) === i), [pair, terms]);
-  const key = JSON.stringify([pair.y, regressors, est, selection?.from, selection?.to, seq]);
+  const fixed = opts.fixed ?? null;
+  const labelOf = opts.labelOf;
+  const labels = regressors.map((id) => labelOf?.(id) ?? id).join('|');
+  const key = JSON.stringify([items != null, fixed, pair.y, regressors, labels, est, selection?.from, selection?.to, seq]);
   const [run, setRun] = useState<ModelRun>({ status: 'idle' });
 
   useEffect(() => {
-    if (!pair.y || !regressors.length) {
+    if (!items || (!fixed && (!pair.y || !regressors.length))) {
       setRun({ status: 'idle' });
       return;
     }
@@ -40,14 +58,21 @@ export function useModelFit(items: readonly ItemRef[] | null, terms: readonly st
     const now = Math.floor(Date.now() / 86_400_000) * 86_400;
     const range = selection ? { from: iso(selection.from), to: iso(selection.to) } : { from: iso(now - 365 * 86_400), to: iso(now) };
     const window = est.window ? parseInt(est.window, 10) : undefined;
+    const req = fixed
+      ? modelRequest(fixed.y, fixed.terms, { window: fixed.window, lags: fixed.lags, range })
+      : modelRequest(
+          pair.y!,
+          regressors.map((id) => ({ id, label: labelOf?.(id) ?? id })),
+          { window, lags: est.lags ?? undefined, range },
+        );
     api
-      .runStudy(modelRequest(pair.y, regressors, { window, lags: est.lags ?? undefined, range }))
-      .then((result) => alive && setRun(result.payload.kind === 'model' ? { status: 'ok', result } : { status: 'error', error: `The fit returned a ${result.payload.kind}, not a model.` }))
-      .catch((e) => alive && setRun({ status: 'error', error: describeError(e) }));
+      .runStudy(req)
+      .then((result) => alive && setRun(result.payload.kind === 'model' ? { status: 'ok', result } : { status: 'error', error: `The fit returned a ${result.payload.kind}, not a model.`, offline: false }))
+      .catch((e) => alive && setRun({ status: 'error', error: describeError(e), offline: e instanceof ApiError && e.status === 0 }));
     return () => {
       alive = false;
     };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { run, y: pair.y, regressors };
+  return { run, y: fixed ? fixed.y : pair.y, regressors };
 }
