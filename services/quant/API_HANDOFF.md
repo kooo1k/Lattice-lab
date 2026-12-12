@@ -1,5 +1,43 @@
 # Quant API handoff
 
+## Model fit
+
+Call `get("model_fit").run(ctx)` with the target and regressor inputs keyed by
+name in `ctx.inputs`, sharing a sorted UTC index. Pass the requested dates in
+`range_from` and `range_to` and include source provenance. The model uses the
+supplied values in their original units. A caller that builds this context must
+load every source column referenced by the terms.
+
+Set `params.y` to the target key and `params.terms` to a list or JSON-encoded
+list. A term can be a string naming a source column or an object:
+
+```json
+[
+  {"id": "weekend", "label": "NVDAx weekend move", "role": "regressor"},
+  {"id": "stress", "role": "regime", "state": "stressed"},
+  {"id": "stress_weekend", "role": "interaction", "inputs": ["stress", "weekend"]}
+]
+```
+
+An optional `source` overrides the regressor's source key. Interactions can
+reference source columns or earlier terms. Dummies and filters require an
+aligned `ctx.inputs.regime` with `calm`, `normal`, `stressed` labels or codes
+0, 1, 2. Set `params.regime` to `all`, `calm` or `stressed`. Drop terms made
+redundant by the selected filter. `params.estimator` is `OLS` or `HAC`, with
+`params.hacLags` the nonnegative Newey–West lag count. The default 30-row
+`params.rollingWindow` tracks the first main regressor when one is present.
+
+The result serializes directly to the `model` payload in the shared contract.
+Null diagnostic fields indicate unavailable statistics or calibration. Null
+rolling fields indicate a short or rank-deficient window. The walk-forward
+check fits on past targets and requires the current row's regressors to be
+available at prediction time.
+
+The bundled fixture uses 14 recorded DA-28 NVDAx weekends and HAC lag 3. Its
+stress interaction uses an absolute pre-open move of at least 2%. Regenerate
+it from the repo root with the standard Python paths plus `services/data`:
+`.venv/Scripts/python.exe services/quant/generate_model_fit_fixture.py`.
+
 ## QE-19: move decomposition
 
 `move_decomposition` takes the same portfolio/target and explicit factor return
