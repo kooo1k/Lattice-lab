@@ -4,9 +4,11 @@ import pytest
 from fastapi.testclient import TestClient
 from lattice_contracts.models import StudyResult
 from statsmodels.stats.multitest import multipletests
+import pandas as pd
 
 from app import ledger
 from app.main import app
+from lattice_quant.registry import ModelContext
 
 
 def test_ledger_logs_repeat_requests_but_corrects_distinct_primary_tests(monkeypatch):
@@ -42,3 +44,38 @@ def test_ledger_logs_repeat_requests_but_corrects_distinct_primary_tests(monkeyp
     assert rows["runs"][0]["timestamp"] and rows["runs"][0]["verdict"] == first["verdict"]
     assert ledger.count_variants("research", "weekend_gap") == 3
     assert client.get("/ledger", params={"workspaceId": "other"}).json()["testCount"] == 1
+
+
+def test_rerun_returns_the_archived_numbers_even_after_the_input_changes(monkeypatch):
+    path = Path(__file__).resolve().parents[3] / "contracts/fixtures/study_weekend_gap.json"
+    sample = StudyResult.model_validate_json(path.read_bytes())
+    value = 1.0
+
+    def evaluate(body):
+        result = sample.model_copy(deep=True)
+        ctx = ModelContext({"observed": pd.Series([value], index=pd.DatetimeIndex(["2026-10-05"], tz="UTC"))},
+                           body["params"], result.range.from_, result.range.to)
+        result.params["dataHash"] = ledger.input_hash(ctx)
+        result.stats[0].value = value
+        return result
+
+    monkeypatch.setattr("app.main._evaluate_study_item", evaluate)
+    client = TestClient(app)
+    request = {"studyId": "weekend_gap", "params": {"asset": "nvdax"}}
+    original = client.post("/studies/run", json=request).json()
+    key = original["params"]["reproducibilityKey"]
+    assert client.post("/studies/run", json=request).json()["params"]["reproducibilityKey"] == key
+    value = 2.0
+    changed = client.post("/studies/run", json=request).json()
+    assert changed["params"]["dataHash"] != original["params"]["dataHash"]
+    assert changed["params"]["reproducibilityKey"] != key
+    assert changed["stats"][0]["value"] != original["stats"][0]["value"]
+
+    def refuse_upstream():
+        pytest.fail("Replay must not evaluate or fetch data")
+
+    monkeypatch.setattr("app.main.get_provider", refuse_upstream)
+    replay = client.post("/studies/rerun", json={"reproducibilityKey": key})
+    assert replay.status_code == 200 and replay.json() == original
+    assert client.post("/studies/rerun", json={"reproducibilityKey": "0" * 64}).status_code == 404
+    assert key in {row["reproducibilityKey"] for row in client.get("/ledger").json()["runs"]}

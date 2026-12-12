@@ -14,8 +14,8 @@ Domain errors use `{ error: { code, message } }`. Insufficient data returns 422;
 | POST | `/studies/run-batch` | Run several | Built |
 | POST | `/studies/share` | Save the submitted `StudyResult`; returns `id` and `blinkUrl` | Built |
 | GET | `/studies/shared/{id}` | Public JSON for a saved study snapshot | Built |
-| POST | `/studies/rerun` | Re-run from a reproducibility key | Planned |
-| GET | `/ledger` | Research ledger | Planned |
+| POST | `/studies/rerun` | Return the archived result for `reproducibilityKey`, with its original numbers | Built |
+| GET | `/ledger` | Workspace research ledger (`workspaceId`, `limit`, `before`) | Built |
 | POST | `/hypothesis/parse` | Claim to editable spec | Built |
 | POST | `/hypothesis/run` | Run the test battery | Built |
 | GET | `/hypothesis/{id}` | Saved hypothesis result | Built |
@@ -30,3 +30,8 @@ Domain errors use `{ error: { code, message } }`. Insufficient data returns 422;
 | GET | `/results/{id}`, `/study-results/{id}` | Public read-only HTML pages for a saved hypothesis and study, respectively | Built |
 
 Study ids: the catalogue from `GET /studies` is the source of truth.
+
+`/studies/run` and `/studies/run-batch` accept a top-level `workspaceId`.
+New study results carry `params.workspaceQ`, `params.workspaceTestCount`,
+and `params.reproducibilityKey`. The workspace correction uses the primary
+p-value from each distinct computed test. Results retain their own p and q values.

@@ -8,7 +8,7 @@
 | API | Python, FastAPI (`services/api`), with Docker and Fly.io configuration (port 8080, health check `/health`) |
 | Quant engine | `lattice_quant` (`services/quant`): numpy, pandas, scipy, statsmodels, arch, ruptures |
 | Data | `lattice_data` (`services/data`): adapters, cleaning pipeline, DuckDB + Parquet store |
-| Results | Local SQLite database under `/data/` for saved studies and hypotheses |
+| Results | Local SQLite databases under `/data/` for saved studies, hypotheses, research runs, and reproducible results |
 | Solana | Wallet adapter (sign-in, holdings), Solana Actions (Blinks) |
 
 ## Folders and owners
@@ -22,13 +22,13 @@ See the ownership table in `AGENTS.md`.
 5. The **web app** renders results by kind and groups panes by unit.
 
 ## Main studies
-`model_fit` (general regression with HAC errors, diagnostics, model comparison, collinearity guard), `weekend_gap` and its robustness tests, `compass` (universe in one call), hypothesis battery, regimes and change points, edges and correlation lenses, pool depth, exit liquidity, exposure, move decomposition, `onchain_screen`. In progress: `signal_backtest`, execution costs, research ledger, reproducibility keys.
+`model_fit` (general regression with HAC errors, diagnostics, model comparison, collinearity guard), `weekend_gap` and its robustness tests, `compass` (universe in one call), hypothesis battery, regimes and change points, edges and correlation lenses, pool depth, exit liquidity, exposure, move decomposition, `onchain_screen`, `execution_cost`, and `signal_backtest`.
 
-## Research ledger and pipeline (in progress)
-The research ledger is designed to retain runs and apply workspace-wide multiple-testing correction. The planned evidence-gated pipeline runs from hypothesis and robustness through backtest to paper trading.
+## Research ledger and reproducibility
+The ledger retains every completed study request. Workspace FDR uses the primary p-value of each distinct test. Deflated Sharpe uses the number of backtest variants in the workspace. A reproducibility key binds input data, source-code version, parameters and workspace inference settings to an immutable result. The planned evidence-gated pipeline runs from hypothesis and robustness through backtest to paper trading.
 
-## Execution costs (in progress)
-Constant-product pools: exact price impact from reserves. Concentrated-liquidity pools: impact per dollar estimated from CoinGecko pool trades with an interval; the full-range reserve formula as an upper bound.
+## Execution costs
+`services/api/app/pool_inputs.py` fetches CoinGecko pool trades. Constant-product costs follow the reserve curve exactly when reserves are supplied. The concentrated-liquidity model estimates impact per dollar with a 95% interval and caps the quote by the full-range reserve scenario. A historical backtest requires a calibration available before the first held-out entry.
 
 ## Modes
 `LATTICE_FIXTURES=1` serves recorded data marked sample. `LATTICE_FIXTURES=0` uses live adapters. `LATTICE_SNAPSHOT=1` takes precedence and replays the read-only demo archive with its capture time. The API warms demo studies at startup; `GET /demo/studies` exposes the matching request bodies.

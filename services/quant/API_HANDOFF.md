@@ -139,6 +139,12 @@ The payload includes the equity path, drawdown, trades, uncertainty, and cost
 sensitivity. Set the top-level `workspaceId` to group variants for deflated
 Sharpe and workspace q-values. `GET /ledger?workspaceId=…` returns the audit log.
 
+Computed API results carry `params.reproducibilityKey`. Send that value as
+`reproducibilityKey` in `POST /studies/rerun` to retrieve the archived result
+with its original numbers and inference settings. The key includes the input
+data hash, source-code version, effective parameters and workspace inference
+state. Replay uses the saved result and has no upstream data dependency.
+
 ## HL-02: claim-type battery planning
 
 Pass a validated `HypothesisSpec` to `choose_battery(spec)`. This is deterministic

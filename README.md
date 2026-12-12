@@ -13,7 +13,7 @@ Lattice is a research workstation for testing questions about Bitcoin, tokenized
 
 - Tests report uncertainty and explain what supports the verdict. Grouped analyses correct for multiple tests.
 - Results link to provenance, including the source endpoint, fetch time, and applicable cleaning steps.
-- In progress: a workspace research ledger for tracking variants and adjusting significance, along with trade-based execution-cost estimates for concentrated-liquidity pools.
+- A workspace research ledger tracks variants and adjusts primary-test significance. Reproducibility keys retrieve the original result. Backtests use dated pool costs and report a deflated Sharpe probability.
 
 ## Run locally
 
@@ -55,6 +55,7 @@ These are the REST endpoints called by the application and its data adapters. [C
 | `/onchain/networks/solana/pools` | The adapter's ranked Solana pool list. |
 | `/onchain/networks/solana/new_pools` | The adapter's list of newly created pools. |
 | `/onchain/networks/solana/pools/{address}` | Pool prices, liquidity, and available fee metadata for depth and exit estimates. |
+| `/onchain/networks/solana/pools/{address}/trades` | Trade sizes and observed prices for concentrated-pool impact estimates. |
 | `/onchain/networks/solana/pools/{address}/ohlcv/{timeframe}` | Pool candles for the adapter's price and volume history. |
 | `/onchain/networks/solana/tokens/{address}/pools` | Pools for a given token mint, used for pool discovery. |
 | `/onchain/networks/solana/tokens/{address}` | Token identity, decimals, and market metadata. |

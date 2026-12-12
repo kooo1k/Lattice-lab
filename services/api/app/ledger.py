@@ -16,6 +16,7 @@ from lattice_contracts.models import Stat, StudyResult
 from lattice_quant.registry import ModelContext
 from lattice_quant.signal_backtest import apply_deflation
 from lattice_quant.verdicts import adjust_fdr
+from pydantic import BaseModel, Field
 
 from app.provider import ApiError, PROJECT_ROOT
 
@@ -87,6 +88,8 @@ def _connect() -> sqlite3.Connection:
         );
         CREATE INDEX IF NOT EXISTS runs_workspace ON runs (workspace, id);
         CREATE INDEX IF NOT EXISTS runs_trial ON runs (workspace, trial, id);
+        CREATE TABLE IF NOT EXISTS reproducible_results (key TEXT PRIMARY KEY, body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS run_results (run_id INTEGER PRIMARY KEY, key TEXT NOT NULL);
     """)
     return conn
 
@@ -123,19 +126,26 @@ def record_results(workspace: str, runs: list[tuple[StudyResult, dict | None]]) 
             if result.study_id == "signal_backtest":
                 apply_deflation(result, _count_variants(conn, workspace, result.study_id, including=variant))
             primary = _primary(result)
-            trials.append(trial)
-            conn.execute("""
+            written = conn.execute("""
                 INSERT INTO runs (workspace,study,parameters,variant,trial,data_hash,version,timestamp,primary_stat,p,q,verdict)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
             """, (workspace, result.study_id, canonical(params), variant, trial, data_hash, version,
                   datetime.now(UTC).isoformat(), primary.name if primary else None, primary.p if primary else None,
                   primary.q if primary else None, result.verdict))
+            trials.append((written.lastrowid, trial))
             result.params.update(dataHash=data_hash, codeVersion=version, workspaceId=workspace)
         family = _family(conn, workspace)
-
-    for (result, _), trial in zip(runs, trials, strict=True):
-        result.params["workspaceTestCount"] = float(len(family))
-        result.params["workspaceQ"] = family.get(trial, "unavailable")
+        for (result, _), (run_id, trial) in zip(runs, trials, strict=True):
+            params = result.params
+            params["workspaceTestCount"] = float(len(family))
+            params["workspaceQ"] = family.get(trial, "unavailable")
+            variants = result.payload.data["variantCount"] if result.study_id == "signal_backtest" else None
+            # Workspace inference is an effective calculation parameter. Keep earlier results immutable.
+            key = digest([trial, workspace, params["workspaceTestCount"], params["workspaceQ"], variants])
+            params["reproducibilityKey"] = key
+            conn.execute("INSERT OR IGNORE INTO reproducible_results VALUES (?, ?)",
+                         (key, result.model_dump_json(by_alias=True)))
+            conn.execute("INSERT INTO run_results VALUES (?, ?)", (run_id, key))
 
 
 def count_variants(workspace: str, study_id: str, *, including: str | None = None) -> int:
@@ -158,10 +168,25 @@ def list_runs(workspaceId: str | None = None, limit: int = Query(100, ge=1, le=1
     with closing(_connect()) as conn, conn:
         conn.execute("BEGIN")
         family = _family(conn, workspace)
-        rows = conn.execute("SELECT * FROM runs WHERE workspace=? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?",
+        rows = conn.execute("""SELECT runs.*, run_results.key AS result_key FROM runs
+                            LEFT JOIN run_results ON run_results.run_id = runs.id
+                            WHERE workspace=? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?""",
                             (workspace, before, before, limit)).fetchall()
     return {"workspaceId": workspace, "testCount": len(family), "runs": [
         {"id": row["id"], "studyId": row["study"], "params": json.loads(row["parameters"]),
          "dataHash": row["data_hash"], "codeVersion": row["version"], "timestamp": row["timestamp"],
          "statistic": row["primary_stat"], "p": row["p"], "q": row["q"], "verdict": row["verdict"],
-         "workspaceQ": family.get(row["trial"])} for row in rows]}
+         "workspaceQ": family.get(row["trial"]), "reproducibilityKey": row["result_key"]} for row in rows]}
+
+
+class RerunRequest(BaseModel):
+    reproducibilityKey: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@router.post("/studies/rerun")
+def rerun(body: RerunRequest):
+    with closing(_connect()) as conn:
+        row = conn.execute("SELECT body FROM reproducible_results WHERE key = ?", (body.reproducibilityKey,)).fetchone()
+    if row is None:
+        raise ApiError(404, "unknown_reproducibility_key", "No saved run matches that reproducibility key")
+    return json.loads(row["body"])
