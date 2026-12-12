@@ -104,6 +104,8 @@ export const api = {
     return request<Series[]>('/series?' + p.toString());
   },
   sources: () => request<SourceHealth[]>('/sources'),
+  sourceCalls: (screen: string) =>
+    request<{ endpoint: string; source: string; count: number; lastAt: string }[]>(`/sources/calls?screen=${encodeURIComponent(screen)}`),
   parseHypothesis: (claim: string) =>
     request<HypothesisSpec>('/hypothesis/parse', { method: 'POST', body: JSON.stringify({ claim }) }),
   authSolana: (body: { wallet: string; message: string; signature: string }) =>

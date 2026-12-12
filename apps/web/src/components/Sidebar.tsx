@@ -112,11 +112,17 @@ export function Watchlist({
   onRetryInstruments?: () => void;
 }) {
   const loads = useWatchSeries(ids, instruments);
-  const provs = useMemo(
-    () => ids.flatMap((id) => (loads[id]?.status === 'ok' && loads[id].series ? [loads[id].series.provenance] : [])),
-    [ids, loads],
+  const groups = useMemo(
+    () =>
+      ids.flatMap((id) => {
+        const l = loads[id];
+        if (l?.status !== 'ok' || !l.series) return [];
+        return [{ usedBy: `Watchlist · ${instruments.find((i) => i.id === id)?.symbol ?? id}`, provenance: [l.series.provenance] }];
+      }),
+    [ids, loads, instruments],
   );
-  useReportProvenance('watchlist', provs);
+  const provs = useMemo(() => groups.flatMap((g) => g.provenance), [groups]);
+  useReportProvenance('watchlist', groups);
   const unwatched = instruments.filter((i) => !ids.includes(i.id));
 
   return (

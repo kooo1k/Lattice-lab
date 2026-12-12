@@ -118,8 +118,9 @@ export function HypothesisLab() {
   };
 
   const result = run.status === 'ok' ? run.result : null;
-  const provenance = useMemo(() => result?.tests.flatMap((t) => t.provenance) ?? [], [result]);
-  useReportProvenance('lab', provenance);
+  const groups = useMemo(() => result?.tests.map((t) => ({ usedBy: `Lab · ${testName(t)}`, provenance: t.provenance })) ?? [], [result]);
+  const provenance = useMemo(() => groups.flatMap((g) => g.provenance), [groups]);
+  useReportProvenance('lab', groups);
   const busy = run.status === 'parsing' || run.status === 'running';
 
   return (

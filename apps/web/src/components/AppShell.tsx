@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api, describeError } from '@/lib/api';
 import { anySample, hasCoinGecko, latestAsOf, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
 import { formatClock } from '@/lib/time';
+import { ApiCallsButton } from './ApiCallsPanel';
 import { useProvenance } from './ProvenanceProvider';
 import { WalletButton } from './WalletButton';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
@@ -117,6 +118,9 @@ function StatusBar() {
       {hasCoinGecko(provs) && <span className="cg">Data by CoinGecko API</span>}
       {others.length > 0 && <span>{others.join(' · ')}</span>}
       {asOf && <span>as of {formatClock(asOf)}</span>}
+      <span className="sb-right">
+        <ApiCallsButton />
+      </span>
     </footer>
   );
 }

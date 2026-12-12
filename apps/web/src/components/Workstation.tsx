@@ -1,6 +1,6 @@
 'use client';
 
-import type { Instrument, Placement, Provenance, Series, StudyResult } from '@contracts';
+import type { Instrument, Placement, Series, StudyResult } from '@contracts';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_URL, api, describeError, type Range } from '@/lib/api';
@@ -170,17 +170,6 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
     return built;
   }, [chartInputs, symbol]);
 
-  const provenance = useMemo(() => {
-    const all: Provenance[] = [];
-    for (const i of items) {
-      const r = runs[i.key];
-      if (r?.status !== 'ok') continue;
-      if (r.value.kind === 'series') all.push(r.value.series.provenance);
-      else all.push(...r.value.result.provenance);
-    }
-    return all;
-  }, [items, runs]);
-  useReportProvenance('workstation', provenance);
 
   const onSelect = useCallback((sel: SelectedRange | null) => dispatch({ type: 'select', range: sel }), [dispatch]);
   const [hover] = useState(createHoverStore);
@@ -206,6 +195,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
       }),
     [items, runs, nameOf],
   );
+  useReportProvenance('workstation', cleaning);
   const lastT = useMemo(() => {
     const ts = unionTimes(model);
     return ts.length ? ts[ts.length - 1] : null;
