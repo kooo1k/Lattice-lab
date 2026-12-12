@@ -60,7 +60,7 @@ def test_transforms_and_future_exclusion(context):
     ctx = replace(context, inputs=positive)
     specification = spec(ctx)
     prepared = prepare_pair(specification, ctx)
-    expected = pd.DataFrame(positive).pct_change(fill_method=None).iloc[1:]
+    expected = (100 * np.log(pd.DataFrame(positive)).diff()).iloc[1:]
     pd.testing.assert_series_equal(prepared.inputs["x"], expected.x)
     cut = specification.model_copy(deep=True)
     cut.sample.to = positive["x"].index[-100].isoformat()

@@ -1,31 +1,41 @@
 import { describe, expect, it } from 'vitest';
 import type { StudyResult } from '@contracts';
-import { byEvidence, closest, compassCsv, edgeRow, quadrant, significant, type CompassPoint } from './compass';
+import { byEvidence, cellKey, correctionSummary, closest, compassAssets, compassCsv, compassTable, quadrant, significant, type CompassPoint } from './compass';
 
 const result = {
+  params: { driver: 'us10y_real', series: 'btc,sol' },
   payload: {
     kind: 'lens',
     lens: 'table',
-    title: 't',
+    title: 'Market compass',
     data: {
-      columns: ['x', 'y', 'kind', 'window', 'value', 'lo', 'hi', 'p', 'q'],
+      // A column the page does not know, and a different order, must not matter.
+      columns: ['asset', 'window', 'offsetDays', 'asOf', 'extra', 'beta', 'betaLo', 'betaHi', 'betaP', 'betaQ', 'correlation', 'corrLo', 'corrHi', 'corrP', 'corrQ', 'volatilityPercentile'],
       rows: [
-        ['sol', 'us10y_real', 'correlation', 60, -0.07, -0.2, 0.06, 0.3, 0.9],
-        ['sol', 'us10y_real', 'beta', 60, 0.5, 0.1, 0.9, 0.01, 0.02],
-        ['us10y_real', 'sol', 'beta', 60, -0.05, -0.17, 0.07, 0.4, 0.97],
-        ['us10y_real', 'sol', 'beta', 30, -0.09, -0.3, 0.1, 0.2, 0.5],
+        ['sol', 60, 0, '2026-12-11T00:00:00+00:00', 'x', -0.05, -0.17, 0.07, 0.4, 0.97, 0.8, 0.7, 0.9, 0.001, 0.002, 75],
+        ['sol', 60, 30, '2026-11-11T00:00:00+00:00', 'x', 0.1, null, null, null, null, 0.6, null, null, null, null, null],
+        ['btc', 60, 0, '2026-12-11T00:00:00+00:00', 'x', -0.02, -0.1, 0.06, 0.5, 0.9, null, null, null, null, null, 40],
+        'junk',
       ],
     },
   },
 } as unknown as StudyResult;
 
 describe('regime compass', () => {
-  it('picks the asset-on-driver β (y regressed on x) and the correlation in either order', () => {
-    expect(edgeRow(result, 'us10y_real', 'sol', 'beta', 60)).toEqual({ value: -0.05, lo: -0.17, hi: 0.07, p: 0.4, q: 0.97 });
-    expect(edgeRow(result, 'us10y_real', 'sol', 'beta', 30)?.value).toBe(-0.09);
-    expect(edgeRow(result, 'us10y_real', 'sol', 'correlation', 60)?.value).toBe(-0.07);
-    expect(edgeRow(result, 'us10y_real', 'sol', 'beta', 120)).toBeNull();
-    expect(edgeRow(null, 'a', 'b', 'beta', 60)).toBeNull();
+  it('reads the compass table by asset, window and offset', () => {
+    const t = compassTable(result);
+    expect(t.size).toBe(3);
+    expect(t.get(cellKey('sol', 60, 0))).toEqual({
+      beta: { value: -0.05, lo: -0.17, hi: 0.07, p: 0.4, q: 0.97 },
+      corr: { value: 0.8, lo: 0.7, hi: 0.9, p: 0.001, q: 0.002 },
+      volPct: 75,
+      asOf: '2026-12-11T00:00:00+00:00',
+    });
+    expect(t.get(cellKey('sol', 60, 30))?.beta).toEqual({ value: 0.1, lo: null, hi: null, p: null, q: null });
+    expect(t.get(cellKey('btc', 60, 0))?.corr).toBeNull();
+    expect(t.get(cellKey('sol', 120, 0))).toBeUndefined();
+    expect(compassTable(null).size).toBe(0);
+    expect(compassAssets(result)).toEqual(['btc', 'sol']);
   });
 
   it('labels quadrants against fixed lines and flags significance at q < 0.05', () => {
@@ -52,5 +62,17 @@ describe('regime compass', () => {
     const csv = compassCsv([pts[1]], 'us10y_real', 60).split('\n');
     expect(csv[0]).toBe('asset,class,correlation_to_btc_60,corr_lo,corr_hi,beta_to_us10y_real_60,beta_lo,beta_hi,beta_p,beta_q');
     expect(csv[1]).toBe('B,Crypto major,0.85,,,-0.45,,,,0.001');
+  });
+
+  it('counts the assets tested at a window and how many pass the correction', () => {
+    const e = (q: number | null) => ({ value: 0.1, lo: 0, hi: 0.2, p: 0.01, q });
+    const pts = [
+      { beta: e(0.2) },
+      { beta: e(0.5) },
+      { beta: e(null) },
+      { beta: null },
+    ] as unknown as CompassPoint[];
+    expect(correctionSummary(pts)).toEqual({ tested: 2, passing: 0 });
+    expect(correctionSummary([...pts, { beta: e(0.01) }] as unknown as CompassPoint[])).toEqual({ tested: 3, passing: 1 });
   });
 });

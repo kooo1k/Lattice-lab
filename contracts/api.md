@@ -1,34 +1,28 @@
-# API contract (FROZEN)
+# API
 
-Base URL: `NEXT_PUBLIC_API_URL` (local `http://localhost:8000`). JSON, camelCase. Types are in `contracts/ts/index.ts`.
-With `LATTICE_FIXTURES=1` every route answers from `contracts/fixtures/` so the frontend never waits for the back end.
+Base URL: `NEXT_PUBLIC_API_URL`. JSON, camelCase. Types in `contracts/ts/index.ts` and `contracts/python/lattice_contracts/models.py`. Changes need an exception from the lead.
+Errors: `{ error: { code, message } }`. A study that cannot run returns 422 with a plain reason (for example `insufficient_data` with the minimum sample, or a collinearity refusal).
 
-| Method | Path | Body or query | Returns |
+| Method | Path | Purpose | Status |
 | --- | --- | --- | --- |
-| GET | `/health` | | `{ ok: true, version }` |
-| GET | `/instruments` | | `Instrument[]` |
-| GET | `/series` | `ids=btc,nvdax&field=price&freq=1d&from=&to=` | `Series[]` |
-| GET | `/studies` | | `StudyDef[]` (the catalogue) |
-| POST | `/studies/run` | `{ studyId, params, range: {from,to} }` | `StudyResult` |
-| POST | `/studies/run-batch` | `{ items: [{ studyId, params, range }] }` | `StudyResult[]` (same order) |
-| POST | `/hypothesis/parse` | `{ claim }` | `HypothesisSpec` |
-| POST | `/hypothesis/run` | `HypothesisSpec` | `HypothesisResult` |
-| GET | `/hypothesis/{id}` | | `HypothesisResult` |
-| GET | `/portfolio/{wallet}` | | `Portfolio` |
-| POST | `/portfolio/{wallet}/exposure` | `{ range }` | `StudyResult` (lens `table`) |
-| POST | `/portfolio/{wallet}/exit-liquidity` | `{ maxImpactPct }` | `StudyResult` (lens `table`) |
-| GET | `/onchain/screen` | `minLiquidityUsd=&minAgeHours=&maxTop10Pct=&excludeHoneypots=true` | `StudyResult` (lens `table`) |
-| GET | `/sources` | | `SourceHealth[]` |
-| GET | `/sources/calls` | `screen=workstation` | `{ endpoint, source, count, lastAt }[]` (API calls panel) |
-| POST | `/auth/solana` | `{ wallet, message, signature }` | `{ token }` |
-| GET | `/actions/hypothesis/{id}` | | Solana Actions GET response (Blink card) |
-| POST | `/actions/hypothesis/{id}` | Solana Actions POST | Actions POST response |
-| GET | `/actions.json` | | Solana Actions rules file |
+| GET | `/health` | Health and mode | Built |
+| GET | `/instruments` | Instruments | Built |
+| GET | `/series` | Series with provenance (`ids, field, freq, from, to`) | Built |
+| GET | `/studies` | Full study catalogue | Built |
+| POST | `/studies/run` | Run one study (`studyId, params, range`) | Built |
+| POST | `/studies/run-batch` | Run several | Built |
+| POST | `/studies/share` | Save any result; returns a Blink URL | Built |
+| POST | `/studies/rerun` | Re-run from a reproducibility key | Planned |
+| GET | `/ledger` | Research ledger | Planned |
+| POST | `/hypothesis/parse` | Claim to editable spec | Built |
+| POST | `/hypothesis/run` | Run the test battery | Built |
+| GET | `/hypothesis/{id}` | Saved hypothesis result | Built |
+| GET | `/portfolio/{wallet}` | Holdings priced via CoinGecko onchain | Built |
+| GET | `/onchain/screen` | Pool screen | Built |
+| GET | `/sources` | Source health | Built (verify) |
+| GET | `/sources/calls` | Recent CoinGecko and FRED calls | Built |
+| POST | `/auth/solana` | Verify an ed25519-signed message; session token | Built |
+| GET, POST | Solana Actions routes (see `services/api/app/actions.py`) | Blink metadata and action | Built (verify exact paths) |
+| GET | `/actions.json` | Solana Actions rules file | Built |
 
-Errors: `{ error: { code, message } }` with HTTP 4xx/5xx. A study that cannot run on the given range returns 422 with `code: "insufficient_data"` and the minimum sample size in `message`.
-
-## Study ids the demo needs (v1)
-Panes: `price_log`, `rolling_beta`, `rolling_corr_multi`, `realized_vol_garch`, `level` (any series), `pool_depth`.
-Overlays: `regime_shading`, `structural_breaks`, `events`, `compare_series`.
-Lenses: `regime_scatter`, `return_distribution`, `corr_surface`, `eigen_spectrum`, `corr_heatmap`, `scenario_fan`, `lead_lag`, `weekend_gap`, `exit_liquidity`, `onchain_screen`.
-Tests: `granger`, `structural_break_test`, `adf_residuals`, `walk_forward`, `placebo`, `cointegration`, `regime_conditional`.
+Study ids: the catalogue from `GET /studies` is the source of truth.

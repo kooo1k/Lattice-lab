@@ -1,49 +1,68 @@
 # Rules for every agent working on Lattice
 
-Lattice turns messy long-tail market data (Bitcoin, tokenized stocks, Solana tokens, US macro and liquidity) into tested answers, without the user writing code or cleaning data. It is built for the Long Tail hackathon (CoinGecko API x Superteam, Analytics track). Submission deadline: 15 Dec 2026, 23:59 UTC.
+Lattice turns messy long-tail market data (Bitcoin, tokenized stocks, Solana tokens, US macro and liquidity) into tested answers, without the user writing code or cleaning data. Its only opinion is statistical: every result carries its uncertainty and an honest verdict. Built for the Long Tail hackathon (CoinGecko API x Superteam, Analytics track). Submission: by midday 15 Dec 2026 (hard deadline 23:59 UTC).
 
 Read these before writing code:
-1. `docs/ARCHITECTURE.md`: stack, folders, data flow.
-2. `contracts/`: the shared types and API. They are frozen.
-3. Your own brief in `docs/briefs/`.
+1. `docs/ARCHITECTURE.md`: stack, folders, data flow, modes.
+2. `contracts/`: shared types and API. Changes need a stated exception (see below).
+3. Your brief in `docs/briefs/`.
 4. `docs/DEMO.md`: the 3-minute demo. If a task does not serve the demo, it is not urgent.
+5. `docs/design/README.md`: the current design (v4) and the chart rules.
 
 ## Ownership
-- Each agent owns only the folders its brief lists. Do not edit another agent's folders.
-- `contracts/` belongs to the lead. To change it, stop and write the proposed change in `docs/contract-requests.md` with your agent name, the change, and why. Work around it with a local adapter until the lead merges it.
+| Area | Owner |
+| --- | --- |
+| `apps/web/` | Frontend agent (Claude Code) |
+| `services/quant/` | Quant agent (Codex) |
+| In `services/api/app/`: `model_inputs.py`, `compass_inputs.py`, `actions.py`, `auth.py`, `hypotheses.py`, `source_calls.py`, `pool_inputs.py` and their tests | Quant agent (Codex) |
+| `services/data/` and the rest of `services/api/` | Data agent (Gemini) |
+| `contracts/`, root files, `docs/`, CI, deploy config | Lead (the owner) |
 
-## Shared files (nobody but the lead edits these)
-`Makefile`, root `requirements.txt`, `README.md`, `.env.example`, `.github/`, `contracts/`, `docs/` (except `docs/contract-requests.md`, where anyone may add a row).
-- Python dependencies go in your own service's `requirements.txt` (`services/quant/requirements.txt` or `services/data/requirements.txt`).
-- JavaScript dependencies go in `apps/web/package.json` only.
-- Need a new environment variable? Add a row to `docs/contract-requests.md`.
+- Edit only what you own. If a file you don't own blocks you, describe the change in your report instead of editing it.
+- A **one-time exception** is permission from the lead, written in your prompt, to edit one named file or folder for one task. Use it for that task only and list the files you changed in your report.
+- Shared `services/api/` files (`studies.py`, `provider.py`, `main.py`): the data agent owns them; the quant agent may add only router includes or narrowly scoped hooks when its prompt says so. Both agents keep each other's changes when merging.
+
+## Contracts
+- `contracts/ts/index.ts`, `contracts/python/lattice_contracts/models.py` and `contracts/fixtures/` change only through an exception. Fixtures are regenerated, never edited by hand.
+- Every `StudyResult` carries: a plain-language `label` (what users see), a separate `methodName` and method detail (for the Prove layer), stats with intervals and p/q values, a `verdict`, provenance, units per series, a one-sentence finding, and (when built) a reproducibility key.
+
+## Units and labels
+- Yields and rates change in **basis points** (first differences x 100). Prices and tokenized assets in **percent log returns**. Levels such as reserves in **percent change**. A yield is never a percent change.
+- Each series carries a `unit` field in its metadata; the frontend groups panes by unit.
+- No API paths, function names or model jargon in labels. Method names belong in `methodName`.
+
+## Modes
+- `LATTICE_FIXTURES=1`: answers from recorded responses and fixtures (results labelled sample).
+- `LATTICE_FIXTURES=0`: live adapters (CoinGecko, FRED).
+- `LATTICE_SNAPSHOT=1`: read-only replay of a captured demo snapshot, labelled with its capture time.
 
 ## Ports
-- Frontend agent: web on 3000, its own fixture API on 8000.
-- Data agent: its API on 8001 while developing (`uvicorn ... --port 8001`).
+- Frontend: web on 3000, fixture API on 8000.
+- Data agent: its API on 8001 while developing.
 - Quant agent: no server.
 
 ## Git
-- One branch per agent: `agent/frontend`, `agent/quant`, `agent/data`. Never push to `main`.
-- Commit message: `[TASK-ID] short description`, e.g. `[QE-04] rolling OLS with Newey-West errors`. Task IDs are in the backlog sheet.
-- Small commits, often. Open a pull request when a task's acceptance criteria pass.
-- At each sync, bring `main` into your branch (`git merge main`) before continuing. If a conflict appears in a file you do not own, keep the version from `main`.
-- Pull request description: task IDs done, how to test, anything blocked.
+- One branch per agent: `agent/frontend`, `agent/quant`, `agent/data`. Never push to `main`; never use `--force` or `reset --hard`.
+- Commit message: `[TASK-ID] short description`. One commit per task; push after each task.
+- Start every round with `git merge main`. In a conflict in a file you don't own, keep `main`'s version.
+- `/data/` (databases, Parquet, snapshots, results) is never committed.
+- Commits carry no AI co-author trailer.
 
 ## Data honesty
-- Never invent market data. Development and tests use `contracts/fixtures/` (synthetic, labelled `"sample": true`) or recorded API responses saved under your own `fixtures/` folder.
-- Every number shown to a user carries `Provenance` (source, endpoint, time). Never drop it.
+- Never invent market data. Use recorded responses or fixtures labelled `sample: true`.
+- Every number shown carries `Provenance` (source, endpoint, fetch time, cleaning). Never drop it.
 - Show "Data by CoinGecko API" wherever CoinGecko data appears.
-- Statistics must report uncertainty (intervals, p or q values) and a verdict. Never present a weak result as strong.
+- Never present a weak result as strong. When data is unavailable, say why instead of filling the gap.
 
 ## Secrets
-- Never commit keys. Read them from environment variables listed in `.env.example`.
-- The sandbox you run in may not reach live APIs. Build against fixtures; the owner runs live tests.
+- Never print, log or commit keys. Keys live only in `.env` (git-ignored) locally and as Fly.io secrets in deployment.
+- Read keys from the environment variables in `.env.example`.
 
 ## Quality
-- Python: 3.11, type hints, `ruff` and `pytest`. TypeScript: strict mode, `eslint`, `vitest`.
-- Every quant method has a test against a known reference result.
-- Keep dependencies few and mainstream.
+- Python 3.11+ (CI runs 3.11), type hints, `ruff`, `pytest`. TypeScript strict, `eslint`, `vitest`.
+- Every quant method has a test against a reference (statsmodels, scipy or arch).
+- While iterating, run the tests for the module you change; run the full suite once before pushing.
+- Few, mainstream dependencies.
 
 ## When unsure
-Choose the simplest option that satisfies the contract and the demo, note the choice in your pull request, and keep going. Do not stop to ask unless the contract itself is wrong.
+Pick the simplest option that satisfies the contract and the demo, note it in your report, and keep going.

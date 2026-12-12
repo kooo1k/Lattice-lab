@@ -27,7 +27,11 @@ def test_bootstrap_ols_and_forecast_references():
     interval = StationaryBootstrap(3, values, seed=0).conf_int(
         lambda a: sm.OLS(a[:, 1], sm.add_constant(a[:, 0])).fit().params[1],
         reps=399, method="percentile")
-    np.testing.assert_allclose(actual.beta_ci, interval[:, 0])
+    np.testing.assert_allclose(actual.beta_percentile_ci, interval[:, 0])
+    lag = int(np.floor(4 * (len(x) / 100) ** (2 / 9)))
+    hac = sm.OLS(y, sm.add_constant(x)).fit(cov_type="HAC", use_t=False,
+                                           cov_kwds={"maxlags": lag, "use_correction": True})
+    np.testing.assert_allclose(actual.beta_ci, hac.conf_int()[1])
     expected = [sm.OLS(y[:i], sm.add_constant(x[:i])).fit().predict([1, x[i]])[0]
                 for i in range(20, len(x))]
     np.testing.assert_allclose(actual.predictions, expected)
@@ -65,9 +69,14 @@ def test_recorded_da28_calendar_and_small_sample_verdict(context):
     assert StudyResult.model_validate_json(actual.model_dump_json(by_alias=True)) == actual
     assert actual.provenance == [prov]
     assert actual.verdict == "conditional"
-    expected = weekend_evidence(np.array([(w.weekend_return, w.monday_gap) for w in windows]))
+    values = 100 * np.log1p([(w.weekend_return, w.monday_gap) for w in windows])
+    expected = weekend_evidence(values)
     assert actual.stats[0].value == pytest.approx(expected.beta)
     assert actual.payload.data["fits"][0]["slope"] == actual.stats[0].value
+    assert actual.stats[0].ci == expected.beta_ci
+    assert actual.stats[-1].ci == expected.beta_percentile_ci
+    assert actual.payload.data["fits"][0]["ci"] == list(expected.beta_ci)
+    assert json.loads(actual.params["seriesMetadata"])["x"]["unit"] == "%"
     assert "10:00 ET" in actual.method.assumptions[0].detail
 
 

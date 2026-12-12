@@ -1,15 +1,11 @@
-# Demo: 3 minutes
+# Demo (3 minutes)
 
-Every must-have task serves one of these moments. If it is not in the demo, it is not urgent.
+1. **Landing (15 s).** The pitch: messy long-tail data in, tested answers out, without code. "Open the workstation".
+2. **The question (30 s).** Weekend gap workspace: "Does weekend trading in tokenized NVIDIA predict where NVIDIA opens on Monday?" Show the cleaned, aligned weekends (cleaning log one click away) and the paired weekend-move and Monday-gap view.
+3. **The honest answer (40 s).** Strong in-sample link (β about 1.3 with its interval), but no out-of-sample edge over the token's Monday pre-open price, and a borderline placebo. Verdict: conditional. "A naive chart would convince you; Lattice shows it is already priced in before the open."
+4. **Backtest and ledger (35 s).** Backtest the weekend strategy with costs from real on-chain pool depth: the deflated Sharpe, corrected for every variant tried in the ledger, says how much is luck. Show the pipeline stages unlocking only on evidence.
+5. **Breadth (30 s).** Regime map across ~17 assets with corrected significance; the hypothesis lab turning "Bitcoin falls when real yields rise" into a test battery; on-chain pools with honeypot checks.
+6. **Solana and CoinGecko (20 s).** Wallet sign-in, holdings priced via CoinGecko onchain, share the result as a Blink; the API calls panel showing every CoinGecko endpoint behind the screen.
+7. **Close (10 s).** Provenance on every number, intervals on every estimate, roadmap: firm-wide research ledger, evidence-gated pipeline, SDK.
 
-| Time | Screen | What the viewer sees | Proves |
-| --- | --- | --- | --- |
-| 0:00–0:15 | Landing page | "Messy long-tail data in, tested answers out. No code, no cleaning." | The pain and the promise |
-| 0:15–0:45 | Workstation, macro liquidity | Sign in with a Solana wallet. Five stacked panes on one time axis: BTC with regime shading, rolling beta, correlation term structure, realized vs GARCH volatility, bank reserves. Crosshair reads all panes; select 29 Oct to now. | Professional depth, one coherent screen |
-| 0:45–1:15 | Workstation | "+ Analysis" catalogue: add a lens; the 3D correlation surface and regime scatter update for the selection; the Tests tab shows Granger, break and placebo verdicts; open the cleaning log. | Discovery, verification, no cleaning by the user |
-| 1:15–1:55 | Hypothesis lab | Type "Weekend trading in tokenized NVDA predicts Monday's open". Parsed spec, six tests, verdict, lead-lag chart. Click "Share as Blink"; show the dial.to link. | The question only CoinGecko data can answer; Solana Blink |
-| 1:55–2:25 | Workstation, on-chain Solana | Second workspace: new-pool screen from the megafilter (honeypots excluded), pool depth, exit liquidity for the wallet's holdings. | Long-tail on-chain data, wallet holdings |
-| 2:25–2:45 | Data sources | Sources, freshness, usage; API calls panel listing every CoinGecko endpoint behind the screen. | CoinGecko data at work, trust |
-| 2:45–3:00 | Workstation | "Every number traceable. Every claim tested. Built on CoinGecko and Solana." | Close |
-
-Recording uses the deployed site with live data. A recorded data snapshot is the fallback if an API fails during recording.
+Fallback: if a live API is slow, switch the API to `LATTICE_SNAPSHOT=1` (labelled with its capture time).

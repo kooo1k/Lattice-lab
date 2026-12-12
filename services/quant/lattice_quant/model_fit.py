@@ -16,18 +16,25 @@ from lattice_quant.helpers import aligned_frame, positive_integer
 from lattice_quant.model_fit_diagnostics import expanding_walk, residual_diagnostics, shift_placebo
 from lattice_quant.regimes import STATES, pre_period_regimes
 from lattice_quant.registry import Model, ModelContext, register, verdict_from_q
+from lattice_quant.series_units import encode_series_metadata
 from lattice_quant.study_helpers import VERSION
 from lattice_quant.verdicts import adjust_fdr
 
 MIN_OBS = 12
+MIN_REGIME_OBS = 3
+MAX_DESIGN_CONDITION = 10_000
 
 
 def _regime_definition(source: str) -> str:
+    if source.startswith("regime history: "):
+        source = f"{source.removeprefix('regime history: ').upper()} daily"
     return (f"QE-15 on {source} returns before the period starts. Each fit uses up to 365 prior "
             "observations and the latest filtered state. Stressed is the highest-variance state.")
 
 
-def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list[ModelTerm]]:
+def _design(ctx: ModelContext) -> tuple[
+    pd.Series, pd.DataFrame, pd.Series, list[ModelTerm], set[str], dict[str, dict[str, str]]
+]:
     y_key = str(ctx.params.get("y", "y"))
     selection = ctx.params.get("regime", "all")
     if selection not in ("all", "calm", "stressed"):
@@ -76,6 +83,8 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
             states = pre_period_regimes(ctx.inputs[source_key], cutoffs)
     design = pd.DataFrame(index=frame.index)
     definitions = []
+    term_metadata = {}
+    required_states = set()
     for item in terms:
         if isinstance(item, str):
             item = {"id": item}
@@ -85,43 +94,91 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
         role = item.get("role", "regressor")
         if term_id in design or term_id in (y_key, "intercept", "regime"):
             raise ValueError("term IDs must be unique and separate from the target and reserved IDs")
+        label, unit = item.get("label", term_id), None
         if role == "regressor":
             source = item.get("source", term_id)
             if source not in frame or source == y_key:
                 raise ValueError(f"regressor {term_id} requires an available source distinct from y")
             column = frame[source]
+            metadata = ctx.series_metadata.get(source, {})
+            label = item.get("label", metadata.get("label", term_id))
+            unit = metadata.get("unit")
         elif role == "regime":
             state = item.get("state")
             if state not in STATES or ("regime" not in ctx.inputs and source_key is None):
                 raise ValueError("regime terms require a state and aligned regime labels")
             column = states.eq(state).astype(float)
+            required_states.add(state)
+            unit = "1"
         elif role == "interaction":
             parts = item.get("inputs")
             if not isinstance(parts, list) or len(parts) < 2:
                 raise ValueError("interaction terms need at least two input keys")
             column = pd.Series(1.0, index=frame.index)
+            units = []
+            known_units = True
             for part in parts:
                 if isinstance(part, str) and part.startswith("regime:"):
                     state = part.split(":", 1)[1]
                     if state not in STATES or ("regime" not in ctx.inputs and source_key is None):
                         raise ValueError("regime interactions require valid states and regime inputs")
                     column *= states.eq(state).astype(float)
+                    required_states.add(state)
                 elif part in design:
                     column *= design[part]
+                    part_unit = term_metadata.get(part, {}).get("unit")
+                    known_units &= part_unit is not None
+                    if part_unit not in (None, "1"):
+                        units.append(part_unit)
                 elif part in frame and part != y_key:
                     column *= frame[part]
+                    part_unit = ctx.series_metadata.get(part, {}).get("unit")
+                    known_units &= part_unit is not None
+                    if part_unit not in (None, "1"):
+                        units.append(part_unit)
                 else:
                     raise ValueError(f"interaction input {part!r} must be a source or an earlier term")
+            if known_units:
+                unit = " × ".join(units) or "1"
         else:
             raise ValueError("term role must be regressor, regime or interaction")
         design[term_id] = column
-        definitions.append(ModelTerm(id=term_id, label=item.get("label", term_id), role=role))
+        if unit is not None:
+            term_metadata[term_id] = {"label": label, "unit": unit}
+            if unit != "1" and not label.endswith(f" ({unit})"):
+                label = f"{label} ({unit})"
+        definitions.append(ModelTerm(id=term_id, label=label, role=role))
     if selection != "all":
         keep = states == selection
         frame, design, states = frame.loc[keep], design.loc[keep], states.loc[keep]
     if not np.isfinite(design.to_numpy()).all():
         raise ValueError("regressor terms must be finite")
-    return frame[y_key], design, states, definitions
+    return frame[y_key], design, states, definitions, required_states, term_metadata
+
+
+def _check_design(terms: pd.DataFrame, labels: pd.Series, definitions: list[ModelTerm],
+                  required_states: set[str], sample_unit: str) -> None:
+    n = len(terms)
+    names = [term.label for term in definitions]
+    values = terms.to_numpy()
+    centered = values - values.mean(axis=0)
+    scale = np.linalg.norm(centered, axis=0)
+    constant = np.flatnonzero(np.ptp(values, axis=0) == 0)
+    if len(constant):
+        raise ValueError(f"{names[constant[0]]} is constant across {n} {sample_unit}, making the model singular")
+    # Center and scale each term so changing measurement units does not change this check.
+    normalized = np.column_stack([np.ones(n) / np.sqrt(n), centered / scale])
+    _, singular_values, directions = np.linalg.svd(normalized, full_matrices=False)
+    rank = np.count_nonzero(singular_values > singular_values[0] * max(normalized.shape) * np.finfo(float).eps)
+    if rank < normalized.shape[1] or singular_values[0] > MAX_DESIGN_CONDITION * singular_values[-1]:
+        weakest = np.abs(directions[-1, 1:])
+        involved = [name for name, weight in zip(names, weakest, strict=True) if weight > 0.1 * weakest.max()]
+        raise ValueError(f"{' and '.join(involved)} are too similar with {n} {sample_unit}")
+    for state in sorted(required_states):
+        count = int(labels.eq(state).sum())
+        if min(count, n - count) < MIN_REGIME_OBS:
+            raise ValueError(f"Only {count} of {n} {sample_unit} are {state}; the model needs at least "
+                             f"{MIN_REGIME_OBS} {sample_unit} in and outside that regime")
 
 
 def _fit(y: np.ndarray, design: np.ndarray, estimator: str, lags: int):
@@ -160,7 +217,7 @@ def _comparison(y: np.ndarray, design: np.ndarray, terms: list[ModelTerm],
 
 
 def run(ctx: ModelContext) -> StudyResult:
-    target, terms, labels, definitions = _design(ctx)
+    target, terms, labels, definitions, required_states, term_metadata = _design(ctx)
     estimator = str(ctx.params.get("estimator", "OLS")).upper()
     if estimator not in ("OLS", "HAC"):
         raise ValueError("estimator must be OLS or HAC")
@@ -174,8 +231,8 @@ def run(ctx: ModelContext) -> StudyResult:
     minimum = max(MIN_OBS, k + 5, lags + 1)
     if n < minimum:
         raise ValueError(f"insufficient_data: model_fit needs at least {minimum} selected observations")
-    if np.linalg.matrix_rank(design) < k:
-        raise ValueError("model design is singular; drop redundant terms or dummies constant in this regime")
+    unit = "weekends" if str(target.name).casefold().endswith("monday_gap") else "observations"
+    _check_design(terms, labels, definitions, required_states, unit)
     fit = _fit(y, design, estimator, lags)
     if fit.ssr <= np.finfo(float).eps * (y @ y) or (fit.bse <= 0).any():
         raise ValueError("model_fit requires estimable uncertainty and nonzero residual variance")
@@ -217,17 +274,17 @@ def run(ctx: ModelContext) -> StudyResult:
         verdict = verdict_from_q(max(float(min(slope_q)), placebo.p))
         phrase = ("the in-sample association cleared the slope and placebo checks" if verdict == "significant"
                   else "the slope and placebo checks give limited evidence")
-    spec_terms = definitions.copy()
     metadata = {}
+    series_metadata = {**ctx.series_metadata, **term_metadata}
+    if series_metadata:
+        metadata["seriesMetadata"] = encode_series_metadata(series_metadata)
+    regime_method = []
     if "regimeSource" in ctx.params:
         source = str(ctx.params["regimeSource"])
         metadata["regimeSource"] = source
-        detail = _regime_definition(source)
-        index = next((i for i, term in enumerate(definitions) if term.role != "regressor"), 0)
-        term = definitions[index]
-        spec_terms[index] = term.model_copy(update={"label": f"{term.label} ({detail})"})
+        regime_method.append(Assumption(name="Regime definition", ok=True, detail=_regime_definition(source)))
     payload = ModelPayload(
-        spec=ModelFitSpec(y=str(target.name), terms=spec_terms, estimator=estimator,
+        spec=ModelFitSpec(y=str(target.name), terms=definitions, estimator=estimator,
                           hac_lags=lags, regime=ctx.params.get("regime", "all")),
         coefficients=coefficients,
         fit=ModelFitSummary(n=n, r2=fit.rsquared, adj_r2=fit.rsquared_adj, sigma=sigma, aic=fit.aic, bic=fit.bic),
@@ -246,9 +303,12 @@ def run(ctx: ModelContext) -> StudyResult:
         verdict=verdict, stats=stats, payload=payload,
         method=MethodInfo(model="model_fit", version=VERSION, formula="y = intercept + X beta + error",
                           assumptions=[
-                              Assumption(name="full rank design", ok=True, detail="Validated on the selected rows."),
+                              *regime_method,
+                              Assumption(name="identifiable design", ok=True,
+                                         detail="Checked rank and the condition number of the scaled design. "
+                                         "Regime terms require at least three rows in and outside their regime."),
                               Assumption(name="inference and forecast calibration", ok=False,
-                                         detail="Regime filtering uses supplied labels. Lags count retained rows. "
+                                         detail="Lags count retained rows. "
                                          "HAC uses Bartlett weights, small-sample correction and normal inference. "
                                          "Observation intervals add pooled residual variance to coefficient uncertainty. "
                                          "Diagnostic p-values are nominal and slope q-values use BH. "

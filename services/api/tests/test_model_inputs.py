@@ -29,15 +29,20 @@ def live_client(monkeypatch):
         get_study_evaluator().clear_cache()
 
 
-def test_post_model_fit_computes_recorded_nvda_model_in_live_mode(live_client):
-    response = live_client.post("/studies/run", json={
+def test_post_model_fit_refuses_sparse_nvda_regime_and_fits_without_it(live_client):
+    request = {
         "studyId": "model_fit",
         "params": {"y": "nvda_monday_gap", "terms": json.dumps([
             {"id": "weekend", "label": "NVDAx weekend move"},
             {"id": "stress_weekend", "role": "interaction", "inputs": ["weekend", "regime:stressed"]},
         ]), "estimator": "HAC", "hacLags": 3},
         "range": {"from": "2026-09-02", "to": "2026-12-11"},
-    })
+    }
+    response = live_client.post("/studies/run", json=request)
+    assert response.status_code == 400
+    assert "Only 2 of 14 weekends are stressed" in response.json()["error"]["message"]
+    request["params"]["terms"] = [{"id": "weekend", "label": "NVDAx weekend move"}]
+    response = live_client.post("/studies/run", json=request)
     assert response.status_code == 200, response.text
     actual = StudyResult.model_validate(response.json())
     assert actual.payload.kind == "model"
@@ -48,10 +53,7 @@ def test_post_model_fit_computes_recorded_nvda_model_in_live_mode(live_client):
     expected = StudyResult.model_validate_json(fixture_path.read_text(encoding="utf-8"))
     points = actual.payload.series
     assert [point.date for point in points] == [point.date for point in expected.payload.series]
-    assert {"stressed", "normal"} <= {point.regime for point in points}
-    assert all(point.x["stress_weekend"] == (point.x["weekend"] if point.regime == "stressed" else 0)
-               for point in points)
-    reference = sm.OLS([p.y for p in points], [[1, p.x["weekend"], p.x["stress_weekend"]] for p in points]).fit(
+    reference = sm.OLS([p.y for p in points], [[1, p.x["weekend"]] for p in points]).fit(
         cov_type="HAC", cov_kwds={"maxlags": 3, "use_correction": True}, use_t=False,
     )
     np.testing.assert_allclose([c.estimate for c in actual.payload.coefficients], reference.params)
@@ -74,6 +76,9 @@ def test_post_model_fit_loads_named_and_interaction_sources(live_client):
     assert set(result.payload.series[-1].x) == {"bitcoin", "solana", "cross", "us10y_real"}
     assert len(result.provenance) == 5
     assert all(any(step.kind == "calendar_align" for step in p.cleaning) for p in result.provenance)
+    rate = json.loads(result.params["seriesMetadata"])["us10y_real"]
+    assert rate["unit"] == "bp"
+    assert next(term.label for term in result.payload.spec.terms if term.id == "us10y_real").endswith(" (bp)")
 
 
 def test_crypto_weekends_respect_dst_and_never_read_after_eight():
@@ -84,7 +89,26 @@ def test_crypto_weekends_respect_dst_and_never_read_after_eight():
     ], utc=True)
     result = _weekend_prices(pd.Series([100, 105, 200, 100, 103, 110, 120, 132, 200], index=index))
     assert result.index.tolist() == [pd.Timestamp("2026-11-02T13:00Z"), pd.Timestamp("2026-11-16T13:00Z")]
-    np.testing.assert_allclose(result, [0.05, 0.10])
+    np.testing.assert_allclose(result, 100 * np.log([1.05, 1.10]))
+
+
+@pytest.mark.parametrize("key,unit", [("us10y_real", "bp"), ("reserves", "%")])
+def test_fred_changes_match_native_reference(key, unit):
+    adapter = make_recorded_fred_adapter()
+    provider = DataProvider([adapter], fixture_mode=True)
+    start, end = pd.Timestamp("2026-10-01T00:00Z"), pd.Timestamp("2026-12-11T00:00Z")
+    observations = adapter.fetch_observations(key, start.to_pydatetime(), end.to_pydatetime())
+    eligible = [(previous.value, current.value) for previous, current in zip(observations, observations[1:])
+                if max(pd.Timestamp(previous.release_at), pd.Timestamp(current.release_at)) <= end]
+    previous, current = np.array(eligible).T
+    actual = fred_changes(provider, key, start.to_pydatetime(), end.to_pydatetime())
+    percent_change = (current / previous - 1) * 100
+    assert actual.unit == unit
+    if key == "us10y_real":
+        np.testing.assert_allclose(actual.values, (current - previous) * 100)
+        assert not np.allclose(actual.values, percent_change)
+    else:
+        np.testing.assert_allclose(actual.values, percent_change)
 
 
 def test_friday_change_is_not_available_before_its_actual_release():

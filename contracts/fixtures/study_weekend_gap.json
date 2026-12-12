@@ -1,28 +1,80 @@
 {
  "studyId": "weekend_gap",
  "params": {
-  "asset": "nvdax"
+  "asset": "nvdax",
+  "train_size": 8.0,
+  "seriesMetadata": "{\"x\": {\"label\": \"Weekend move, percent log return\", \"unit\": \"%\"}, \"y\": {\"label\": \"Monday gap, percent log return\", \"unit\": \"%\"}}",
+  "label": "Weekend tokenized trading → opening-price proxy",
+  "methodName": "DA-28; bootstrap; walk-forward; persistence baseline; placebo"
  },
  "range": {
-  "from": "2025-12-12T14:31:00Z",
-  "to": "2026-12-11T14:31:00Z"
+  "from": "2026-09-02T00:00:00Z",
+  "to": "2026-12-11T23:59:59Z"
  },
- "verdict": "significant",
+ "verdict": "conditional",
  "stats": [
   {
-   "name": "beta",
-   "value": 0.71,
+   "name": "Monday-gap beta",
+   "value": 1.3343384422175786,
    "ci": [
-    0.48,
-    0.94
+    1.2059250396329375,
+    1.4627518448022196
    ],
-   "p": 0.0001,
+   "p": 3.3434249151408875e-07,
+   "q": 3.3434249151408875e-07
+  },
+  {
+   "name": "Walk-forward MSE gain over pre-open persistence",
+   "value": -10.480719648727373,
+   "ci": [
+    -22.285893831483534,
+    0.25338752426829714
+   ],
+   "p": 0.9300925558839904,
+   "q": 0.9300925558839904
+  },
+  {
+   "name": "Incremental-link placebo p",
+   "value": 0.07142857142857142,
+   "ci": null,
+   "p": 0.07142857142857142,
+   "q": 0.07142857142857142
+  },
+  {
+   "name": "Incremental-direction hit rate",
+   "value": 0.5,
+   "ci": null,
+   "p": null,
    "q": null
   },
   {
-   "name": "walk_forward_hit",
-   "value": 0.66,
+   "name": "Complete weekends",
+   "value": 14.0,
    "ci": null,
+   "p": null,
+   "q": null
+  },
+  {
+   "name": "Held-out weekends",
+   "value": 6.0,
+   "ci": null,
+   "p": null,
+   "q": null
+  },
+  {
+   "name": "Exact 09:35 observations",
+   "value": 0.0,
+   "ci": null,
+   "p": null,
+   "q": null
+  },
+  {
+   "name": "Monday-gap beta (stationary bootstrap percentile)",
+   "value": 1.3343384422175786,
+   "ci": [
+    0.7992900227374462,
+    1.415456118728549
+   ],
    "p": null,
    "q": null
   }
@@ -30,278 +82,88 @@
  "payload": {
   "kind": "lens",
   "lens": "scatter",
-  "title": "Weekend gap: NVDAx",
+  "title": "Weekend tokenized trading → opening-price proxy",
   "data": {
    "points": [
     {
-     "x": -0.803,
-     "y": -1.77,
+     "x": 0.7511040511124328,
+     "y": -0.3164126697346778,
      "group": "weekend"
     },
     {
-     "x": -1.32,
-     "y": -0.842,
+     "x": -3.070346770339807,
+     "y": -3.6801511164788976,
      "group": "weekend"
     },
     {
-     "x": -1.901,
-     "y": -1.807,
+     "x": 0.7728473058992723,
+     "y": 1.0415595068675676,
      "group": "weekend"
     },
     {
-     "x": -4.961,
-     "y": -2.332,
+     "x": 1.9954261755082408,
+     "y": 3.070898904902723,
      "group": "weekend"
     },
     {
-     "x": -0.737,
-     "y": -1.345,
+     "x": 0.5796841478652667,
+     "y": 1.42475092565644,
      "group": "weekend"
     },
     {
-     "x": 1.974,
-     "y": 0.831,
+     "x": -0.36868528617863205,
+     "y": -0.8797133132316646,
      "group": "weekend"
     },
     {
-     "x": 0.838,
-     "y": 2.17,
+     "x": 1.7243196063533812,
+     "y": 0.4829076978840499,
      "group": "weekend"
     },
     {
-     "x": -1.322,
-     "y": 1.971,
+     "x": 0.8887422077605498,
+     "y": 1.6588625786485807,
      "group": "weekend"
     },
     {
-     "x": -0.033,
-     "y": 2.575,
+     "x": 1.1555325376598966,
+     "y": 1.358875572514838,
      "group": "weekend"
     },
     {
-     "x": 1.665,
-     "y": 1.264,
+     "x": -5.948482869362974,
+     "y": -4.6870459696645685,
      "group": "weekend"
     },
     {
-     "x": -6.073,
-     "y": -4.027,
+     "x": -3.549187491020081,
+     "y": -1.388918220413296,
      "group": "weekend"
     },
     {
-     "x": -0.274,
-     "y": 1.799,
+     "x": 19.043668378617422,
+     "y": 28.018480972674816,
      "group": "weekend"
     },
     {
-     "x": 1.195,
-     "y": 0.687,
+     "x": -2.214038955193207,
+     "y": -0.7773828861506882,
      "group": "weekend"
     },
     {
-     "x": 1.501,
-     "y": -0.204,
-     "group": "weekend"
-    },
-    {
-     "x": 3.742,
-     "y": 2.808,
-     "group": "weekend"
-    },
-    {
-     "x": 2.497,
-     "y": 2.36,
-     "group": "weekend"
-    },
-    {
-     "x": 0.688,
-     "y": -0.59,
-     "group": "weekend"
-    },
-    {
-     "x": 0.664,
-     "y": -1.668,
-     "group": "weekend"
-    },
-    {
-     "x": 1.731,
-     "y": -0.639,
-     "group": "weekend"
-    },
-    {
-     "x": -1.187,
-     "y": 0.023,
-     "group": "weekend"
-    },
-    {
-     "x": -0.088,
-     "y": -1.049,
-     "group": "weekend"
-    },
-    {
-     "x": 1.994,
-     "y": 1.232,
-     "group": "weekend"
-    },
-    {
-     "x": 4.306,
-     "y": 3.334,
-     "group": "weekend"
-    },
-    {
-     "x": -0.35,
-     "y": 0.556,
-     "group": "weekend"
-    },
-    {
-     "x": -0.106,
-     "y": -0.511,
-     "group": "weekend"
-    },
-    {
-     "x": 0.437,
-     "y": 0.958,
-     "group": "weekend"
-    },
-    {
-     "x": 2.955,
-     "y": 0.941,
-     "group": "weekend"
-    },
-    {
-     "x": -0.067,
-     "y": -0.518,
-     "group": "weekend"
-    },
-    {
-     "x": 3.233,
-     "y": 0.963,
-     "group": "weekend"
-    },
-    {
-     "x": -2.127,
-     "y": -0.039,
-     "group": "weekend"
-    },
-    {
-     "x": -0.409,
-     "y": -0.326,
-     "group": "weekend"
-    },
-    {
-     "x": -0.436,
-     "y": -1.271,
-     "group": "weekend"
-    },
-    {
-     "x": 1.73,
-     "y": 0.77,
-     "group": "weekend"
-    },
-    {
-     "x": 2.3,
-     "y": 1.344,
-     "group": "weekend"
-    },
-    {
-     "x": -3.321,
-     "y": -1.447,
-     "group": "weekend"
-    },
-    {
-     "x": -2.013,
-     "y": -3.504,
-     "group": "weekend"
-    },
-    {
-     "x": 0.741,
-     "y": -0.822,
-     "group": "weekend"
-    },
-    {
-     "x": -1.449,
-     "y": -1.52,
-     "group": "weekend"
-    },
-    {
-     "x": -3.349,
-     "y": 0.914,
-     "group": "weekend"
-    },
-    {
-     "x": 2.285,
-     "y": 2.864,
-     "group": "weekend"
-    },
-    {
-     "x": 1.087,
-     "y": 0.627,
-     "group": "weekend"
-    },
-    {
-     "x": 1.085,
-     "y": 1.696,
-     "group": "weekend"
-    },
-    {
-     "x": -1.046,
-     "y": 1.932,
-     "group": "weekend"
-    },
-    {
-     "x": 2.264,
-     "y": 1.303,
-     "group": "weekend"
-    },
-    {
-     "x": -0.528,
-     "y": -0.851,
-     "group": "weekend"
-    },
-    {
-     "x": 2.412,
-     "y": 3.288,
-     "group": "weekend"
-    },
-    {
-     "x": -2.006,
-     "y": -0.782,
-     "group": "weekend"
-    },
-    {
-     "x": -1.879,
-     "y": -0.461,
-     "group": "weekend"
-    },
-    {
-     "x": 0.45,
-     "y": -0.341,
-     "group": "weekend"
-    },
-    {
-     "x": -1.545,
-     "y": 1.404,
-     "group": "weekend"
-    },
-    {
-     "x": 1.486,
-     "y": 3.278,
-     "group": "weekend"
-    },
-    {
-     "x": 0.572,
-     "y": 1.142,
+     "x": -6.075948644406835,
+     "y": -7.202579152385917,
      "group": "weekend"
     }
    ],
    "fits": [
     {
      "group": "weekend",
-     "slope": 0.71,
-     "intercept": 0.0,
+     "slope": 1.3343384422175786,
+     "intercept": 0.7527790449182878,
      "ci": [
-      0.48,
-      0.94
+      1.2059250396329375,
+      1.4627518448022196
      ]
     }
    ]
@@ -310,12 +172,27 @@
  "method": {
   "model": "weekend_gap",
   "version": "0.1.0",
-  "formula": null,
+  "formula": "x=100 log(P_pre/P_Fri); y=100 log(P_open/P_Fri); y=a+b*x; incremental null b=1",
   "assumptions": [
    {
     "name": "Monday open proxy",
-    "ok": true,
-    "detail": "tokenized price at 09:35 ET; Friday close at 16:00 ET"
+    "ok": false,
+    "detail": "DA-28: Friday 16:00 ET; latest price before 09:30 ET; open target 09:35 ET. Hourly fallback is first price at/after 09:35 within 30 minutes (usually 10:00 ET). NYSE holidays shift to adjacent sessions; ET DST is respected. 0/14 openings observed exactly at 09:35 ET."
+   },
+   {
+    "name": "adequate validation history",
+    "ok": false,
+    "detail": "Strong verdict requires 30 complete weekends and 12 held-out weekends; shorter history is conditional."
+   },
+   {
+    "name": "incremental prediction",
+    "ok": false,
+    "detail": "The primary 95% slope interval uses Bartlett Newey–West with finite-sample correction and normal critical values, consistent with the test of beta=1. The paired bootstrap percentile interval is a separate sensitivity check and can be asymmetric. Forecasts must beat holding the pre-open price. Max of three prespecified p-values gates the conjunction; no cross-study FDR claim."
+   },
+   {
+    "name": "weak dependence and shift-invariant null",
+    "ok": false,
+    "detail": "Not established. Paired stationary bootstrap uses 399 draws, expected block length 3 and seed 0. Circular placebo shifts pre-open returns against incremental gaps. On-chain tokenized prices are not exchange prints. Data by CoinGecko API."
    }
   ]
  },
@@ -324,10 +201,10 @@
    "source": "coingecko",
    "endpoint": "/rwas/{id}/market_chart",
    "fetchedAt": "2026-12-11T14:31:00Z",
-   "asOf": "2026-12-11T14:31:00Z",
+   "asOf": "2026-12-11T12:00:00Z",
    "cleaning": [],
    "sample": true
   }
  ],
- "pythonSnippet": null
+ "pythonSnippet": "import numpy as np\nfrom lattice_quant.weekend_gap import weekend_evidence\nevidence = weekend_evidence(np.column_stack([weekend_return, monday_gap]), 8)\nprint(evidence.beta, evidence.beta_ci, evidence.beta_percentile_ci, evidence.gain, evidence.gain_ci)"
 }

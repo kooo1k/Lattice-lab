@@ -1,5 +1,6 @@
 """Bulk input loading for one dated universe compass."""
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -52,9 +53,11 @@ def build_compass_context(provider: DataProvider, params: dict[str, Any], start:
                 return None
             raise
 
-    inputs, provenance = {}, []
+    inputs, provenance, metadata = {}, [], {}
     with ThreadPoolExecutor(max_workers=min(len(keys), 8)) as executor:
-        for key, loaded in zip(keys, executor.map(load, keys), strict=True):
+        futures = [executor.submit(copy_context().run, load, key) for key in keys]
+        for key, future in zip(keys, futures, strict=True):
+            loaded = future.result()
             if loaded is None:
                 continue
             dates = loaded.values.index.ceil("D")
@@ -62,10 +65,11 @@ def build_compass_context(provider: DataProvider, params: dict[str, Any], start:
             returns = returns.loc[~dates.duplicated(keep="last")]
             returns = returns.loc[pd.Timestamp(start):pd.Timestamp(end)]
             inputs[key] = returns
+            metadata[key] = {"label": loaded.label, "unit": loaded.unit}
             if len(returns):
                 prov = loaded.provenance.model_copy(deep=True)
                 prov.cleaning.append(CleaningStep(kind="calendar_align", count=len(returns),
                                                   detail=f"{loaded.description}. Available at the first UTC day "
                                                          "boundary at or after the source timestamp."))
                 provenance.append(prov)
-    return ModelContext(inputs, params, range_from, range_to, provenance)
+    return ModelContext(inputs, params, range_from, range_to, provenance, metadata)

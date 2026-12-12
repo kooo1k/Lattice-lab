@@ -15,6 +15,7 @@ from lattice_quant.registry import Model, ModelContext, register
 from lattice_quant.verdicts import evidence_verdict
 from lattice_quant.rolling_ols import ols_hac
 from lattice_quant.study_helpers import VERSION
+from lattice_quant.series_units import encode_series_metadata, percent_log_return
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class WeekendEvidence:
     beta: float
     intercept: float
     beta_ci: tuple[float, float]
+    beta_percentile_ci: tuple[float, float]
     slope_p: float
     placebo_p: float
     gain: float
@@ -75,7 +77,7 @@ def weekend_evidence(values: np.ndarray, train_size: int = 8) -> WeekendEvidence
             for shift in range(1, len(x))]
     placebo = float((1 + np.count_nonzero(np.asarray(null) >= observed - 1e-12)) / len(x))
     hit = float(np.mean(np.sign(forecasts - baseline) == np.sign(actual - baseline)))
-    return WeekendEvidence(fitted.beta, fitted.intercept, interval.ci, incremental.p, placebo,
+    return WeekendEvidence(fitted.beta, fitted.intercept, fitted.ci, interval.ci, incremental.p, placebo,
                            float(gains.mean()), gain_interval.ci, p_forecast, forecasts, hit)
 
 
@@ -97,7 +99,7 @@ def run(ctx: ModelContext) -> StudyResult:
                     points=[(t.isoformat(), float(p)) for t, p in prices.items()],
                     provenance=ctx.provenance[0])
     windows = extract_monday_open_windows(source)
-    values = np.array([(w.weekend_return, w.monday_gap) for w in windows]).reshape(-1, 2)
+    values = percent_log_return([(w.weekend_return, w.monday_gap) for w in windows]).reshape(-1, 2)
     train = positive_integer(ctx.params.get("train_size", 8), "train_size", 8)
     evidence = weekend_evidence(values, train)
     ps = [evidence.slope_p, evidence.forecast_p, evidence.placebo_p]
@@ -115,9 +117,14 @@ def run(ctx: ModelContext) -> StudyResult:
              Stat(name="Incremental-direction hit rate", value=evidence.hit_rate),
              Stat(name="Complete weekends", value=len(windows)),
              Stat(name="Held-out weekends", value=len(evidence.predictions)),
-             Stat(name="Exact 09:35 observations", value=exact)]
+             Stat(name="Exact 09:35 observations", value=exact),
+             Stat(name="Monday-gap beta (stationary bootstrap percentile)", value=evidence.beta,
+                  ci=evidence.beta_percentile_ci)]
     return StudyResult(
-        study_id="weekend_gap", params={"asset": asset, "train_size": train},
+        study_id="weekend_gap", params={"asset": asset, "train_size": train, "seriesMetadata": encode_series_metadata({
+            "x": {"label": "Weekend move, percent log return", "unit": "%"},
+            "y": {"label": "Monday gap, percent log return", "unit": "%"},
+        })},
         range=Range(from_=ctx.range_from, to=ctx.range_to), verdict=verdict, stats=stats,
         payload=LensPayload(lens="scatter", title="Weekend tokenized trading → opening-price proxy",
                             data={"points": [{"x": float(x), "y": float(y), "group": "weekend"}
@@ -125,7 +132,7 @@ def run(ctx: ModelContext) -> StudyResult:
                                   "fits": [{"group": "weekend", "slope": evidence.beta,
                                             "intercept": evidence.intercept, "ci": list(evidence.beta_ci)}]}),
         method=MethodInfo(model="weekend_gap", version=VERSION,
-                          formula="x=P_pre/P_Fri-1; y=P_open/P_Fri-1; y=a+b*x; incremental null b=1",
+                          formula="x=100 log(P_pre/P_Fri); y=100 log(P_open/P_Fri); y=a+b*x; incremental null b=1",
                           assumptions=[
                               Assumption(name="Monday open proxy", ok=exact == len(windows),
                                          detail="DA-28: Friday 16:00 ET; latest price before 09:30 ET; "
@@ -137,7 +144,10 @@ def run(ctx: ModelContext) -> StudyResult:
                                          detail="Strong verdict requires 30 complete weekends and 12 "
                                          "held-out weekends; shorter history is conditional."),
                               Assumption(name="incremental prediction", ok=effect,
-                                         detail="Tests beta=1, not zero; forecasts must beat holding "
+                                         detail="The primary 95% slope interval uses Bartlett Newey–West with "
+                                         "finite-sample correction and normal critical values, consistent with "
+                                         "the test of beta=1. The paired bootstrap percentile interval is a "
+                                         "separate sensitivity check and can be asymmetric. Forecasts must beat holding "
                                          "the pre-open price. Max of three prespecified p-values "
                                          "gates the conjunction; no cross-study FDR claim."),
                               Assumption(name="weak dependence and shift-invariant null", ok=False,
@@ -148,7 +158,7 @@ def run(ctx: ModelContext) -> StudyResult:
                                          "Data by CoinGecko API.")]), provenance=ctx.provenance,
         python_snippet="import numpy as np\nfrom lattice_quant.weekend_gap import weekend_evidence\n"
         f"evidence = weekend_evidence(np.column_stack([weekend_return, monday_gap]), {train})\n"
-        "print(evidence.beta, evidence.beta_ci, evidence.gain, evidence.gain_ci)")
+        "print(evidence.beta, evidence.beta_ci, evidence.beta_percentile_ci, evidence.gain, evidence.gain_ci)")
 
 
 register(Model(StudyDef(id="weekend_gap", name="Weekend-gap prediction", category="lens",

@@ -20,7 +20,10 @@ import {
   regimeSpans,
   termLabel,
   termNote,
+  WEEKEND_MODEL,
+  withOutcomeLabel,
   type ModelRow,
+  inputPanes,
 } from './modelFit';
 
 const result = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../contracts/fixtures/study_model_fit.json', import.meta.url)), 'utf8')) as StudyResult;
@@ -28,14 +31,12 @@ const p = modelPayload(result)!;
 
 describe('model fit', () => {
   it('reads the model payload and builds the equation from the spec', () => {
-    expect(p.spec.y).toBe('NVDA Monday gap');
+    // The API names the outcome by its key; the page gives it a display name (withOutcomeLabel).
+    expect(p.spec.y).toBe('nvdax_monday_gap');
     expect(modelPayload({ ...result, payload: { kind: 'lens' } } as unknown as StudyResult)).toBeNull();
-    expect(equation(p)).toEqual({
+    expect(equation(modelPayload(withOutcomeLabel(result, 'NVDA Monday gap'))!)).toEqual({
       y: 'NVDA Monday gap',
-      parts: [
-        { symbol: 'β', name: 'NVDAx weekend move', interaction: false },
-        { symbol: 'γ', name: 'Stress × weekend', interaction: true },
-      ],
+      parts: [{ symbol: 'β', name: 'NVDAx weekend move', interaction: false }],
     });
     expect(firstRegressor(p)).toEqual({ id: 'weekend', label: 'NVDAx weekend move' });
   });
@@ -64,8 +65,11 @@ describe('model fit', () => {
   });
 
   it('formats moves, checks and the comparison in plain words', () => {
-    expect(fmtMove(0.0063)).toBe('+0.63%');
-    expect(fmtMove(-0.03, 'bp')).toBe('−3 bp');
+    // Values arrive in their display unit.
+    expect(fmtMove(0.63)).toBe('+0.63%');
+    expect(fmtMove(-3, 'bp')).toBe('−3.0 bp');
+    expect(fmtMove(-3, 'bp', 0)).toBe('−3 bp');
+    expect(fmtMove(1.234, 'raw')).toBe('+1.23');
     const dw = diagnostic(p, 'durbin_watson')!;
     expect(checkWords(dw).name).toBe('Misses unrelated to the last one');
     expect(checkResult(dw)).toEqual({ text: 'No verdict', tone: 'none' });
@@ -82,12 +86,34 @@ describe('model fit', () => {
     const lines = proveLines(p).join('\n');
     expect(lines).toContain('Newey–West');
     expect(lines).toContain('Jarque–Bera');
-    expect(lines).toContain('Stress × weekend: QE-15');
+    expect(lines).not.toContain('weekend move: %'); // a bare unit is not a method note
     const csv = modelCsv(p).split('\n');
-    expect(csv[0]).toBe('date,regime,y,weekend,stress_weekend,fitted,pi_low,pi_high,std_resid,rolling_beta,rolling_low,rolling_high');
+    expect(csv[0]).toBe('date,regime,y,weekend,fitted,pi_low,pi_high,std_resid,rolling_beta,rolling_low,rolling_high');
     expect(csv).toHaveLength(15);
     const req = modelRequest('sol', ['btc', 'eth'], { window: 90, lags: 3, range: { from: '2026-01-01T00:00:00Z', to: '2026-12-01T00:00:00Z' } });
     expect(req.params.terms).toBe('[{"id":"btc"},{"id":"eth"}]');
     expect(req.params).toMatchObject({ y: 'sol', estimator: 'HAC', hacLags: 3, rollingWindow: 90 });
+  });
+
+  it('asks for the Weekend gap model exactly and names the outcome for display', () => {
+    const req = modelRequest(WEEKEND_MODEL.y, WEEKEND_MODEL.terms, { lags: 3, window: 30, range: { from: '2025-12-12T00:00:00Z', to: '2026-12-11T00:00:00Z' } });
+    expect(req.params.y).toBe('nvdax_monday_gap');
+    expect(JSON.parse(req.params.terms)).toEqual([{ id: 'weekend', source: 'nvdax_weekend_move', label: 'NVDAx weekend move' }]);
+    const live = { ...result, payload: { ...p, spec: { ...p.spec, y: 'nvdax_monday_gap' } } } as StudyResult;
+    expect(modelPayload(withOutcomeLabel(live, 'NVDA Monday gap'))!.spec.y).toBe('NVDA Monday gap');
+    expect(withOutcomeLabel(result, p.spec.y)).toBe(result);
+  });
+
+  it('groups the inputs by unit: same unit one pane, the outcome paired with its unit, never a second axis', () => {
+    const p = { spec: { y: 'gap', terms: [{ id: 'a', label: 'A (%)' }, { id: 'b', label: 'B (bp)' }, { id: 'c', label: 'C (%)' }] } } as unknown as Parameters<typeof inputPanes>[0];
+    const units = { y: 'pct' as const, x: (t: string) => (t === 'b' ? ('bp' as const) : ('pct' as const)) };
+    const panes = inputPanes(p, units, 'Monday gap');
+    expect(panes.map((g) => [g.unit, g.series.map((s) => s.label)])).toEqual([
+      ['pct', ['Monday gap', 'A', 'C']],
+      ['bp', ['B']],
+    ]);
+    expect(panes[0].series.map((s) => s.color)).toEqual(['#ffb547', '#5aa9ff', '#34d399']);
+    expect(panes[1].series[0].color).toBe('#b794f6');
+    expect(inputPanes(p, { y: 'raw', x: units.x }, 'Y').flatMap((g) => g.series.map((s) => s.key))).toEqual(['a', 'c', 'b']);
   });
 });

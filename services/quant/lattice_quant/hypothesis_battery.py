@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
-from lattice_contracts.models import Assumption, HypothesisSpec, Stat, StudyResult
+from lattice_contracts.models import Assumption, HypothesisSpec, Stat, StudyInput, StudyResult
 
 from lattice_quant.bootstrap import stationary_interval
 from lattice_quant.correlation import _rho, _rho_batch
@@ -129,6 +129,7 @@ def weekend_component(ctx: ModelContext, study_id: str,
                     "The primary slope null is beta=1; components are adjusted together by the battery runner.",
                     source.python_snippet or "", assumptions=source.method.assumptions,
                     effect_ok=(stat.ci is None or stat.ci[0] > 0 or stat.ci[1] < 0))
+    tested.params["seriesMetadata"] = source.params["seriesMetadata"]
     if source.verdict in ("conditional", "unstable"):
         tested.verdict = tested.payload.verdict = source.verdict
     return tested
@@ -139,4 +140,7 @@ install(definition("correlation_placebo", "Does the association beat shifted lin
 for component in ("weekend_sensitivity", "weekend_walk_forward", "weekend_placebo", "weekend_bootstrap"):
     def run_component(ctx: ModelContext, sid: str = component) -> StudyResult:
         return weekend_component(ctx, sid)
-    install(definition(component, "Does weekend trading predict the opening proxy?", "Weekend-gap evidence component"), run_component)
+    study = definition(component, "Does weekend trading predict the opening proxy?", "Weekend-gap evidence component")
+    study.inputs = [StudyInput(name="asset", kind="instrument", default="nvdax"),
+                    StudyInput(name="train_size", kind="number", default=8)]
+    install(study, run_component)

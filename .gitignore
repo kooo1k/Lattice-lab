@@ -7,3 +7,5 @@ node_modules/
 data/*.parquet
 data/*.duckdb
 .DS_Store
+
+/data/

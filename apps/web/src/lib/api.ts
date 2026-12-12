@@ -10,8 +10,15 @@ import type {
   StudyDef,
   StudyResult,
 } from '@contracts';
+import type { LoggedCall } from './apiCalls';
 
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+/**
+ * The Lattice API's address, from NEXT_PUBLIC_API_URL only (inlined at build time). Locally `next dev` reads it from
+ * .env.development; a deployment sets it in the host's environment. With no address, requests fail clearly
+ * instead of guessing one.
+ */
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? '').trim().replace(/\/$/, '');
+export const API_CONFIGURED = API_URL !== '';
 
 /** An error from the Lattice API, normalised from `{ error: { code, message } }` (contract) or FastAPI's `{ detail }`. */
 export class ApiError extends Error {
@@ -47,6 +54,7 @@ export function describeError(err: unknown): string {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (!API_CONFIGURED) throw new ApiError(0, 'not_configured', 'The API address is not set (NEXT_PUBLIC_API_URL)', path);
   let res: Response;
   try {
     res = await fetch(API_URL + path, {
@@ -106,7 +114,7 @@ export const api = {
   sources: () => request<SourceHealth[]>('/sources'),
   onchainScreen: (query: string) => request<StudyResult>(`/onchain/screen?${query}`),
   sourceCalls: (screen: string) =>
-    request<{ endpoint: string; source: string; count: number; lastAt: string }[]>(`/sources/calls?screen=${encodeURIComponent(screen)}`),
+    request<LoggedCall[]>(`/sources/calls?screen=${encodeURIComponent(screen)}`),
   parseHypothesis: (claim: string) =>
     request<HypothesisSpec>('/hypothesis/parse', { method: 'POST', body: JSON.stringify({ claim }) }),
   authSolana: (body: { wallet: string; message: string; signature: string }) =>

@@ -153,6 +153,7 @@ export function Workbench({
   running,
   onRun,
   fixedModel,
+  share,
 }: {
   instruments: readonly Instrument[];
   y: string | null;
@@ -173,14 +174,16 @@ export function Workbench({
   ranIn: number | null;
   running: boolean;
   onRun: () => void;
-  /** A recorded model shown as is (the Weekend gap starter): its names, read-only, and a way to fit your own. */
+  /** "Share as Blink" for the current model. */
+  share?: ReactNode;
+  /** A workspace's fixed model (the Weekend gap starter), fitted live: its names, read-only, and a way to fit your own. */
   fixedModel?: { y: string; terms: string[]; onLeave: () => void };
 }) {
   const inModel = [y, x, ...terms].filter((v): v is string => !!v);
   return (
     <div className="wb" role="toolbar" aria-label="Model">
       {fixedModel ? (
-      <div className="wb-model" aria-label="Recorded model">
+      <div className="wb-model" aria-label="Workspace model">
         <span className="wb-label">Model</span>
         <span className="wb-term wb-term-static">
           <span className="sq" style={{ background: Y_COLOR }} aria-hidden="true" />
@@ -198,7 +201,7 @@ export function Workbench({
             </span>
           </span>
         ))}
-        <button type="button" className="wb-add" onClick={fixedModel.onLeave} title="Leave the recorded model and fit outcome ~ driver from this workspace's series">
+        <button type="button" className="wb-add" onClick={fixedModel.onLeave} title="Leave this model and fit outcome ~ driver from this workspace's series">
           Fit your own model
         </button>
       </div>
@@ -292,6 +295,7 @@ export function Workbench({
       </button>
 
       <div className="wb-right">
+        {share}
         {status}
         <span className="wb-ran" aria-live="polite">
           {running ? 'Running…' : ranIn != null ? `Ran in ${ranIn < 10 ? ranIn.toFixed(2) : Math.round(ranIn)} s` : ''}

@@ -14,6 +14,7 @@ from lattice_contracts.models import (
 from lattice_quant.helpers import aligned_frame
 from lattice_quant.hypothesis_battery import BatteryTest, choose_battery, claim_type, weekend_component
 from lattice_quant.registry import ModelContext, get, label_result, verdict_from_q
+from lattice_quant.series_units import change_description, change_unit, percent_log_return, series_change
 from lattice_quant.study_helpers import VERSION
 from lattice_quant.verdicts import adjust_fdr
 
@@ -41,16 +42,21 @@ def prepare_pair(spec: HypothesisSpec, ctx: ModelContext) -> ModelContext:
         selected[role] = ctx.inputs[key]
     raw = aligned_frame(selected, min_obs=3)
     frame = raw.copy()
+    metadata = {}
     transforms = spec.cause.transform, spec.effect.transform
     if not ctx.params.get("inputs_transformed", False):
         for role, transform in zip(("x", "y"), transforms, strict=True):
-            if transform == "return":
-                if (raw[role] <= 0).any():
+            source = ctx.series_metadata.get(role, {})
+            label = source.get("label", role)
+            field = source.get("field", "yield" if transform == "diff" else "price")
+            if transform in ("return", "diff"):
+                if field == "price" and (raw[role] <= 0).any():
                     raise ValueError("return transforms require positive raw price levels")
-                frame[role] = raw[role].pct_change(fill_method=None)
-            elif transform == "diff":
-                frame[role] = raw[role].diff()
-            elif transform != "level":
+                frame[role] = series_change(raw[role], field)
+                metadata[role] = {"label": f"{label}, {change_description(field)}", "unit": change_unit(field)}
+            elif transform == "level":
+                metadata[role] = {"label": label, "unit": "%" if field == "yield" else "native"}
+            else:
                 raise ValueError("unsupported pair transform")
         if any(t in ("return", "diff") for t in transforms):
             frame = frame.iloc[1:]  # only the known first-difference warm-up, never arbitrary gap dropping
@@ -61,7 +67,7 @@ def prepare_pair(spec: HypothesisSpec, ctx: ModelContext) -> ModelContext:
     if not np.isfinite(frame.to_numpy()).all():
         raise ValueError("hypothesis transforms produced nonfinite observations")
     return ModelContext({name: frame[name] for name in frame}, {**ctx.params, "x": "x", "y": "y"},
-                         spec.sample.from_, spec.sample.to, ctx.provenance)
+                         spec.sample.from_, spec.sample.to, ctx.provenance, metadata or ctx.series_metadata)
 
 
 def _weekend_source(spec: HypothesisSpec, ctx: ModelContext) -> tuple[StudyResult, ModelContext, ModelContext]:
@@ -76,9 +82,10 @@ def _weekend_source(spec: HypothesisSpec, ctx: ModelContext) -> tuple[StudyResul
                     points=[(t.isoformat(), float(p)) for t, p in prices.items()], provenance=ctx.provenance[0])
     windows = extract_monday_open_windows(series)
     index = pd.to_datetime([w.monday_open_at for w in windows], utc=True)
-    pair_ctx = ModelContext({"x": pd.Series([w.weekend_return for w in windows], index=index),
-                             "y": pd.Series([w.monday_gap for w in windows], index=index)},
-                            {"x": "x", "y": "y"}, spec.sample.from_, spec.sample.to, ctx.provenance)
+    pair_ctx = ModelContext({"x": pd.Series(percent_log_return([w.weekend_return for w in windows]), index=index),
+                             "y": pd.Series(percent_log_return([w.monday_gap for w in windows]), index=index)},
+                             {"x": "x", "y": "y"}, spec.sample.from_, spec.sample.to, ctx.provenance,
+                             json.loads(source.params["seriesMetadata"]))
     return source, raw_ctx, pair_ctx
 
 

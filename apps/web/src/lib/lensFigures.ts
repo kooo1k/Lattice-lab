@@ -1,5 +1,6 @@
 // Lens payload -> Plotly figure (BL-07). Pure: validates the payload shape from contracts/ts/index.ts and maps it
 // to traces. No statistics here; the API computes them, this only draws them.
+import { marks } from './density';
 import type { LensPayload } from '@contracts';
 import type { Annotation, Data, Layout, LayoutAxis, Shape } from 'plotly.js-dist-min';
 import { fmtNum } from './format';
@@ -118,7 +119,8 @@ function scatter(d: Record<string, unknown>): Figure {
       legendgroup: g,
       x: gp.map((p) => p.x),
       y: gp.map((p) => p.y),
-      marker: { color: s.color, symbol: s.symbol, size: 8, opacity: 0.85, line: { color: SURFACE, width: 1 } },
+      // Dots by density: radius 3.5 up to 80 points, 1.6 at 80% opacity above (Plotly's size is a diameter).
+      marker: { color: s.color, symbol: s.symbol, size: 2 * marks(points.length).dotR, opacity: marks(points.length).dense ? 0.8 : 0.9, line: { color: SURFACE, width: marks(points.length).dense ? 0 : 1 } },
       hovertemplate: `${g}<br>x %{x:.3f}<br>y %{y:.3f}<extra></extra>`,
     });
   }
@@ -178,18 +180,16 @@ function distribution(d: Record<string, unknown>): Figure {
     (m): m is { name: string; value: number } => !!m && typeof m.name === 'string' && isNum(m.value),
   );
   const data: Data[] = [
-    {
-      type: 'bar',
+    ...densityBars({
       name: 'observed (count)',
       x: bins.map((b) => (b.lo + b.hi) / 2),
       y: bins.map((b) => b.count),
-      width: bins.map((b) => (b.hi - b.lo) * 0.92),
-      marker: { color: CATEGORICAL[0], opacity: 0.75 },
+      slot: bins.map((b) => b.hi - b.lo),
+      color: CATEGORICAL[0],
+      opacity: 0.8,
       customdata: bins.map((b) => [b.lo, b.hi]),
       hovertemplate: '[%{customdata[0]:.3f}, %{customdata[1]:.3f})<br>count %{y}<extra></extra>',
-      xaxis: 'x',
-      yaxis: 'y',
-    },
+    }).map((t) => ({ ...t, xaxis: 'x', yaxis: 'y' }) as Data),
   ];
   // Fitted densities are on a different scale from counts: they get their own panel on the same x, not a second y-axis.
   fits.forEach((f, i) => {
@@ -287,12 +287,7 @@ function eigen(d: Record<string, unknown>): Figure {
   const colors = sorted.map((v) => (v > edge ? CATEGORICAL[0] : MUTED_MARK));
   const data: Data[] = [
     {
-      type: 'bar',
-      name: `eigenvalues (${above} above the noise edge)`,
-      x: sorted.map((_, i) => i + 1),
-      y: sorted,
-      marker: { color: colors },
-      hovertemplate: 'rank %{x}<br>λ %{y:.3f}<extra></extra>',
+      ...densityBars({ name: `eigenvalues (${above} above the noise edge)`, x: sorted.map((_, i) => i + 1), y: sorted, color: colors, hovertemplate: 'rank %{x}<br>λ %{y:.3f}<extra></extra>' })[0],
       xaxis: 'x',
       yaxis: 'y',
     },
@@ -448,14 +443,13 @@ function leadlag(d: Record<string, unknown>): Figure {
   return {
     kind: 'plot',
     data: [
-      {
-        type: 'bar',
+      ...densityBars({
         name: 'cross-correlation',
         x: lags,
         y: corr,
-        marker: { color: corr.map((v) => (b != null && Math.abs(v) > b ? CATEGORICAL[0] : MUTED_MARK)) },
+        color: corr.map((v) => (b != null && Math.abs(v) > b ? CATEGORICAL[0] : MUTED_MARK)),
         hovertemplate: 'lag %{x}<br>ρ %{y:.3f}<extra></extra>',
-      },
+      }),
     ],
     layout: baseLayout({
       showlegend: false,
@@ -473,6 +467,50 @@ function leadlag(d: Record<string, unknown>): Figure {
 function table(d: Record<string, unknown>): Figure {
   if (!Array.isArray(d.columns) || !Array.isArray(d.rows)) return { kind: 'error', message: 'table: columns or rows missing' };
   return { kind: 'table', columns: d.columns.map(String), rows: d.rows as (string | number | null)[][] };
+}
+
+/**
+ * Bars by density (v2): up to 80, bars 70% of their slot; above that, 1px stems from zero, one trace per colour.
+ * `slot` is each bar's slot width in x units (bin width for histograms, the spacing otherwise).
+ */
+export function densityBars(o: {
+  name: string;
+  x: number[];
+  y: number[];
+  color: string | string[];
+  hovertemplate: string;
+  slot?: number[];
+  opacity?: number;
+  customdata?: unknown[];
+}): Data[] {
+  const n = o.x.length;
+  const colorAt = (i: number) => (Array.isArray(o.color) ? o.color[i] : o.color);
+  if (!marks(n).dense) {
+    const spacing = n > 1 ? Math.min(...o.x.slice(1).map((v, i) => Math.abs(v - o.x[i])).filter((d) => d > 0)) : 1;
+    return [
+      {
+        type: 'bar',
+        name: o.name,
+        x: o.x,
+        y: o.y,
+        width: o.x.map((_, i) => (o.slot?.[i] ?? (Number.isFinite(spacing) ? spacing : 1)) * 0.7),
+        marker: { color: o.color, opacity: o.opacity ?? 0.85 },
+        customdata: o.customdata as never,
+        hovertemplate: o.hovertemplate,
+      } as Data,
+    ];
+  }
+  const colors = [...new Set(o.x.map((_, i) => colorAt(i)))];
+  return colors.map((c, k) => {
+    const xs: (number | null)[] = [];
+    const ys: (number | null)[] = [];
+    o.x.forEach((v, i) => {
+      if (colorAt(i) !== c) return;
+      xs.push(v, v, null);
+      ys.push(0, o.y[i], null);
+    });
+    return { type: 'scatter', mode: 'lines', name: k === 0 ? o.name : `${o.name} (highlighted)`, x: xs, y: ys, line: { color: c, width: 1 }, hoverinfo: 'x+y', showlegend: k === 0 } as Data;
+  });
 }
 
 export function lensFigure(p: LensPayload): Figure {

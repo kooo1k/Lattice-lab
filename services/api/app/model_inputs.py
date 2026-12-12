@@ -12,6 +12,7 @@ from lattice_data.fred_client import FredAPIError
 from lattice_data.monday_open import NY_TZ, extract_monday_open_windows
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import ModelContext
+from lattice_quant.series_units import change_description, change_unit, percent_log_return, period_change, series_change
 
 from app.provider import ApiError, DataProvider
 
@@ -32,6 +33,8 @@ class InputSeries:
     values: pd.Series
     provenance: Provenance
     description: str
+    label: str
+    unit: str
     weekly: bool = False
 
 
@@ -70,7 +73,7 @@ def _weekend_prices(prices: pd.Series) -> pd.Series:
                 continue
             first, last = prices.iloc[positions]
             if first > 0 and last > 0:
-                records[preopen] = last / first - 1
+                records[preopen] = period_change(last, first, "price")
     return pd.Series(records, index=pd.DatetimeIndex(records, tz="UTC"), dtype=float)
 
 
@@ -79,6 +82,7 @@ def fred_changes(provider: DataProvider, key: str, start: datetime, end: datetim
     instrument, adapter = provider.resolve_instrument(key)
     if not isinstance(adapter, FredAdapter):
         return None
+    field = default_field_for_instrument(instrument)
     try:
         observations = adapter.fetch_observations(instrument, start, end)
     except FredAPIError as exc:
@@ -99,21 +103,19 @@ def fred_changes(provider: DataProvider, key: str, start: datetime, end: datetim
             release = max(release, _stamp(monday, time(8)))
             if _monday(release) != monday:
                 continue
-        if instrument.asset_class in {"rate", "liquidity"}:
-            change = current.value - previous.value
-        elif previous.value > 0:
-            change = current.value / previous.value - 1
-        else:
+        if field != "yield" and previous.value == 0:
             continue
-        records[release] = change
+        records[release] = period_change(current.value, previous.value, field)
     values = pd.Series(records, index=pd.DatetimeIndex(records, tz="UTC"), dtype=float).sort_index()
     provenance = Provenance(source="fred", endpoint="/fred/series/observations",
                             fetched_at=fetched_at, as_of=values.index[-1].isoformat() if len(values) else fetched_at,
                             sample=provider.fixture_mode)
-    description = ("Friday US 10Y real yield change from the prior observed session, in percentage points, "
+    description = ("Friday US 10Y real yield change from the prior observed session, in basis points, "
                    "available only when both initial releases are known by the outcome cutoff"
-                   if friday_only else f"{key} change timestamped at its initial public release")
-    return InputSeries(values, provenance, description, weekly=friday_only)
+                   if friday_only else f"{key} {change_description(field)} timestamped at its initial public release")
+    cadence = "Friday" if friday_only else {"reserves": "weekly", "payrolls": "monthly", "pce": "monthly"}.get(key, "daily")
+    return InputSeries(values, provenance, description, f"{instrument.name}, {cadence} change",
+                       change_unit(field), weekly=friday_only)
 
 
 def daily_changes(provider: DataProvider, key: str, start: datetime, end: datetime) -> InputSeries:
@@ -121,11 +123,12 @@ def daily_changes(provider: DataProvider, key: str, start: datetime, end: dateti
     if fred is not None:
         return fred
     inst, _ = provider.resolve_instrument(key)
-    raw = provider.load_or_fetch_series(key, field=default_field_for_instrument(inst), freq="1d",
+    field = default_field_for_instrument(inst)
+    raw = provider.load_or_fetch_series(key, field=field, freq="1d",
                                          start=start, end=end, fill_gaps=False, observed_only=True)
-    prices = _series(raw)
-    changes = (prices / prices.shift().where(prices.shift() > 0) - 1).dropna()
-    return InputSeries(changes, raw.provenance, f"{key} simple change ending at the observed timestamp")
+    changes = series_change(_series(raw), field).dropna()
+    return InputSeries(changes, raw.provenance, f"{key} {change_description(field)} ending at the observed timestamp",
+                       f"{inst.name}, daily change", change_unit(field))
 
 
 def _terms(params: dict[str, Any], y_key: str) -> tuple[list[dict], set[str], bool]:
@@ -205,7 +208,8 @@ def build_model_context(provider: DataProvider, params: dict[str, Any], start: d
         if key in WEEKEND_COINS:
             raw = prices(WEEKEND_COINS[key])
             return InputSeries(_weekend_prices(_series(raw)), raw.provenance,
-                               f"{key} hourly return from Friday 16:00 to Monday 08:00 ET", weekly=True)
+                               f"{key} percent log return from Friday 16:00 to Monday 08:00 ET",
+                               f"{WEEKEND_COINS[key].upper()} weekend move", "%", weekly=True)
         if key == "us10y_real_friday_change":
             friday = fred_changes(provider, "us10y_real", start - timedelta(days=14), end, friday_only=True)
             if friday is None:
@@ -221,10 +225,11 @@ def build_model_context(provider: DataProvider, params: dict[str, Any], start: d
                 windows_by_asset[asset] = extract_monday_open_windows(raw)
             gap = key.endswith("_monday_gap")
             stamps = [w.monday_open_at if gap else w.weekend_close_at for w in windows_by_asset[asset]]
-            values = [w.monday_gap if gap else w.weekend_return for w in windows_by_asset[asset]]
+            values = percent_log_return([w.monday_gap if gap else w.weekend_return for w in windows_by_asset[asset]])
+            label = f"{inst.symbol} {'Monday gap' if gap else 'weekend move'}"
             return InputSeries(pd.Series(values, index=pd.to_datetime(stamps, utc=True), dtype=float),
-                               raw.provenance, f"{key} from DA-28 tokenized prices and its 09:35 ET opening target",
-                               weekly=True)
+                               raw.provenance, f"{key} percent log return from DA-28 tokenized prices",
+                               label, "%", weekly=True)
         if key not in daily:
             daily[key] = daily_changes(provider, key, start - timedelta(days=14), end)
         return daily[key]
@@ -275,4 +280,5 @@ def build_model_context(provider: DataProvider, params: dict[str, Any], start: d
         prov.cleaning.append(CleaningStep(kind="calendar_align", count=len(frame),
                                           detail="QE-15 uses history strictly before each target period starts."))
         provenance.append(prov)
-    return ModelContext(inputs, params, range_from, range_to, provenance)
+    metadata = {name: {"label": source.label, "unit": source.unit} for name, source in loaded.items()}
+    return ModelContext(inputs, params, range_from, range_to, provenance, metadata)

@@ -59,18 +59,26 @@ filter. `params.estimator` is `OLS` or `HAC`, with
 `params.rollingWindow` tracks the first main regressor when one is present.
 
 The result serializes directly to the `model` payload in the shared contract.
+Study results expose input units in `params.seriesMetadata` as a JSON string,
+keyed by series name or model term ID after parsing. Each entry has a display
+`label` and a separate `unit`.
+Model term labels also show their units. Yield changes are basis points
+(`100 × difference` of quoted percentage yields), price changes are percent
+log returns, and macro levels such as bank reserves use ordinary percent
+change. Level-based tests retain level inputs.
 Null diagnostic fields indicate unavailable statistics or calibration. Null
 rolling fields indicate a short or rank-deficient window. The walk-forward
 check fits on past targets and requires the current row's regressors to be
 available at prediction time.
 
 Use `nvda_monday_gap` for the DA-28 tokenized opening gap and
-`nvdax_weekend_move` for its pre-open return. The recorded fixture uses 14
-complete weekends, HAC lag 3, and the causal QE-15 stress interaction.
+`nvdax_weekend_move` for its pre-open return. The recorded fixture fits the
+weekend move with HAC lag 3 over 14 complete weekends. Only two weekends
+were stressed, so the stress interaction is unavailable for that sample.
 `sol_weekend_move` and `btc_weekend_move` use observed hourly prices at or
 within one hour before the Friday 16:00 and Monday 08:00 ET anchors.
 `us10y_real_friday_change` is the Friday-minus-prior-observation yield
-change in percentage points, available after the first public release. A
+change in basis points, available after the first public release. A
 release after the forecast cutoff leaves that row incomplete.
 
 ## QE-19: move decomposition
@@ -106,6 +114,11 @@ interpretation additionally requires independently checked I(1) levels via
 establish that assumption. `would_change` reports concrete failed/missing gates.
 The deterministic result ID hashes the spec and computed results. Persistence,
 HTTP endpoints and share/Blink links remain API responsibilities.
+
+To share an individual study, post the `StudyResult` from `/studies/run` as the
+body of `POST /studies/share`. The API saves the submitted snapshot and returns
+`id` and `blinkUrl`. The public Solana Action is `/actions/study/{id}`. Its button
+opens `/study-results/{id}`, with the full saved study at `/studies/shared/{id}`.
 
 ## HL-02: claim-type battery planning
 

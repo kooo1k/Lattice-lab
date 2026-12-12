@@ -2,6 +2,7 @@
 
 // Lead-lag profile (HL-04): one bar per lag, the API's significance band shaded behind, bars that clear it in the
 // accent and the rest muted (the label "clears the band" in the tooltip and table carries the same fact).
+import { barWidth } from '@/lib/density';
 import { useState } from 'react';
 import { fmtNum } from '@/lib/format';
 import type { Freq } from '@contracts';
@@ -24,7 +25,8 @@ export function LeadLagChart({ model, freq, causeName, effectName }: { model: Le
   const mid = TOP + plotH / 2;
   const y = (v: number) => mid - (v / extent) * (plotH / 2);
   const slot = (W - LEFT - RIGHT) / bars.length;
-  const bw = Math.min(36, slot * 0.6);
+  // Density-aware (v2): 70% of the slot up to 80 bars, 1px stems above.
+  const bw = barWidth(slot, bars.length);
   const cx = (i: number) => LEFT + slot * i + slot / 2;
   const ticks = [extent, extent / 2, 0, -extent / 2, -extent];
   const h = hover != null ? bars[hover] : null;

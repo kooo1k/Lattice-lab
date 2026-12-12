@@ -5,11 +5,15 @@ import { plainError } from '@/lib/provenance';
 import { estimationOf, regimesOf } from '@/lib/model';
 import { Workbench } from './Workbench';
 import { CenterTabs, ModelCentre, ModelRail, type CenterView } from './ModelFitView';
-import { recordedVars, termLabel } from '@/lib/modelFit';
+import { recordedVars, WEEKEND_MODEL, withOutcomeLabel } from '@/lib/modelFit';
 import { SAMPLE_MODEL, useModelFit } from './useModelFit';
+import { WeekendVerdict } from './WeekendVerdict';
+import { BlinkShareButton } from './BlinkShare';
+import { pairClaim, WEEKEND_CLAIM } from '@/lib/blink';
+import { weekendContrast } from '@/lib/weekend';
 import { OnchainScreen } from './OnchainScreen';
 import { observedFreq } from '@/lib/freshness';
-import type { Instrument, Placement, Series, StudyResult } from '@contracts';
+import type { Instrument, ModelPayload, Placement, Series, StudyResult } from '@contracts';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_URL, api, describeError, type Range } from '@/lib/api';
@@ -253,16 +257,42 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   // Regression workbench (item 6): the live fit of the model in the toolbar, with the sample model as a labelled
   // fallback when it fails. The centre shows the model by default; "Charts and tests" keeps the panes and tests.
   // The view is saved with the workspace; a starter workspace says which it opens on (BL-11).
-  const centerView: CenterView = doc?.layout.centerView ?? 'series';
+  const onchain = workspaceId === 'onchain';
+  const stored: CenterView = doc?.layout.centerView ?? 'series';
+  const centerView: CenterView = stored === 'pools' && !onchain ? 'series' : stored;
   const setCenterView = useCallback((view: CenterView) => dispatch({ type: 'centerView', view }), [dispatch]);
-  // A recorded model (the Weekend gap starter) is shown as is; nothing is fitted until you leave it.
+  // A workspace's fixed model (the Weekend gap starter) is fitted live in place of the toolbar's model.
   const preset = doc?.model === 'weekend_gap';
   const [modelSeq, setModelSeq] = useState(0);
-  const [showSample, setShowSample] = useState(true);
-  const fit = useModelFit(doc && !preset ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq);
-  const modelResult = preset ? SAMPLE_MODEL : fit.run.status === 'ok' ? fit.run.result : fit.run.status === 'error' && showSample ? SAMPLE_MODEL : null;
-  const modelIsSample = preset || (fit.run.status !== 'ok' && modelResult != null);
-  const modelGroups = useMemo(() => (modelResult ? [{ usedBy: preset ? 'Weekend gap model' : modelIsSample ? 'Sample model' : 'Model fit', provenance: modelResult.provenance }] : []), [modelResult, modelIsSample, preset]);
+  const labelOf = useCallback((id: string) => instruments.find((i) => i.id === id)?.name ?? id, [instruments]);
+  // Live fits by default; the example model from contracts/fixtures only when the API cannot be reached.
+  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: preset ? WEEKEND_MODEL : null, labelOf });
+  const offline = fit.run.status === 'error' && fit.run.offline;
+  const yLabel = preset ? WEEKEND_MODEL.yLabel : fit.y ? labelOf(fit.y) : '';
+  const modelResult = useMemo(
+    () => (fit.run.status === 'ok' ? withOutcomeLabel(fit.run.result, yLabel) : offline ? SAMPLE_MODEL : null),
+    [fit.run, offline, yLabel],
+  );
+  const modelIsSample = modelResult === SAMPLE_MODEL;
+  // Weekend gap: the verdict's contrast, from the workspace's weekend-gap study and the live model fit.
+  const gapRun = useMemo(() => {
+    if (!preset) return null;
+    const item = items.find((i) => i.source === 'study' && i.studyId === 'weekend_gap');
+    const run = item ? runs[item.key] : undefined;
+    return run?.status === 'ok' && run.value.kind === 'study' ? run.value.result : run?.status === 'error' ? 'error' : 'loading';
+  }, [preset, items, runs]);
+  const contrast = useMemo(
+    () => (gapRun && gapRun !== 'error' && gapRun !== 'loading' ? weekendContrast(gapRun, modelIsSample ? null : modelResult) : null),
+    [gapRun, modelResult, modelIsSample],
+  );
+  const verdictBlock = !preset ? null : contrast ? (
+    <WeekendVerdict c={contrast} note="Monday open is a proxy: tokenized price near 09:35 ET." />
+  ) : (
+    <div className="wv wv-pending" role="status">
+      {gapRun === 'error' ? 'The out-of-sample test did not run; see the weekend-gap lens for the reason.' : 'Testing forecasts against the pre-open price…'}
+    </div>
+  );
+  const modelGroups = useMemo(() => (modelResult ? [{ usedBy: modelIsSample ? 'Example model (offline)' : preset ? 'Weekend gap model' : 'Model fit', provenance: modelResult.provenance }] : []), [modelResult, modelIsSample, preset]);
   useReportProvenance('workstation-model', modelGroups);
   const lensTabs = useMemo<LensTab[]>(
     () =>
@@ -321,7 +351,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   );
   const commandBar = registry.status === 'ok' && doc ? <CommandBar ctx={cmdCtx} onRun={runCommands} /> : undefined;
   const shell = (body: React.ReactNode) => (
-    <AppShell workspace={workspaceId} commandBar={commandBar}>
+    <AppShell workspace={workspaceId} commandBar={commandBar} scroll>
       {body}
     </AppShell>
   );
@@ -330,7 +360,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   if (registry.status === 'error')
     return shell(
       <State kind="error" title="Could not load the study catalogue" error={registry.error} action={{ label: 'Retry', onClick: reloadCatalogue }}>
-        The workstation needs GET /studies from the API at {API_URL}.
+        {API_URL ? `The workstation needs its study catalogue from the API at ${API_URL}.` : 'The workstation needs the Lattice API, and no API address is set for this deployment.'}
       </State>,
     );
   if (!entry && mounted)
@@ -381,9 +411,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const failed = failureSummary(items.length, failedCount);
   const focusedItem = focus ? items.find((i) => i.key === focus) : undefined;
   const yName = fit.y ? symbol(fit.y) : '—';
-  const modelName = preset ? 'Weekend gap model' : modelIsSample ? 'Sample model' : `Model: ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`;
-  const yInst = instruments.find((i) => i.id === fit.y);
-  const unit = !modelIsSample && yInst?.assetClass === 'rate' ? 'bp' : 'pct';
+  const modelName = modelIsSample ? 'Example model (offline)' : preset ? 'Weekend gap model' : `Model: ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`;
   const inspectTarget: InspectTarget | null = (() => {
     if (focus === 'model' && modelResult) return { kind: 'study', name: modelName, result: modelResult };
     if (!focusedItem) return null;
@@ -428,10 +456,9 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         }}
         onAnalysis={() => openCatalogue()}
         running={running || fit.run.status === 'loading'}
+        share={<BlinkShareButton claim={preset ? WEEKEND_CLAIM : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />}
         fixedModel={
-          preset && SAMPLE_MODEL.payload.kind === 'model'
-            ? { y: SAMPLE_MODEL.payload.spec.y, terms: SAMPLE_MODEL.payload.spec.terms.map((t) => termLabel(t.label)), onLeave: () => dispatch({ type: 'clearModel' }) }
-            : undefined
+          preset ? { y: WEEKEND_MODEL.yLabel, terms: WEEKEND_MODEL.terms.map((t) => t.label ?? t.id), onLeave: () => dispatch({ type: 'clearModel' }) } : undefined
         }
         ranIn={ranIn}
         onRun={() => {
@@ -474,15 +501,18 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             })()}
             provenance={cleaning.flatMap((c) => c.provenance)}
             recorded={
-              preset && SAMPLE_MODEL.payload.kind === 'model'
-                ? {
-                    vars: recordedVars(SAMPLE_MODEL.payload),
-                    rows: SAMPLE_MODEL.payload.fit.n,
-                    unit: ['week', 'weeks'],
-                    from: SAMPLE_MODEL.payload.series[0]?.date ?? SAMPLE_MODEL.range.from,
-                    to: SAMPLE_MODEL.payload.series[SAMPLE_MODEL.payload.series.length - 1]?.date ?? SAMPLE_MODEL.range.to,
-                    provenance: SAMPLE_MODEL.provenance,
-                  }
+              preset
+                ? (() => {
+                    const mp = modelResult?.payload.kind === 'model' ? (modelResult.payload as ModelPayload) : null;
+                    return {
+                      vars: recordedVars(WEEKEND_MODEL),
+                      rows: mp?.fit.n ?? null,
+                      unit: ['week', 'weeks'] as [string, string],
+                      from: mp?.series[0]?.date ?? null,
+                      to: mp?.series[mp.series.length - 1]?.date ?? null,
+                      provenance: modelResult?.provenance ?? [],
+                    };
+                  })()
                 : undefined
             }
             onAdd={(inst) => {
@@ -524,43 +554,52 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         </aside>
 
         <main className="center">
-          {centerView !== 'charts' ? (
+          {centerView === 'pools' ? (
+            <>
+              <CenterTabs view={centerView} onView={setCenterView} pools />
+              <div className="center-pools">
+                <OnchainScreen studyIds={catalogueIds} instruments={instruments} />
+              </div>
+            </>
+          ) : centerView !== 'charts' ? (
             <ModelCentre
               view={centerView}
               onView={setCenterView}
+              pools={onchain}
               result={modelResult}
-              unit={unit}
               state={
-                preset ? null : fit.run.status === 'idle' ? (
+                fit.run.status === 'idle' ? (
                   <State kind="empty" title="Pick an outcome and a driver to fit a model">
                     Use the model field above: the outcome on the left of ~, the driver on the right.
                   </State>
                 ) : fit.run.status === 'loading' ? (
                   <State kind="loading" title="Fitting the model…" />
-                ) : fit.run.status === 'error' && !showSample ? (
-                  <State kind="error" title="The model could not be fitted" error={fit.run.error} action={[{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }, { label: 'Show the sample model', onClick: () => setShowSample(true) }]} />
+                ) : fit.run.status === 'error' && !offline ? (
+                  <State kind="error" title="The model could not be fitted" error={fit.run.error} action={{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }} />
                 ) : null
               }
               banner={
-                !preset && fit.run.status === 'error' && showSample ? (
+                <>
+                {verdictBlock}
+                {modelIsSample ? (
                   <div className="mf-banner" role="status">
                     <span>
-                      <b>Sample model.</b> The live fit of {yName} ~ {fit.regressors.map((id) => symbol(id)).join(' + ')} did not run: {plainError(fit.run.error)}. Below is the
-                      example model the API ships ({SAMPLE_MODEL.payload.kind === 'model' ? SAMPLE_MODEL.payload.spec.y : 'sample'}), so the views can be read; its numbers are not about your model.
+                      <b>Offline.</b> The API cannot be reached, so this is the example model recorded with the app (
+                      {SAMPLE_MODEL.payload.kind === 'model' ? SAMPLE_MODEL.payload.spec.y : 'sample'}), not a live fit
+                      {preset ? '' : ` of ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`}.
                     </span>
                     <button type="button" className="wb-link" onClick={() => setModelSeq((n) => n + 1)}>
                       Retry
                     </button>
-                    <button type="button" className="wb-link" onClick={() => setShowSample(false)}>
-                      Hide sample
-                    </button>
                   </div>
-                ) : null
+                ) : null}
+                </>
               }
             />
           ) : (
           <>
-          <CenterTabs view={centerView} onView={setCenterView} />
+          <CenterTabs view={centerView} onView={setCenterView} pools={onchain} />
+          {verdictBlock && <div className="wv-wrap">{verdictBlock}</div>}
           <div className="chart-head">
             {selection ? (
               <>
@@ -574,23 +613,26 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             ) : (
               <span className="dim">Drag across the chart to select a range · double-click clears</span>
             )}
+            {chartState == null && paneFailures.length > 0 && (
+              // A load error is a small status in the header, never a banner over the plot.
+              <span className="chart-status" role="status" title={paneFailures.map((i) => nameOf(i)).join(', ')}>
+                <span className="dot dot-down" aria-hidden="true" />
+                {paneFailures.length === 1 ? `${nameOf(paneFailures[0])} did not load` : `${paneFailures.length} panes or overlays did not load`}
+                <RetryButton onRetry={() => retry(paneFailures.map((i) => i.key))} />
+              </span>
+            )}
           </div>
           <div className="chart-area">
             {chartState ?? (
             <StackedChart
               panes={model}
+              height={Math.max(320, model.length * 190 + 30)}
               selection={selection}
               onSelect={onSelect}
               onHover={hover.set}
               stretch={doc.layout.paneStretch}
               onStretchChange={onStretch}
             />
-            )}
-            {chartState == null && paneFailures.length > 0 && (
-              <div className="chart-banner" role="alert">
-                {paneFailures.length === 1 ? `${nameOf(paneFailures[0])} failed to load.` : `${paneFailures.length} panes or overlays failed to load.`}{' '}
-                <RetryButton onRetry={() => retry(paneFailures.map((i) => i.key))} />
-              </div>
             )}
           </div>
           <BottomPanel
@@ -604,8 +646,8 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             hover={hover}
             fallbackT={selection?.to ?? lastT}
             cleaning={cleaning}
-            screen={workspaceId === 'onchain' ? <OnchainScreen studyIds={catalogueIds} /> : undefined}
             onRetry={(key) => retry([key])}
+            labelOf={(id) => studyName(reg, id)}
             onInspect={(res) => {
               const hit = items.find((i) => {
                 const run = runs[i.key];
@@ -627,8 +669,8 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             symbol={(id) => symbol(id)}
             onRetry={focus ? () => retry([focus]) : undefined}
           />
-        ) : centerView !== 'charts' && modelResult ? (
-          <ModelRail result={modelResult} unit={unit} name={modelName} sample={modelIsSample} onInspect={() => setFocus('model')} />
+        ) : centerView !== 'charts' && centerView !== 'pools' && modelResult ? (
+          <ModelRail result={modelResult} name={modelName} sample={modelIsSample} onInspect={() => setFocus('model')} />
         ) : (
           <LensPanel
             tabs={lensTabs}

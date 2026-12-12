@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
@@ -125,6 +126,47 @@ def test_invalid_design_and_missing_regime(context):
         get("model_fit").run(replace(ctx, range_to=ctx.inputs["x"].index[3].isoformat()))
 
 
+@pytest.mark.parametrize("variation", [0, 1e-5])
+def test_rejects_duplicate_or_nearly_duplicate_regime_terms(context, variation):
+    ctx = sample(context)
+    x = ctx.inputs["x"].iloc[:14]
+    y = ctx.inputs["y"].iloc[:14].rename("nvda_monday_gap")
+    inputs = {"x": x, y.name: y, "regime": ctx.inputs["regime"].iloc[:14],
+              "weekend": 1 + variation * x}
+    terms = [{"id": "stress", "role": "regime", "state": "stressed"},
+             {"id": "cross", "label": "stress × weekend", "role": "interaction",
+              "inputs": ["stress", "weekend"]}]
+    design = inputs["regime"].eq("stressed").astype(float)
+    if variation:
+        assert np.linalg.matrix_rank(np.column_stack([np.ones(14), design, design * inputs["weekend"]])) == 3
+    with pytest.raises(ValueError, match="stress and stress × weekend are too similar with 14 weekends"):
+        get("model_fit").run(replace(ctx, inputs=inputs, params={"y": y.name, "terms": terms}))
+
+
+def test_rejects_sparse_regime_interaction(context):
+    ctx = sample(context)
+    regime = ctx.inputs["regime"].copy()
+    regime.iloc[2:] = "calm"
+    regime.iloc[:2] = "stressed"
+    with pytest.raises(ValueError, match=r"Only 2 of \d+ observations are stressed"):
+        get("model_fit").run(replace(ctx, inputs={**ctx.inputs, "regime": regime}))
+
+
+def test_filtered_regime_method_detail_stays_out_of_labels(context, monkeypatch):
+    ctx = sample(context)
+    inputs = {**ctx.inputs}
+    states = inputs.pop("regime")
+    source = "regime history: btc"
+    inputs[source] = ctx.inputs["x"]
+    inputs["regime_cutoff"] = pd.Series(states.index, index=states.index)
+    monkeypatch.setattr("lattice_quant.model_fit.pre_period_regimes", lambda _, cutoffs: states.loc[cutoffs.index])
+    result = get("model_fit").run(replace(ctx, inputs=inputs, params={**ctx.params, "regimeSource": source}))
+    assert [term.label for term in result.payload.spec.terms] == ["x", "stress", "cross"]
+    assert [term.label for term in result.payload.coefficients] == ["Intercept", "x", "stress", "cross"]
+    detail = next(item.detail for item in result.method.assumptions if item.name == "Regime definition")
+    assert "QE-15 on BTC daily returns before the period starts" in detail
+
+
 def test_recorded_fixture_wire_shape_and_reference():
     path = Path(__file__).resolve().parents[3] / "contracts/fixtures/study_model_fit.json"
     result = StudyResult.model_validate_json(path.read_text(encoding="utf-8"))
@@ -135,12 +177,12 @@ def test_recorded_fixture_wire_shape_and_reference():
     assert set(wire["diagnostics"][0]) == {"id", "label", "stat", "p", "pass", "detail"}
     assert model.spec.estimator == "HAC" and model.spec.hac_lags == 3
     assert model.fit.n == 14 and result.provenance[0].sample
-    assert any(row.regime == "stressed" for row in model.series)
-    assert any(row.regime != "stressed" for row in model.series)
-    assert "QE-15 on BTC daily returns before the period starts" in model.spec.terms[1].label
-    assert all(row.x["stress_weekend"] == (row.x["weekend"] if row.regime == "stressed" else 0)
-               for row in model.series)
-    design = [[1, row.x["weekend"], row.x["stress_weekend"]] for row in model.series]
+    assert [term.label for term in model.spec.terms] == ["NVDAx weekend move (%)"]
+    metadata = json.loads(result.params["seriesMetadata"])
+    assert metadata[model.spec.y] == {"label": "NVDAx Monday gap", "unit": "%"}
+    assert metadata["weekend"] == {"label": "NVDAx weekend move", "unit": "%"}
+    assert all(row.regime is None for row in model.series)
+    design = [[1, row.x["weekend"]] for row in model.series]
     reference = sm.OLS([row.y for row in model.series], design).fit(
         cov_type="HAC", cov_kwds={"maxlags": 3, "use_correction": True}, use_t=False)
     np.testing.assert_allclose([c.estimate for c in model.coefficients], reference.params)

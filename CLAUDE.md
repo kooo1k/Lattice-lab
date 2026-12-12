@@ -1,1 +1,1 @@
-Read `AGENTS.md` first and follow it. You are the frontend agent: your brief is `docs/briefs/agent-b-frontend.md`.
+Read `AGENTS.md` first and follow it. You are the frontend agent: your brief is `docs/briefs/agent-b-frontend.md`. The current design is `docs/design/v4/`; read `docs/design/README.md` before changing any screen.

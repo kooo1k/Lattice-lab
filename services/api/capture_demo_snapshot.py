@@ -1,0 +1,78 @@
+"""Capture the public upstream market data used by the two demo workspaces."""
+import argparse
+from datetime import UTC, datetime, timedelta
+import gzip
+import json
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+import httpx
+from lattice_data.adapters.coingecko import CoinGeckoAdapter
+from lattice_data.adapters.fred import FredAdapter
+from lattice_data.coingecko_client import CoinGeckoClient, load_dotenv
+from lattice_data.fred_client import FredClient
+from lattice_data.recorded_fixtures import RECORDED_AS_OF, make_recorded_coingecko_transport, make_recorded_fred_transport
+from lattice_data.storage import default_field_for_instrument
+
+from app.provider import DataProvider
+from app.snapshot import SNAPSHOT_PATH, SnapshotRecorder
+
+
+def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
+    captured = RECORDED_AS_OF if recorded else datetime.now(UTC)
+    coin_tape = SnapshotRecorder(make_recorded_coingecko_transport() if recorded else httpx.HTTPTransport())
+    fred_tape = SnapshotRecorder(make_recorded_fred_transport() if recorded else httpx.HTTPTransport())
+
+    def clock() -> datetime:
+        return captured
+
+    if not recorded:
+        load_dotenv()
+    no_key = "" if recorded else None
+    with CoinGeckoClient(api_key=no_key, transport=coin_tape, now_fn=clock) as cg, FredClient(
+        api_key=no_key, transport=fred_tape, now_fn=clock,
+    ) as fred:
+        if not recorded and not (cg.has_api_key and fred.has_api_key):
+            raise ValueError("Set COINGECKO_API_KEY and FRED_API_KEY before capturing live data")
+        provider = DataProvider([CoinGeckoAdapter(cg, now_fn=clock), FredAdapter(fred, now_fn=clock)],
+                                fixture_mode=False)
+        for instrument in provider.instruments():
+            series = provider.load_or_fetch_series(
+                instrument.id, field=default_field_for_instrument(instrument), freq="1d",
+                start=captured - timedelta(days=780), end=captured, observed_only=True,
+            )
+            if not series.points:
+                raise ValueError(f"No daily observations captured for {instrument.id}")
+        # Existing recorded BTC and SOL cassettes contain daily observations only.
+        for asset in ("nvdax",) if recorded else ("nvdax", "btc", "sol"):
+            series = provider.load_or_fetch_series(asset, field="price", freq="1h",
+                                                   start=captured - timedelta(days=100), end=captured,
+                                                   observed_only=True)
+            if not series.points:
+                raise ValueError(f"No hourly observations captured for {asset}")
+        for preset in (None, "rwa_stock"):
+            for exclude_honeypots in (True, False):
+                provider.screen_onchain(min_liquidity_usd=0, min_age_hours=None, max_top10_pct=None,
+                                        exclude_honeypots=exclude_honeypots, quote_token_preset=preset)
+
+    archive = {"version": 1, "capturedAt": captured.isoformat(),
+               "responses": coin_tape.responses | fred_tape.responses}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temp_path = Path(stream.name)
+    try:
+        with gzip.open(temp_path, "wt", encoding="utf-8") as stream:
+            json.dump(archive, stream, separators=(",", ":"), allow_nan=False)
+        temp_path.replace(path)
+    finally:
+        temp_path.unlink(missing_ok=True)
+    return captured
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--recorded", action="store_true", help="Package the checked-in upstream recordings offline")
+    parser.add_argument("--output", type=Path, default=SNAPSHOT_PATH)
+    args = parser.parse_args()
+    capture_time = capture_snapshot(args.output, recorded=args.recorded)
+    print(f"Saved {args.output} with capture time {capture_time.isoformat()}")

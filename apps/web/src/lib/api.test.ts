@@ -1,0 +1,30 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+describe('API address', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('comes from NEXT_PUBLIC_API_URL only, without a trailing slash', async () => {
+    vi.stubEnv('NEXT_PUBLIC_API_URL', 'https://api.lattice.test/ ');
+    const fetch = vi.fn(async () => new Response('[]', { status: 200 }));
+    vi.stubGlobal('fetch', fetch);
+    const { api, API_URL, API_CONFIGURED } = await import('./api');
+    expect([API_URL, API_CONFIGURED]).toEqual(['https://api.lattice.test', true]);
+    await api.instruments();
+    expect(fetch).toHaveBeenCalledWith('https://api.lattice.test/instruments', expect.anything());
+  });
+
+  it('fails clearly, without calling anywhere, when no address is set', async () => {
+    vi.stubEnv('NEXT_PUBLIC_API_URL', '');
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const { api, API_CONFIGURED, ApiError } = await import('./api');
+    expect(API_CONFIGURED).toBe(false);
+    await expect(api.instruments()).rejects.toMatchObject({ status: 0, code: 'not_configured' });
+    await expect(api.instruments()).rejects.toBeInstanceOf(ApiError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

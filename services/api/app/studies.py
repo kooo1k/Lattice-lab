@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import threading
 from concurrent.futures import Future
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -33,10 +33,12 @@ from lattice_data.coingecko_client import format_iso_utc
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import Model, ModelContext, catalogue
 from lattice_quant.registry import get as get_registered_model
+from lattice_quant.series_units import change_description, change_unit, series_change
 
 from app.provider import ApiError, DataProvider, parse_query_timestamp
 from app.model_inputs import build_model_context
 from app.compass_inputs import build_compass_context, normalize_compass
+from app.pool_inputs import POOL_STUDIES, build_pool_context
 
 _DEFAULT_INSTRUMENT_BY_INPUT: dict[str, str] = {
     "x": "us10y_real",
@@ -104,10 +106,6 @@ ONCHAIN_SCREEN_DEF = StudyDef(
 )
 
 _API_SERVER_STUDY_DEFS: tuple[StudyDef, ...] = (ONCHAIN_SCREEN_DEF,)
-
-
-def _is_yield_rate(inst: Instrument) -> bool:
-    return inst.asset_class == "rate" and inst.ids.fred in ("DFII10", "DGS10", "DGS2")
 
 
 def _enrich_study_def(raw_def: StudyDef) -> StudyDef:
@@ -223,6 +221,16 @@ class StudyEvaluator:
         start_dt = parse_query_timestamp(from_str, is_end=False)
         end_dt = parse_query_timestamp(to_str, is_end=True)
         assert start_dt is not None and end_dt is not None
+        # Match default browser lookbacks to the UTC cutoffs warmed at startup.
+        duration = end_dt - start_dt
+        default_days = {"weekend_gap": 365, "model_fit": 365, "compass": 730}.get(study_id)
+        midnight = end_dt == end_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+        if default_days and duration == timedelta(days=default_days) and (midnight or study_id == "weekend_gap"):
+            day = provider.as_of().astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+            today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+            if end_dt.date() in {day.date(), today.date()}:
+                start_dt, end_dt = day - duration, day
+        start_dt, end_dt = provider.snapshot_range(start_dt, end_dt)
         if start_dt > end_dt:
             raise ApiError(
                 400,
@@ -239,6 +247,10 @@ class StudyEvaluator:
                 raise ApiError(422, "insufficient_data", "Compass needs history before the UTC snapshot date")
         range_from_iso = format_iso_utc(start_dt)
         range_to_iso = format_iso_utc(end_dt)
+        if study_id in POOL_STUDIES:
+            context = build_pool_context(provider, study_id, resolved_params, start_dt, end_dt,
+                                         range_from_iso, range_to_iso)
+            return self._run_model(model, context)
 
         cache_key = json.dumps(
             {
@@ -247,7 +259,7 @@ class StudyEvaluator:
                 "params": resolved_params,
                 "from": range_from_iso,
                 "to": range_to_iso,
-                "provider": id(provider) if compass else None,
+                "provider": id(provider) if compass or provider.snapshot_at else None,
             },
             sort_keys=True,
         )
@@ -314,6 +326,13 @@ class StudyEvaluator:
             raise ApiError(400, "invalid_params", "Field 'params' must be an object")
 
         resolved: dict[str, Any] = dict(raw_params)
+        if model.definition.id == "model_fit" and isinstance(resolved.get("terms"), str):
+            try:
+                resolved["terms"] = json.loads(resolved["terms"])
+            except ValueError as exc:
+                raise ApiError(400, "invalid_params", "terms must be a JSON list") from exc
+        if model.definition.id in _WEEKEND_HOURLY_STUDY_IDS and not resolved.get("asset"):
+            resolved["asset"] = resolved.get("x") or resolved.get("y") or "nvdax"
         for inp in model.definition.inputs:
             if inp.name not in resolved or resolved[inp.name] is None or resolved[inp.name] == "":
                 if inp.default is not None:
@@ -365,6 +384,7 @@ class StudyEvaluator:
                 start=start_dt,
                 end=end_dt,
                 fill_gaps=False,
+                observed_only=True,
             )
             if len(series.points) < 3:
                 raise ApiError(
@@ -491,23 +511,24 @@ class StudyEvaluator:
         common_index = common_index.sort_values()
         use_levels = model.definition.id in _LEVEL_REGRESSION_STUDY_IDS
         transformed: dict[str, pd.Series] = {}
+        metadata = {}
         innovation_caps: dict[str, int] = {}
-        for inst_id, (inst, _, pd_series) in raw_by_id.items():
+        for inst_id, (inst, raw_series, pd_series) in raw_by_id.items():
             aligned_levels = pd_series.reindex(common_index)
+            field = raw_series.field
             if use_levels:
-                if _is_yield_rate(inst) or (aligned_levels <= 0).any():
+                if field == "yield" or (aligned_levels <= 0).any():
                     transformed[inst_id] = aligned_levels
+                    description, unit = "level", "%" if field == "yield" else "native"
                 else:
                     transformed[inst_id] = np.log(aligned_levels)
+                    description, unit = "log level", "log"
                 innovation_caps[inst_id] = 0
-                continue
-            if _is_yield_rate(inst):
-                change = aligned_levels.diff()
             else:
-                change = aligned_levels.pct_change()
-            clean_change, capped_n = winsorize_innovations(change)
-            transformed[inst_id] = clean_change
-            innovation_caps[inst_id] = capped_n
+                change = series_change(aligned_levels, field)
+                transformed[inst_id], innovation_caps[inst_id] = winsorize_innovations(change)
+                description, unit = change_description(field), change_unit(field)
+            metadata[inst_id] = {"label": f"{inst.name}, {description}", "unit": unit}
 
         frame = pd.DataFrame(transformed).replace([np.inf, -np.inf], np.nan).dropna()
         ts_start = pd.Timestamp(start_dt)
@@ -540,10 +561,7 @@ class StudyEvaluator:
             in_range_orig = int(((orig_pd.index >= ts_start) & (orig_pd.index <= ts_end)).sum())
             dropped_days = max(0, in_range_orig - len(frame))
             align_count = dropped_days if dropped_days > 0 else len(frame)
-            if use_levels:
-                transform_desc = "yield levels" if _is_yield_rate(inst) else "log levels"
-            else:
-                transform_desc = "first differences (dy)" if _is_yield_rate(inst) else "simple returns"
+            transform_desc = metadata[inst_id]["label"].removeprefix(f"{inst.name}, ")
             align_detail = (
                 f"Excluded {dropped_days} non-overlapping weekend/holiday session(s) on {inst.symbol} "
                 f"to match paired calendar ({len(frame)} shared UTC dates; {transform_desc})."
@@ -570,6 +588,7 @@ class StudyEvaluator:
             range_from=range_from_iso,
             range_to=range_to_iso,
             provenance=provenance_list,
+            series_metadata=metadata,
         )
 
     def _run_onchain_screen(
@@ -627,6 +646,7 @@ class StudyEvaluator:
             {
                 "fixture": provider.fixture_mode,
                 "studyId": "onchain_screen",
+                "snapshot": provider.snapshot_tags().get("snapshotAt"),
                 "minLiq": effective_min_liq,
                 "minAge": min_age,
                 "maxT10": max_t10,

@@ -14,7 +14,7 @@ export const MAX_NAME = 40;
 /** On-chain Solana opens with what the API serves for SOL today; its screen, pool depth and exit-liquidity views are BL-16. */
 export const ONCHAIN_ITEMS: readonly DefaultItem[] = [
   { source: 'series', placement: 'pane', instrumentId: 'sol', field: 'price', freq: '1d' },
-  { source: 'study', studyId: 'rolling_corr_multi', placement: 'pane', params: { x: 'btc', y: 'sol', window: '7D,30D,60D' } },
+  { source: 'study', studyId: 'rolling_corr_multi', placement: 'pane', params: { x: 'btc', y: 'sol', window: '30D,90D' } },
   { source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' },
   { source: 'study', studyId: 'structural_breaks', placement: 'overlay', params: { x: 'btc', y: 'sol' } },
 ];
@@ -46,7 +46,8 @@ const BUILTIN_SPEC: Record<string, StarterSpec> = {
   // BTC against the US 10Y real yield (the studies' X) and bank reserves (an extra term); opens on its panes.
   macro: { items: DEFAULT_ITEMS, terms: ['reserves'], centerView: 'charts' },
   weekend: { items: WEEKEND_ITEMS, watchlist: ['nvdax', 'tslax', 'aaplx', 'spyx', 'btc'], model: 'weekend_gap', centerView: 'series' },
-  onchain: { items: ONCHAIN_ITEMS, watchlist: ['sol', 'btc', 'eth', 'nvdax', 'tslax'] },
+  // On-chain Solana opens on its pools view: the screen, pool depth and exit liquidity (BL-16).
+  onchain: { items: ONCHAIN_ITEMS, watchlist: ['sol', 'btc', 'eth', 'nvdax', 'tslax'], centerView: 'pools' },
 };
 
 /** The document a workspace starts with: the demo for the built-ins, one price pane for a new one. */
@@ -60,8 +61,7 @@ export function initialWorkspace(reg: Registry, entry: Pick<WorkspaceEntry, 'id'
     ...(spec?.model ? { model: spec.model } : {}),
     layout: { ...doc.layout, ...(spec?.centerView ? { centerView: spec.centerView } : {}) },
   };
-  // The on-chain workspace opens on its pool screen (BL-16).
-  return entry.id === 'onchain' ? { ...withList, layout: { ...withList.layout, bottomTab: 'screen' } } : withList;
+  return withList;
 }
 
 /** Built-ins first (renamable), then the user's own, from untrusted storage. */

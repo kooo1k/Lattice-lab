@@ -12,6 +12,8 @@ from functools import wraps
 import pandas as pd
 from lattice_contracts.models import LensPayload, PanePayload, Provenance, StudyDef, StudyResult, TestPayload
 
+from lattice_quant.series_units import encode_series_metadata
+
 
 @dataclass(frozen=True)
 class ModelContext:
@@ -20,6 +22,7 @@ class ModelContext:
     range_from: str
     range_to: str
     provenance: list[Provenance] = field(default_factory=list)  # passed through into the result
+    series_metadata: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
 
 
 RunFn = Callable[[ModelContext], StudyResult]
@@ -37,7 +40,10 @@ class Model:
 
         @wraps(run)
         def labelled(ctx: ModelContext) -> StudyResult:
-            return label_result(run(ctx), self.definition)
+            result = label_result(run(ctx), self.definition)
+            if ctx.series_metadata:
+                result.params.setdefault("seriesMetadata", encode_series_metadata(dict(ctx.series_metadata)))
+            return result
 
         object.__setattr__(self, "run", labelled)
 
