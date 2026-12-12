@@ -114,10 +114,10 @@ function LensResult({ result, selected, onInspect }: { result: StudyResult; sele
       {view === 'chart' ? (
         <>
           <LensPlot payload={p} height={p.lens === 'surface3d' ? 340 : 330} />
-          <StatList stats={result.stats} />
+          <StatList stats={result.stats} provenance={result.provenance} />
         </>
       ) : (
-        <NumberView stats={result.stats} />
+        <NumberView stats={result.stats} provenance={result.provenance} />
       )}
       {result.method.assumptions.length > 0 && (
         <ul className="assumptions small">

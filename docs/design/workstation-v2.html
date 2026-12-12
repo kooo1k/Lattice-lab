@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lattice workbench: weekend gap model</title>
+
+</head>
+<body>
+
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0B0E12}
+a{color:#5AA9FF}a:hover{color:#8CC4FF}
+.mt{border-collapse:separate;border-spacing:0;overflow:clip;table-layout:fixed}
+.mt th,.mt td{padding:6px 6px;border-bottom:1px solid #222933;text-align:left;vertical-align:middle;font-weight:400;font-size:12px;color:#E6EAF0}
+.mt thead th{color:#7D8798;font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;padding-top:2px}
+.mt td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mt th:first-child,.mt td:first-child{padding-left:0}
+.mt th:last-child,.mt td:last-child{padding-right:0}
+.mt tbody tr:last-child th,.mt tbody tr:last-child td{border-bottom:none}
+</style>
+
+<div style="height: 960px; background: #0B0E12; color: #E6EAF0; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+
+<header style="height: 44px; flex-shrink: 0; display: flex; align-items: center; gap: 18px; padding: 0 14px; border-bottom: 1px solid #222933; background: #12161C">
+<div style="display: flex; align-items: center; gap: 8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5AA9FF" stroke-width="1.8" aria-hidden="true"><path d="M4 4h16v16H4z"></path><path d="M4 12h16M12 4v16"></path></svg><span style="font-weight: 600; font-size: 13.5px">Lattice</span></div>
+<nav aria-label="Workspaces" style="display: flex; gap: 2px"><button style="height: 30px; padding: 0 11px; background: transparent; border: none; border-radius: 6px; color: #A3ACBA; font: 500 12px Inter, sans-serif; cursor: pointer">Macro liquidity</button><button style="height: 30px; padding: 0 11px; background: rgba(255,255,255,0.06); border: none; border-radius: 6px; color: #E6EAF0; font: 500 12px Inter, sans-serif; cursor: pointer">Weekend gap</button><button style="height: 30px; padding: 0 11px; background: transparent; border: none; border-radius: 6px; color: #A3ACBA; font: 500 12px Inter, sans-serif; cursor: pointer">On-chain Solana</button><button style="height: 30px; padding: 0 11px; background: transparent; border: none; border-radius: 6px; color: #A3ACBA; font: 500 12px Inter, sans-serif; cursor: pointer">Compass</button></nav>
+<label style="flex: 1; max-width: 380px; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: #0B0E12; border: 1px solid #222933; border-radius: 6px">
+<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#7D8798" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+<input aria-label="Command" placeholder="add regressor SOL weekend move · test granger · lags 4" style="flex: 1; background: transparent; border: none; outline: none; color: #E6EAF0; font: 12px Inter, sans-serif">
+<span style="color: #7D8798; font-size: 10.5px; border: 1px solid #222933; border-radius: 4px; padding: 1px 5px">Ctrl K</span></label>
+<div style="margin-left: auto; display: flex; align-items: center; gap: 16px; font-size: 11.5px">
+<span style="color: #7D8798">NVDAx <span style="color: #E6EAF0; font-variant-numeric: tabular-nums">171.98</span> <span style="color: #34D399">+0.4%</span></span>
+<span style="color: #7D8798">US10Y real <span style="color: #E6EAF0">1.84%</span> <span style="color: #F87171">+3 bp</span></span>
+<span style="display: flex; align-items: center; gap: 6px; color: #A3ACBA"><span style="width: 7px; height: 7px; border-radius: 50%; background: #34D399"></span>Live</span>
+</div>
+</header>
+
+<div style="height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid #222933; background: #12161C">
+<div style="flex: 1; max-width: 680px; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 12px; background: #0B0E12; border: 1px solid #222933; border-radius: 6px; font-size: 12.5px; white-space: nowrap; overflow: hidden">
+<span style="color: #7D8798; font-size: 11px">Model</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; color: #E6EAF0"><span style="width: 7px; height: 7px; border-radius: 2px; background: #FFB547"></span>NVDA Monday gap</span><span style="color: #7D8798">~</span><span style="display: inline-flex; align-items: center; gap: 6px; color: #E6EAF0"><span style="width: 7px; height: 7px; border-radius: 2px; background: #5AA9FF"></span>NVDAx weekend move</span><span style="color: #7D8798">+</span><span style="display: inline-flex; align-items: center; gap: 6px; color: #E6EAF0"><span style="width: 7px; height: 7px; border-radius: 2px; background: #B794F6"></span>stress × weekend</span>
+<button style="margin-left: auto; height: 24px; padding: 0 8px; background: transparent; border: none; border-radius: 4px; color: #A3ACBA; font: 500 12px Inter, sans-serif; cursor: pointer">+ Add term</button>
+</div>
+<button style="height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; background: transparent; border: 1px solid #222933; border-radius: 6px; color: #E6EAF0; font: 500 12px Inter, sans-serif; cursor: pointer; white-space: nowrap">OLS · HAC, lag 3<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#7D8798" stroke-width="2.5" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button><button style="height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; background: transparent; border: 1px solid #222933; border-radius: 6px; color: #E6EAF0; font: 500 12px Inter, sans-serif; cursor: pointer; white-space: nowrap">All regimes<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#7D8798" stroke-width="2.5" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+<div style="margin-left: auto; display: flex; align-items: center; gap: 12px">
+<span style="color: #7D8798; font-size: 11px">Ran in 0.21 s</span>
+<button style="height: 32px; padding: 0 18px; background: #5AA9FF; border: none; border-radius: 6px; color: #06121F; font: 600 12.5px Inter, sans-serif; cursor: pointer">Run</button>
+</div>
+</div>
+
+<div style="flex: 1; min-height: 0; display: grid; grid-template-columns: 228px minmax(0, 1fr) 400px">
+
+<aside style="border-right: 1px solid #222933; background: #12161C; overflow: auto; display: flex; flex-direction: column">
+<div style="padding: 14px 14px 6px"><span style="color: #7D8798; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase">In the model</span></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 7px 14px"><span style="width: 3px; height: 30px; border-radius: 2px; background: #FFB547; flex-shrink: 0"></span><div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1"><span style="color: #E6EAF0; font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">NVDA Monday gap</span><span style="color: #7D8798; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">09:35 ET vs Friday close, %</span></div><span style="color: #7D8798; font-size: 11px; font-family: Georgia, serif; font-style: italic">y</span></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 7px 14px"><span style="width: 3px; height: 30px; border-radius: 2px; background: #5AA9FF; flex-shrink: 0"></span><div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1"><span style="color: #E6EAF0; font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">NVDAx weekend move</span><span style="color: #7D8798; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Fri 16:00 → Mon 08:00 ET, %</span></div><span style="color: #7D8798; font-size: 11px; font-family: Georgia, serif; font-style: italic">x₁</span></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 7px 14px"><span style="width: 3px; height: 30px; border-radius: 2px; background: #B794F6; flex-shrink: 0"></span><div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1"><span style="color: #E6EAF0; font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Stress × weekend</span><span style="color: #7D8798; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">2-state regime, no look-ahead</span></div><span style="color: #7D8798; font-size: 11px; font-family: Georgia, serif; font-style: italic">x₂</span></div>
+<div style="padding: 16px 14px 8px; border-top: 1px solid #222933; margin-top: 8px"><span style="color: #7D8798; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase">Add a variable</span></div>
+<div style="padding: 0 14px 6px"><label style="height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: #0B0E12; border: 1px solid #222933; border-radius: 6px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#7D8798" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg><input aria-label="Search variables" placeholder="Search 214 series" style="flex: 1; min-width: 0; background: transparent; border: none; outline: none; color: #E6EAF0; font: 12px Inter, sans-serif"></label></div>
+<span style="padding: 6px 14px 2px; color: #7D8798; font-size: 11px">Suggested</span>
+<button aria-label="Add SOL weekend move to the model" style="display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 14px 6px 27px; background: transparent; border: none; text-align: left; cursor: pointer"><span style="flex: 1; min-width: 0; color: #A3ACBA; font: 12px Inter, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">SOL weekend move</span><span style="color: #7D8798; font-size: 13px">+</span></button><button aria-label="Add BTC weekend move to the model" style="display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 14px 6px 27px; background: transparent; border: none; text-align: left; cursor: pointer"><span style="flex: 1; min-width: 0; color: #A3ACBA; font: 12px Inter, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">BTC weekend move</span><span style="color: #7D8798; font-size: 13px">+</span></button><button aria-label="Add US 10Y real yield, Friday change to the model" style="display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 14px 6px 27px; background: transparent; border: none; text-align: left; cursor: pointer"><span style="flex: 1; min-width: 0; color: #A3ACBA; font: 12px Inter, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">US 10Y real yield, Friday change</span><span style="color: #7D8798; font-size: 13px">+</span></button><button aria-label="Add NVDAx weekend volume to the model" style="display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 14px 6px 27px; background: transparent; border: none; text-align: left; cursor: pointer"><span style="flex: 1; min-width: 0; color: #A3ACBA; font: 12px Inter, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">NVDAx weekend volume</span><span style="color: #7D8798; font-size: 13px">+</span></button><button aria-label="Add NVDAx/USDC pool depth to the model" style="display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 14px 6px 27px; background: transparent; border: none; text-align: left; cursor: pointer"><span style="flex: 1; min-width: 0; color: #A3ACBA; font: 12px Inter, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">NVDAx/USDC pool depth</span><span style="color: #7D8798; font-size: 13px">+</span></button>
+<div style="padding: 16px 14px 8px; border-top: 1px solid #222933; margin-top: 8px"><span style="color: #7D8798; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase">Sample</span></div>
+<div style="padding: 0 14px; display: flex; flex-direction: column; gap: 3px">
+<span style="color: #E6EAF0; font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums">48 weekends</span>
+<span style="color: #A3ACBA; font-size: 11.5px; font-variant-numeric: tabular-nums">14 Dec 2025 – 7 Dec 2026</span>
+</div>
+<div style="margin: 10px 14px 0; padding: 9px 10px; background: #0B0E12; border: 1px solid #222933; border-radius: 6px; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; font-size: 11.5px"><span style="color: #7D8798">Holiday Mondays removed</span><span style="color: #E6EAF0; font-variant-numeric: tabular-nums">3</span></div>
+<div style="display: flex; justify-content: space-between; font-size: 11.5px"><span style="color: #7D8798">Stale quotes filled</span><span style="color: #E6EAF0; font-variant-numeric: tabular-nums">2</span></div>
+<button style="align-self: flex-start; padding: 0; background: transparent; border: none; color: #5AA9FF; font: 500 11.5px Inter, sans-serif; cursor: pointer">View cleaning log →</button>
+</div>
+</aside>
+
+<main style="min-width: 0; display: flex; flex-direction: column; padding: 8px 10px 10px; gap: 8px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">
+<nav aria-label="Views" style="display: flex; gap: 2px"><button style="height: 30px; padding: 0 11px; background: rgba(255,255,255,0.06); border: none; border-radius: 6px; color: #E6EAF0; font: 500 12px Inter, sans-serif; cursor: pointer">Time series</button><button style="height: 30px; padding: 0 11px; background: transparent; border: none; border-radius: 6px; color: #A3ACBA; font: 500 12px Inter, sans-serif; cursor: pointer">Scatter</button><button style="height: 30px; padding: 0 11px; background: transparent; border: none; border-radius: 6px; color: #A3ACBA; font: 500 12px Inter, sans-serif; cursor: pointer">Partial regression</button><button style="height: 30px; padding: 0 11px; background: transparent; border: none; border-radius: 6px; color: #A3ACBA; font: 500 12px Inter, sans-serif; cursor: pointer">Data table</button></nav>
+<div style="display: flex; gap: 14px; align-items: center; font-size: 11px; color: #A3ACBA">
+<span style="display: flex; align-items: center; gap: 5px"><span style="width: 10px; height: 10px; background: #FFB547; opacity: 0.3; border-radius: 2px"></span>Stressed regime</span>
+<span style="display: flex; align-items: center; gap: 5px"><span style="width: 7px; height: 7px; border-radius: 50%; background: #F87171"></span>Outside 95% PI</span>
+<label style="display: flex; align-items: center; gap: 5px"><input type="checkbox" checked style="accent-color: #5AA9FF; margin: 0">Linked crosshair</label>
+</div>
+</div>
+<div style="flex: 1; min-height: 0; background: #12161C; border: 1px solid #222933; border-radius: 8px; padding: 8px 4px 2px 8px"><svg viewBox="0 0 860 670" style="width: 100%; height: 100%; display: block" preserveAspectRatio="xMidYMin meet" role="img" aria-label="Four synchronized panes: weekend move, Monday gap with fitted values and prediction interval, standardized residuals and rolling beta">
+<rect x="241.8" y="24" width="197.0" height="92" fill="#FFB547" fill-opacity="0.055"></rect>
+<rect x="241.8" y="160" width="197.0" height="186" fill="#FFB547" fill-opacity="0.055"></rect>
+<rect x="241.8" y="390" width="197.0" height="98" fill="#FFB547" fill-opacity="0.055"></rect>
+<rect x="241.8" y="532" width="197.0" height="114" fill="#FFB547" fill-opacity="0.055"></rect>
+<rect x="635.8" y="24" width="164.2" height="92" fill="#FFB547" fill-opacity="0.055"></rect>
+<rect x="635.8" y="160" width="164.2" height="186" fill="#FFB547" fill-opacity="0.055"></rect>
+<rect x="635.8" y="390" width="164.2" height="98" fill="#FFB547" fill-opacity="0.055"></rect>
+<rect x="635.8" y="532" width="164.2" height="114" fill="#FFB547" fill-opacity="0.055"></rect>
+<text x="12" y="18" font-size="11" font-family="Inter, sans-serif" style="font-variant-numeric: tabular-nums"><tspan fill="#A3ACBA" font-weight="500">Weekend move · NVDAx, Fri 16:00 → Mon 08:00 ET</tspan><tspan fill="#7D8798">   </tspan><tspan fill="#5AA9FF" font-weight="500">+0.63%</tspan></text>
+<rect x="12" y="24" width="788" height="92" fill="none" stroke="#222933"></rect>
+<line x1="12" x2="800" y1="122.6" y2="122.6" stroke="#1A2029"></line>
+<text x="808.0" y="126.1" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >-8%</text>
+<line x1="12" x2="800" y1="70.0" y2="70.0" stroke="#222933"></line>
+<text x="808.0" y="73.5" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >0</text>
+<line x1="12" x2="800" y1="30.6" y2="30.6" stroke="#1A2029"></line>
+<text x="808.0" y="34.1" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >+6%</text>
+<rect x="16.2" y="66.2" width="8" height="3.8" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="32.6" y="54.1" width="8" height="15.9" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="49.0" y="70.0" width="8" height="18.8" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="65.5" y="52.3" width="8" height="17.7" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="81.9" y="70.0" width="8" height="0.8" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="98.3" y="70.0" width="8" height="8.4" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="114.7" y="70.0" width="8" height="8.4" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="131.1" y="70.0" width="8" height="11.4" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="147.5" y="70.0" width="8" height="2.4" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="164.0" y="61.2" width="8" height="8.8" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="180.4" y="63.9" width="8" height="6.1" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="196.8" y="63.3" width="8" height="6.7" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="213.2" y="70.0" width="8" height="17.8" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="229.6" y="70.0" width="8" height="16.5" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="246.0" y="39.4" width="8" height="30.6" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="262.5" y="50.9" width="8" height="19.1" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="278.9" y="27.0" width="8" height="43.0" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="295.3" y="46.1" width="8" height="23.9" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="311.7" y="70.0" width="8" height="20.2" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="328.1" y="44.7" width="8" height="25.3" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="344.5" y="57.6" width="8" height="12.4" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="361.0" y="65.8" width="8" height="4.2" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="377.4" y="70.0" width="8" height="16.2" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="393.8" y="69.9" width="8" height="0.8" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="410.2" y="70.0" width="8" height="2.9" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="426.6" y="52.4" width="8" height="17.6" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="443.0" y="68.7" width="8" height="1.3" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="459.5" y="53.3" width="8" height="16.7" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="475.9" y="70.0" width="8" height="8.1" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="492.3" y="65.0" width="8" height="5.0" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="508.7" y="64.8" width="8" height="5.2" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="525.1" y="70.0" width="8" height="9.1" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="541.5" y="70.0" width="8" height="12.4" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="558.0" y="59.3" width="8" height="10.7" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="574.4" y="64.6" width="8" height="5.4" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="590.8" y="70.0" width="8" height="1.7" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="607.2" y="65.9" width="8" height="4.1" fill="#5AA9FF" fill-opacity="1"></rect>
+<rect x="623.6" y="70.0" width="8" height="7.1" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="640.0" y="65.3" width="8" height="4.7" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="656.5" y="70.0" width="8" height="11.9" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="672.9" y="66.3" width="8" height="3.7" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="689.3" y="50.6" width="8" height="19.4" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="705.7" y="70.0" width="8" height="6.7" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="722.1" y="53.2" width="8" height="16.8" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="738.5" y="70.0" width="8" height="20.4" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="755.0" y="70.0" width="8" height="5.7" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="771.4" y="70.0" width="8" height="26.9" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<rect x="787.8" y="70.0" width="8" height="2.0" fill="#5AA9FF" fill-opacity="0.75"></rect>
+<text x="12" y="154" font-size="11" font-family="Inter, sans-serif" style="font-variant-numeric: tabular-nums"><tspan fill="#A3ACBA" font-weight="500">Monday gap vs model, 95% prediction interval</tspan><tspan fill="#7D8798">   </tspan><tspan fill="#7D8798" font-weight="500">actual </tspan><tspan fill="#FFB547" font-weight="500">+0.95%</tspan><tspan fill="#7D8798" font-weight="500">  fitted </tspan><tspan fill="#5AA9FF" font-weight="500">+0.35%</tspan><tspan fill="#7D8798" font-weight="500">  PI </tspan><tspan fill="#A3ACBA" font-weight="500">-1.6 to +2.3</tspan></text>
+<rect x="12" y="160" width="788" height="186" fill="none" stroke="#222933"></rect>
+<line x1="12" x2="800" y1="332.7" y2="332.7" stroke="#1A2029"></line>
+<text x="808.0" y="336.2" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >-6%</text>
+<line x1="12" x2="800" y1="292.9" y2="292.9" stroke="#1A2029"></line>
+<text x="808.0" y="296.4" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >-3%</text>
+<line x1="12" x2="800" y1="253.0" y2="253.0" stroke="#222933"></line>
+<text x="808.0" y="256.5" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >0</text>
+<line x1="12" x2="800" y1="213.1" y2="213.1" stroke="#1A2029"></line>
+<text x="808.0" y="216.6" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >+3%</text>
+<line x1="12" x2="800" y1="173.3" y2="173.3" stroke="#1A2029"></line>
+<text x="808.0" y="176.8" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >+6%</text>
+<path d="M20.2,222.5 L36.6,209.2 L53.0,243.7 L69.5,207.1 L85.9,226.8 L102.3,234.5 L118.7,234.5 L135.1,237.2 L151.5,228.7 L168.0,217.2 L184.4,220.0 L200.8,219.4 L217.2,242.9 L233.6,241.8 L250.0,181.2 L266.5,198.6 L282.9,162.1 L299.3,191.5 L315.7,254.3 L332.1,189.3 L348.5,208.5 L365.0,220.3 L381.4,248.8 L397.8,226.3 L414.2,230.4 L430.6,200.8 L447.0,225.0 L463.5,208.3 L479.9,234.3 L496.3,221.2 L512.7,220.9 L529.1,235.1 L545.5,238.2 L562.0,215.1 L578.4,220.7 L594.8,228.1 L611.2,222.1 L627.6,233.3 L644.0,219.6 L660.5,243.0 L676.9,221.0 L693.3,198.1 L709.7,235.8 L726.1,202.1 L742.5,254.6 L759.0,234.4 L775.4,263.3 L791.8,229.2 L791.8,281.6 L775.4,318.6 L759.0,287.0 L742.5,308.7 L726.1,255.2 L709.7,288.4 L693.3,251.5 L676.9,273.4 L660.5,296.1 L644.0,272.0 L627.6,286.1 L611.2,274.7 L594.8,280.5 L578.4,273.4 L562.0,268.6 L545.5,291.9 L529.1,288.2 L512.7,273.6 L496.3,273.9 L479.9,287.2 L463.5,263.3 L447.0,277.4 L430.6,254.0 L414.2,282.9 L397.8,278.7 L381.4,302.4 L365.0,272.7 L348.5,261.2 L332.1,243.5 L315.7,308.4 L299.3,245.5 L282.9,220.0 L266.5,252.0 L250.0,236.4 L233.6,296.5 L217.2,298.0 L200.8,272.2 L184.4,272.8 L168.0,270.3 L151.5,281.1 L135.1,290.8 L118.7,287.5 L102.3,287.5 L85.9,279.3 L69.5,262.4 L53.0,299.2 L36.6,263.9 L20.2,275.0 Z" fill="#5AA9FF" fill-opacity="0.12"></path>
+<path d="M20.2,248.8 L36.6,236.6 L53.0,271.4 L69.5,234.7 L85.9,253.0 L102.3,261.0 L118.7,261.0 L135.1,264.0 L151.5,254.9 L168.0,243.7 L184.4,246.4 L200.8,245.8 L217.2,270.5 L233.6,269.2 L250.0,208.8 L266.5,225.3 L282.9,191.1 L299.3,218.5 L315.7,281.4 L332.1,216.4 L348.5,234.9 L365.0,246.5 L381.4,275.6 L397.8,252.5 L414.2,256.7 L430.6,227.4 L447.0,251.2 L463.5,235.8 L479.9,260.7 L496.3,247.6 L512.7,247.3 L529.1,261.7 L545.5,265.0 L562.0,241.8 L578.4,247.1 L594.8,254.3 L611.2,248.4 L627.6,259.7 L644.0,245.8 L660.5,269.6 L676.9,247.2 L693.3,224.8 L709.7,262.1 L726.1,228.6 L742.5,281.7 L759.0,260.7 L775.4,291.0 L791.8,255.4" fill="none" stroke="#5AA9FF" stroke-width="1.8"></path>
+<circle cx="20.2" cy="249.2" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="36.6" cy="244.2" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="53.0" cy="270.4" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="69.5" cy="221.7" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="85.9" cy="233.8" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="102.3" cy="275.8" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="118.7" cy="243.0" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="135.1" cy="285.0" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="151.5" cy="264.8" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="168.0" cy="249.0" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="184.4" cy="247.0" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="200.8" cy="262.5" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="217.2" cy="275.9" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="233.6" cy="264.0" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="250.0" cy="224.1" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="266.5" cy="239.0" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="282.9" cy="181.1" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="299.3" cy="202.4" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="315.7" cy="281.9" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="332.1" cy="217.8" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="348.5" cy="236.3" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="365.0" cy="255.9" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="381.4" cy="285.0" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="397.8" cy="272.7" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="414.2" cy="244.6" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="430.6" cy="230.4" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="447.0" cy="253.9" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="463.5" cy="238.1" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="479.9" cy="251.6" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="496.3" cy="229.9" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="512.7" cy="252.9" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="529.1" cy="265.1" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="545.5" cy="259.3" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="562.0" cy="256.9" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="578.4" cy="231.5" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="594.8" cy="241.5" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="611.2" cy="240.4" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="627.6" cy="259.8" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="644.0" cy="232.4" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="660.5" cy="249.3" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="676.9" cy="238.3" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="693.3" cy="231.6" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="709.7" cy="294.4" r="3.4" fill="#F87171" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="726.1" cy="211.9" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="742.5" cy="287.8" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="759.0" cy="276.9" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="775.4" cy="273.0" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<circle cx="791.8" cy="249.3" r="3.4" fill="#FFB547" stroke="#12161C" stroke-width="1"></circle>
+<text x="12" y="384" font-size="11" font-family="Inter, sans-serif" style="font-variant-numeric: tabular-nums"><tspan fill="#A3ACBA" font-weight="500">Standardized residuals · ±2σ</tspan><tspan fill="#7D8798">   </tspan><tspan fill="#8FA3BF" font-weight="500">+0.63σ</tspan></text>
+<rect x="12" y="390" width="788" height="98" fill="none" stroke="#222933"></rect>
+<line x1="12" x2="800" y1="467.0" y2="467.0" stroke="#1A2029"></line>
+<text x="808.0" y="470.5" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >-2σ</text>
+<line x1="12" x2="800" y1="439.0" y2="439.0" stroke="#222933"></line>
+<text x="808.0" y="442.5" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >0</text>
+<line x1="12" x2="800" y1="411.0" y2="411.0" stroke="#1A2029"></line>
+<text x="808.0" y="414.5" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >+2σ</text>
+<line x1="12" x2="800" y1="467.0" y2="467.0" stroke="#F87171" stroke-opacity="0.5" stroke-dasharray="3 3"></line>
+<line x1="12" x2="800" y1="411.0" y2="411.0" stroke="#F87171" stroke-opacity="0.5" stroke-dasharray="3 3"></line>
+<line x1="20.2" x2="20.2" y1="439.0" y2="439.5" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="20.2" cy="439.5" r="2.4" fill="#8FA3BF"></circle>
+<line x1="36.6" x2="36.6" y1="439.0" y2="447.8" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="36.6" cy="447.8" r="2.4" fill="#8FA3BF"></circle>
+<line x1="53.0" x2="53.0" y1="439.0" y2="437.7" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="53.0" cy="437.7" r="2.4" fill="#8FA3BF"></circle>
+<line x1="69.5" x2="69.5" y1="439.0" y2="423.7" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="69.5" cy="423.7" r="2.4" fill="#8FA3BF"></circle>
+<line x1="85.9" x2="85.9" y1="439.0" y2="417.8" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="85.9" cy="417.8" r="2.4" fill="#8FA3BF"></circle>
+<line x1="102.3" x2="102.3" y1="439.0" y2="455.5" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="102.3" cy="455.5" r="2.4" fill="#8FA3BF"></circle>
+<line x1="118.7" x2="118.7" y1="439.0" y2="418.9" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="118.7" cy="418.9" r="2.4" fill="#8FA3BF"></circle>
+<line x1="135.1" x2="135.1" y1="439.0" y2="462.6" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="135.1" cy="462.6" r="2.4" fill="#8FA3BF"></circle>
+<line x1="151.5" x2="151.5" y1="439.0" y2="449.9" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="151.5" cy="449.9" r="2.4" fill="#8FA3BF"></circle>
+<line x1="168.0" x2="168.0" y1="439.0" y2="444.9" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="168.0" cy="444.9" r="2.4" fill="#8FA3BF"></circle>
+<line x1="184.4" x2="184.4" y1="439.0" y2="439.7" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="184.4" cy="439.7" r="2.4" fill="#8FA3BF"></circle>
+<line x1="200.8" x2="200.8" y1="439.0" y2="457.6" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="200.8" cy="457.6" r="2.4" fill="#8FA3BF"></circle>
+<line x1="217.2" x2="217.2" y1="439.0" y2="445.3" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="217.2" cy="445.3" r="2.4" fill="#8FA3BF"></circle>
+<line x1="233.6" x2="233.6" y1="439.0" y2="433.0" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="233.6" cy="433.0" r="2.4" fill="#8FA3BF"></circle>
+<line x1="250.0" x2="250.0" y1="439.0" y2="456.9" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="250.0" cy="456.9" r="2.4" fill="#8FA3BF"></circle>
+<line x1="266.5" x2="266.5" y1="439.0" y2="454.4" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="266.5" cy="454.4" r="2.4" fill="#8FA3BF"></circle>
+<line x1="282.9" x2="282.9" y1="439.0" y2="426.5" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="282.9" cy="426.5" r="2.4" fill="#8FA3BF"></circle>
+<line x1="299.3" x2="299.3" y1="439.0" y2="420.7" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="299.3" cy="420.7" r="2.4" fill="#8FA3BF"></circle>
+<line x1="315.7" x2="315.7" y1="439.0" y2="439.6" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="315.7" cy="439.6" r="2.4" fill="#8FA3BF"></circle>
+<line x1="332.1" x2="332.1" y1="439.0" y2="440.7" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="332.1" cy="440.7" r="2.4" fill="#8FA3BF"></circle>
+<line x1="348.5" x2="348.5" y1="439.0" y2="440.6" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="348.5" cy="440.6" r="2.4" fill="#8FA3BF"></circle>
+<line x1="365.0" x2="365.0" y1="439.0" y2="449.3" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="365.0" cy="449.3" r="2.4" fill="#8FA3BF"></circle>
+<line x1="381.4" x2="381.4" y1="439.0" y2="449.5" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="381.4" cy="449.5" r="2.4" fill="#8FA3BF"></circle>
+<line x1="397.8" x2="397.8" y1="439.0" y2="461.3" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="397.8" cy="461.3" r="2.4" fill="#8FA3BF"></circle>
+<line x1="414.2" x2="414.2" y1="439.0" y2="425.7" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="414.2" cy="425.7" r="2.4" fill="#8FA3BF"></circle>
+<line x1="430.6" x2="430.6" y1="439.0" y2="442.3" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="430.6" cy="442.3" r="2.4" fill="#8FA3BF"></circle>
+<line x1="447.0" x2="447.0" y1="439.0" y2="442.0" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="447.0" cy="442.0" r="2.4" fill="#8FA3BF"></circle>
+<line x1="463.5" x2="463.5" y1="439.0" y2="441.7" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="463.5" cy="441.7" r="2.4" fill="#8FA3BF"></circle>
+<line x1="479.9" x2="479.9" y1="439.0" y2="428.9" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="479.9" cy="428.9" r="2.4" fill="#8FA3BF"></circle>
+<line x1="496.3" x2="496.3" y1="439.0" y2="419.4" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="496.3" cy="419.4" r="2.4" fill="#8FA3BF"></circle>
+<line x1="512.7" x2="512.7" y1="439.0" y2="445.3" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="512.7" cy="445.3" r="2.4" fill="#8FA3BF"></circle>
+<line x1="529.1" x2="529.1" y1="439.0" y2="442.8" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="529.1" cy="442.8" r="2.4" fill="#8FA3BF"></circle>
+<line x1="545.5" x2="545.5" y1="439.0" y2="432.5" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="545.5" cy="432.5" r="2.4" fill="#8FA3BF"></circle>
+<line x1="562.0" x2="562.0" y1="439.0" y2="455.9" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="562.0" cy="455.9" r="2.4" fill="#8FA3BF"></circle>
+<line x1="578.4" x2="578.4" y1="439.0" y2="421.8" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="578.4" cy="421.8" r="2.4" fill="#8FA3BF"></circle>
+<line x1="594.8" x2="594.8" y1="439.0" y2="425.0" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="594.8" cy="425.0" r="2.4" fill="#8FA3BF"></circle>
+<line x1="611.2" x2="611.2" y1="439.0" y2="430.2" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="611.2" cy="430.2" r="2.4" fill="#8FA3BF"></circle>
+<line x1="627.6" x2="627.6" y1="439.0" y2="439.1" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="627.6" cy="439.1" r="2.4" fill="#8FA3BF"></circle>
+<line x1="644.0" x2="644.0" y1="439.0" y2="424.2" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="644.0" cy="424.2" r="2.4" fill="#8FA3BF"></circle>
+<line x1="660.5" x2="660.5" y1="439.0" y2="416.4" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="660.5" cy="416.4" r="2.4" fill="#8FA3BF"></circle>
+<line x1="676.9" x2="676.9" y1="439.0" y2="429.2" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="676.9" cy="429.2" r="2.4" fill="#8FA3BF"></circle>
+<line x1="693.3" x2="693.3" y1="439.0" y2="446.7" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="693.3" cy="446.7" r="2.4" fill="#8FA3BF"></circle>
+<line x1="709.7" x2="709.7" y1="439.0" y2="474.7" stroke="#F87171" stroke-width="1.5"></line><circle cx="709.7" cy="474.7" r="2.4" fill="#F87171"></circle>
+<text x="714.7" y="485.7" fill="#F87171" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >5 Oct</text>
+<line x1="726.1" x2="726.1" y1="439.0" y2="420.3" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="726.1" cy="420.3" r="2.4" fill="#8FA3BF"></circle>
+<line x1="742.5" x2="742.5" y1="439.0" y2="446.0" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="742.5" cy="446.0" r="2.4" fill="#8FA3BF"></circle>
+<line x1="759.0" x2="759.0" y1="439.0" y2="456.9" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="759.0" cy="456.9" r="2.4" fill="#8FA3BF"></circle>
+<line x1="775.4" x2="775.4" y1="439.0" y2="417.9" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="775.4" cy="417.9" r="2.4" fill="#8FA3BF"></circle>
+<line x1="791.8" x2="791.8" y1="439.0" y2="432.3" stroke="#8FA3BF" stroke-width="1.5"></line><circle cx="791.8" cy="432.3" r="2.4" fill="#8FA3BF"></circle>
+<text x="12" y="526" font-size="11" font-family="Inter, sans-serif" style="font-variant-numeric: tabular-nums"><tspan fill="#A3ACBA" font-weight="500">Rolling β, 20-week window</tspan><tspan fill="#7D8798">   </tspan><tspan fill="#B794F6" font-weight="500">0.68</tspan><tspan fill="#7D8798" font-weight="500">  [</tspan><tspan fill="#A3ACBA" font-weight="500">0.47, 0.88</tspan><tspan fill="#7D8798" font-weight="500">]</tspan></text>
+<rect x="12" y="532" width="788" height="114" fill="none" stroke="#222933"></rect>
+<line x1="12" x2="800" y1="646.0" y2="646.0" stroke="#222933"></line>
+<text x="808.0" y="649.5" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >0</text>
+<line x1="12" x2="800" y1="589.0" y2="589.0" stroke="#1A2029"></line>
+<text x="808.0" y="592.5" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >0.5</text>
+<line x1="12" x2="800" y1="532.0" y2="532.0" stroke="#1A2029"></line>
+<text x="808.0" y="535.5" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >1.0</text>
+<path d="M332.1,552.2 L348.5,552.2 L365.0,551.0 L381.4,547.2 L397.8,546.4 L414.2,547.3 L430.6,548.5 L447.0,547.1 L463.5,549.9 L479.9,552.2 L496.3,551.4 L512.7,551.2 L529.1,552.7 L545.5,553.6 L562.0,550.0 L578.4,545.3 L594.8,543.9 L611.2,545.4 L627.6,553.9 L644.0,552.9 L660.5,558.3 L676.9,556.3 L693.3,559.7 L709.7,552.2 L726.1,547.6 L742.5,541.7 L759.0,533.9 L775.4,545.3 L791.8,540.2 L791.8,603.6 L775.4,605.8 L759.0,602.3 L742.5,603.7 L726.1,615.9 L709.7,626.2 L693.3,617.3 L676.9,620.9 L660.5,619.7 L644.0,606.6 L627.6,600.7 L611.2,592.6 L594.8,582.8 L578.4,583.8 L562.0,586.2 L545.5,586.8 L529.1,584.5 L512.7,586.0 L496.3,585.9 L479.9,584.8 L463.5,581.5 L447.0,578.9 L430.6,584.2 L414.2,583.4 L397.8,584.3 L381.4,583.0 L365.0,586.6 L348.5,588.0 L332.1,588.1 Z" fill="#B794F6" fill-opacity="0.14"></path>
+<path d="M332.1,570.1 L348.5,570.1 L365.0,568.8 L381.4,565.1 L397.8,565.3 L414.2,565.4 L430.6,566.4 L447.0,563.0 L463.5,565.7 L479.9,568.5 L496.3,568.7 L512.7,568.6 L529.1,568.6 L545.5,570.2 L562.0,568.1 L578.4,564.6 L594.8,563.3 L611.2,569.0 L627.6,577.3 L644.0,579.7 L660.5,589.0 L676.9,588.6 L693.3,588.5 L709.7,589.2 L726.1,581.7 L742.5,572.7 L759.0,568.1 L775.4,575.6 L791.8,571.9" fill="none" stroke="#B794F6" stroke-width="1.8"></path>
+<line x1="12" x2="800" y1="572.1" y2="572.1" stroke="#E6EAF0" stroke-opacity="0.45" stroke-dasharray="2 3"></line>
+<text x="18.0" y="567.1" fill="#A3ACBA" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >full sample 0.65</text>
+<text x="326.1" y="592.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="end" style="font-variant-numeric: tabular-nums" >warm-up</text>
+<text x="16.2" y="662.0" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="start" style="font-variant-numeric: tabular-nums" >15 Dec 25</text>
+<text x="118.7" y="662.0" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >26 Jan</text>
+<text x="217.2" y="662.0" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >9 Mar</text>
+<text x="315.7" y="662.0" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >20 Apr</text>
+<text x="414.2" y="662.0" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >1 Jun</text>
+<text x="512.7" y="662.0" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >13 Jul</text>
+<text x="611.2" y="662.0" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >24 Aug</text>
+<text x="709.7" y="662.0" fill="#7D8798" font-size="10" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >5 Oct</text>
+<line x1="611.2" x2="611.2" y1="24" y2="646" stroke="#E6EAF0" stroke-opacity="0.35"></line>
+<rect x="571.2" y="650" width="80" height="17" rx="3" fill="#E6EAF0"></rect><text x="611.2" y="662.0" fill="#0B0E12" font-size="10" font-weight="600" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >Mon 24 Aug</text>
+</svg></div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+<div style="background: #12161C; border: 1px solid #222933; border-radius: 8px; padding: 9px 10px 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0"><div style="display: flex; justify-content: space-between; align-items: center; gap: 6px"><span style="color: #E6EAF0; font-size: 11.5px; font-weight: 500; white-space: nowrap">Normal Q-Q</span><span style="color: #34D399; font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums">JB p 0.58</span></div><svg viewBox="0 0 210 150" style="width: 100%; height: auto; display: block" role="img" aria-label="Normal Q-Q plot of standardized residuals">
+<line x1="60.6" x2="60.6" y1="8" y2="126" stroke="#1A2029"></line><line x1="28" x2="202" y1="103.9" y2="103.9" stroke="#1A2029"></line>
+<text x="60.6" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >-2</text>
+<text x="23.0" y="106.9" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="end" style="font-variant-numeric: tabular-nums" >-2</text>
+<line x1="115.0" x2="115.0" y1="8" y2="126" stroke="#1A2029"></line><line x1="28" x2="202" y1="67.0" y2="67.0" stroke="#1A2029"></line>
+<text x="115.0" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >0</text>
+<text x="23.0" y="70.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="end" style="font-variant-numeric: tabular-nums" >0</text>
+<line x1="169.4" x2="169.4" y1="8" y2="126" stroke="#1A2029"></line><line x1="28" x2="202" y1="30.1" y2="30.1" stroke="#1A2029"></line>
+<text x="169.4" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >2</text>
+<text x="23.0" y="33.1" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="end" style="font-variant-numeric: tabular-nums" >2</text>
+<line x1="28.0" y1="126.0" x2="202.0" y2="8.0" stroke="#7D8798" stroke-dasharray="3 3"></line>
+<circle cx="52.2" cy="114.0" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="64.4" cy="98.1" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="70.8" cy="96.4" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="75.5" cy="91.4" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="79.2" cy="90.6" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="82.3" cy="90.5" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="85.1" cy="89.3" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="87.5" cy="88.7" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="89.8" cy="87.3" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="91.9" cy="81.3" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="93.9" cy="80.9" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="95.8" cy="80.5" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="97.5" cy="78.5" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="99.3" cy="77.1" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="100.9" cy="76.2" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="102.5" cy="75.3" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="104.1" cy="75.3" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="105.6" cy="74.8" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="107.1" cy="72.1" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="108.6" cy="71.4" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="110.0" cy="70.9" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="111.4" cy="70.6" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="112.9" cy="69.2" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="114.3" cy="69.2" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="115.7" cy="67.9" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="117.1" cy="67.8" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="118.6" cy="67.6" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="120.0" cy="67.2" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="121.4" cy="65.3" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="122.9" cy="59.1" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="124.4" cy="58.4" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="125.9" cy="58.1" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="127.5" cy="55.5" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="129.1" cy="54.1" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="130.7" cy="53.7" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="132.5" cy="50.5" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="134.2" cy="49.5" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="136.1" cy="48.5" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="138.1" cy="47.6" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="140.2" cy="46.9" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="142.5" cy="44.4" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="144.9" cy="42.9" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="147.7" cy="42.4" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="150.8" cy="41.2" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="154.5" cy="40.6" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="159.2" cy="39.3" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="165.6" cy="39.1" r="2.3" fill="#8FA3BF"></circle>
+<circle cx="177.8" cy="37.3" r="2.3" fill="#8FA3BF"></circle>
+<text x="115.0" y="148.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >theoretical quantile</text>
+</svg></div>
+<div style="background: #12161C; border: 1px solid #222933; border-radius: 8px; padding: 9px 10px 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0"><div style="display: flex; justify-content: space-between; align-items: center; gap: 6px"><span style="color: #E6EAF0; font-size: 11.5px; font-weight: 500; white-space: nowrap">Residual ACF</span><span style="color: #34D399; font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums">Q(4) p 0.93</span></div><svg viewBox="0 0 210 150" style="width: 100%; height: auto; display: block" role="img" aria-label="Autocorrelation of residuals, lags 1 to 10, with 95 percent bounds">
+<rect x="28" y="39.2" width="174" height="55.6" fill="#5AA9FF" fill-opacity="0.1"></rect>
+<line x1="28" x2="202" y1="67.0" y2="67.0" stroke="#222933"></line>
+<text x="23.0" y="119.2" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="end" style="font-variant-numeric: tabular-nums" >-0.5</text>
+<text x="23.0" y="20.8" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="end" style="font-variant-numeric: tabular-nums" >+0.5</text>
+<line x1="36.7" x2="36.7" y1="67.0" y2="70.4" stroke="#8FA3BF" stroke-width="5"></line>
+<text x="36.7" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >1</text>
+<line x1="54.1" x2="54.1" y1="67.0" y2="75.9" stroke="#8FA3BF" stroke-width="5"></line>
+<text x="54.1" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >2</text>
+<line x1="71.5" x2="71.5" y1="67.0" y2="59.1" stroke="#8FA3BF" stroke-width="5"></line>
+<text x="71.5" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >3</text>
+<line x1="88.9" x2="88.9" y1="67.0" y2="64.8" stroke="#8FA3BF" stroke-width="5"></line>
+<text x="88.9" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >4</text>
+<line x1="106.3" x2="106.3" y1="67.0" y2="82.6" stroke="#8FA3BF" stroke-width="5"></line>
+<text x="106.3" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >5</text>
+<line x1="123.7" x2="123.7" y1="67.0" y2="84.7" stroke="#8FA3BF" stroke-width="5"></line>
+<text x="123.7" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >6</text>
+<line x1="141.1" x2="141.1" y1="67.0" y2="59.7" stroke="#8FA3BF" stroke-width="5"></line>
+<text x="141.1" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >7</text>
+<line x1="158.5" x2="158.5" y1="67.0" y2="66.1" stroke="#8FA3BF" stroke-width="5"></line>
+<text x="158.5" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >8</text>
+<line x1="175.9" x2="175.9" y1="67.0" y2="66.1" stroke="#8FA3BF" stroke-width="5"></line>
+<text x="175.9" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >9</text>
+<line x1="193.3" x2="193.3" y1="67.0" y2="65.2" stroke="#8FA3BF" stroke-width="5"></line>
+<text x="193.3" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >10</text>
+<text x="115.0" y="148.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >lag, weeks</text>
+</svg></div>
+<div style="background: #12161C; border: 1px solid #222933; border-radius: 8px; padding: 9px 10px 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0"><div style="display: flex; justify-content: space-between; align-items: center; gap: 6px"><span style="color: #E6EAF0; font-size: 11.5px; font-weight: 500; white-space: nowrap">Residual vs fitted</span><span style="color: #34D399; font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums">BP p 0.70</span></div><svg viewBox="0 0 210 150" style="width: 100%; height: auto; display: block" role="img" aria-label="Residuals against fitted values">
+<line x1="28" x2="202" y1="67.0" y2="67.0" stroke="#222933"></line>
+<line x1="28" x2="202" y1="103.9" y2="103.9" stroke="#F87171" stroke-opacity="0.4" stroke-dasharray="3 3"></line><text x="23.0" y="106.9" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="end" style="font-variant-numeric: tabular-nums" >-2</text>
+<line x1="28" x2="202" y1="30.1" y2="30.1" stroke="#F87171" stroke-opacity="0.4" stroke-dasharray="3 3"></line><text x="23.0" y="33.1" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="end" style="font-variant-numeric: tabular-nums" >+2</text>
+<text x="28.0" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >-5%</text>
+<text x="115.0" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >0</text>
+<text x="202.0" y="138.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >+5%</text>
+<circle cx="120.6" cy="67.6" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="136.5" cy="78.5" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="90.8" cy="65.3" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="139.0" cy="46.9" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="114.9" cy="39.1" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="104.5" cy="88.7" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="104.5" cy="40.6" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="100.6" cy="98.1" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="112.5" cy="81.3" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="127.1" cy="74.8" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="123.7" cy="67.9" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="124.4" cy="91.4" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="92.1" cy="75.3" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="93.8" cy="59.1" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="172.9" cy="90.5" r="2.4" fill="#FFB547"></circle>
+<circle cx="151.3" cy="87.3" r="2.4" fill="#FFB547"></circle>
+<circle cx="196.1" cy="50.5" r="2.4" fill="#FFB547"></circle>
+<circle cx="160.2" cy="42.9" r="2.4" fill="#FFB547"></circle>
+<circle cx="77.8" cy="67.8" r="2.4" fill="#FFB547"></circle>
+<circle cx="163.0" cy="69.2" r="2.4" fill="#FFB547"></circle>
+<circle cx="138.8" cy="69.2" r="2.4" fill="#FFB547"></circle>
+<circle cx="123.5" cy="80.5" r="2.4" fill="#FFB547"></circle>
+<circle cx="85.4" cy="80.9" r="2.4" fill="#FFB547"></circle>
+<circle cx="115.7" cy="96.4" r="2.4" fill="#FFB547"></circle>
+<circle cx="110.2" cy="49.5" r="2.4" fill="#FFB547"></circle>
+<circle cx="148.5" cy="71.4" r="2.4" fill="#FFB547"></circle>
+<circle cx="117.3" cy="70.9" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="137.5" cy="70.6" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="104.9" cy="53.7" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="122.1" cy="41.2" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="122.5" cy="75.3" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="103.6" cy="72.1" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="99.2" cy="58.4" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="129.6" cy="89.3" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="122.8" cy="44.4" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="113.3" cy="48.5" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="121.1" cy="55.5" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="106.2" cy="67.2" r="2.4" fill="#8FA3BF"></circle>
+<circle cx="124.4" cy="47.6" r="2.4" fill="#FFB547"></circle>
+<circle cx="93.3" cy="37.3" r="2.4" fill="#FFB547"></circle>
+<circle cx="122.6" cy="54.1" r="2.4" fill="#FFB547"></circle>
+<circle cx="151.9" cy="77.1" r="2.4" fill="#FFB547"></circle>
+<circle cx="103.1" cy="114.0" r="2.4" fill="#FFB547"></circle>
+<circle cx="146.9" cy="42.4" r="2.4" fill="#FFB547"></circle>
+<circle cx="77.5" cy="76.2" r="2.4" fill="#FFB547"></circle>
+<circle cx="105.0" cy="90.6" r="2.4" fill="#FFB547"></circle>
+<circle cx="65.3" cy="39.3" r="2.4" fill="#FFB547"></circle>
+<circle cx="111.9" cy="58.1" r="2.4" fill="#FFB547"></circle>
+<text x="115.0" y="148.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >fitted gap</text>
+</svg></div>
+<div style="background: #12161C; border: 1px solid #222933; border-radius: 8px; padding: 9px 10px 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0"><div style="display: flex; justify-content: space-between; align-items: center; gap: 6px"><span style="color: #E6EAF0; font-size: 11.5px; font-weight: 500; white-space: nowrap">Placebo</span><span style="color: #5AA9FF; font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums">p &lt; 0.001</span></div><svg viewBox="0 0 210 150" style="width: 100%; height: auto; display: block" role="img" aria-label="Placebo distribution of beta from 2000 shuffles with the real value">
+<rect x="10.4" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="15.2" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="20.0" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="24.8" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="29.6" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="34.4" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="39.2" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="44.0" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="48.8" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="53.6" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="58.4" y="117.2" width="4.0" height="0.8" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="63.2" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="68.0" y="113.2" width="4.0" height="4.8" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="72.8" y="106.7" width="4.0" height="11.3" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="77.6" y="99.9" width="4.0" height="18.1" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="82.4" y="82.5" width="4.0" height="35.5" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="87.2" y="59.1" width="4.0" height="58.9" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="92.0" y="40.6" width="4.0" height="77.4" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="96.8" y="18.8" width="4.0" height="99.2" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="101.6" y="16.0" width="4.0" height="102.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="106.4" y="16.8" width="4.0" height="101.2" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="111.2" y="22.9" width="4.0" height="95.1" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="116.0" y="49.9" width="4.0" height="68.1" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="120.8" y="59.9" width="4.0" height="58.1" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="125.6" y="85.3" width="4.0" height="32.7" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="130.4" y="95.4" width="4.0" height="22.6" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="135.2" y="107.9" width="4.0" height="10.1" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="140.0" y="110.7" width="4.0" height="7.3" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="144.8" y="116.0" width="4.0" height="2.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="149.6" y="117.2" width="4.0" height="0.8" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="154.4" y="117.6" width="4.0" height="0.4" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="159.2" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="164.0" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="168.8" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="173.6" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="178.4" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="183.2" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="188.0" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="192.8" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<rect x="197.6" y="118.0" width="4.0" height="0.0" fill="#8FA3BF" fill-opacity="0.55"></rect>
+<line x1="10" x2="202" y1="118" y2="118" stroke="#222933"></line>
+<line x1="189.5" x2="189.5" y1="10" y2="118" stroke="#5AA9FF" stroke-width="2"></line><text x="185.5" y="18.0" fill="#5AA9FF" font-size="9.5" font-weight="600" font-family="Inter, sans-serif" text-anchor="end" style="font-variant-numeric: tabular-nums" >real 0.65</text>
+<text x="41.6" y="130.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >-0.5</text>
+<text x="106.0" y="130.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >0</text>
+<text x="170.4" y="130.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >+0.5</text>
+<text x="106.0" y="148.0" fill="#7D8798" font-size="9.5" font-weight="400" font-family="Inter, sans-serif" text-anchor="middle" style="font-variant-numeric: tabular-nums" >β under shuffled weekends</text>
+</svg></div>
+</div>
+</main>
+
+<aside style="border-left: 1px solid #222933; background: #12161C; overflow: auto; padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="color: #E6EAF0; font-size: 13px; font-weight: 600">Model M3</span><span style="color: #7D8798; font-size: 11px">OLS · HAC errors, Newey–West lag 3</span></div>
+<span style="display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 500; white-space: nowrap; background: rgba(90,169,255,0.16); color: #5AA9FF; border: 1px solid rgba(90,169,255,0.35)">β significant</span>
+</div>
+<div style="padding: 10px 12px; background: #0B0E12; border: 1px solid #222933; border-radius: 6px; font-family: Georgia, 'Times New Roman', serif; font-size: 14.5px; color: #E6EAF0; line-height: 1.5">
+<i>gap</i><sub style="font-size: 10px">t</sub> = <i>α</i> + <i style="color: #5AA9FF">β</i>·<i>wknd</i><sub style="font-size: 10px">t</sub> + <i style="color: #B794F6">γ</i>·(<i>stress</i><sub style="font-size: 10px">t</sub>×<i>wknd</i><sub style="font-size: 10px">t</sub>) + <i>ε</i><sub style="font-size: 10px">t</sub>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="color: #7D8798; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase">Coefficients</span><table class="mt" style="width: 100%"><thead><tr><th scope="col" style="width: 26%">Term</th><th scope="col" style="width: 13%; text-align: right">Est.</th><th scope="col" style="width: 11%; text-align: right">SE</th><th scope="col" style="width: 10%; text-align: right">t</th><th scope="col" style="width: 13%; text-align: right">p</th><th scope="col" style="width: 27%; text-align: right">95% CI</th></tr></thead><tbody><tr><th scope="row"><span style="color: #E6EAF0; font-size: 12px; font-style: italic; font-family: Georgia, serif">α</span> <span style="color: #A3ACBA; font-size: 11.5px; white-space: nowrap">const</span></th><td class="n" style="color: #A3ACBA">+0.034</td><td class="n">0.136</td><td class="n">0.25</td><td class="n" style="color: #A3ACBA; font-weight: 400">0.804</td><td class="n" style="color: #7D8798; font-size: 11.5px">[-0.24, +0.31]</td></tr><tr><th scope="row"><span style="color: #E6EAF0; font-size: 12px; font-style: italic; font-family: Georgia, serif">β</span> <span style="color: #A3ACBA; font-size: 11.5px; white-space: nowrap">wknd</span></th><td class="n" style="color: #E6EAF0">+0.498</td><td class="n">0.064</td><td class="n">7.72</td><td class="n" style="color: #5AA9FF; font-weight: 600">&lt;0.001</td><td class="n" style="color: #7D8798; font-size: 11.5px">[+0.37, +0.63]</td></tr><tr><th scope="row"><span style="color: #E6EAF0; font-size: 12px; font-style: italic; font-family: Georgia, serif">γ</span> <span style="color: #A3ACBA; font-size: 11.5px; white-space: nowrap">stress×wknd</span></th><td class="n" style="color: #E6EAF0">+0.209</td><td class="n">0.092</td><td class="n">2.27</td><td class="n" style="color: #5AA9FF; font-weight: 600">0.028</td><td class="n" style="color: #7D8798; font-size: 11.5px">[+0.02, +0.39]</td></tr></tbody></table>
+<p style="margin: 0; color: #A3ACBA; font-size: 11.5px; line-height: 1.45">Calm weeks pass through <span style="color: #E6EAF0">0.50</span> of the weekend move; stressed weeks <span style="color: #E6EAF0">0.71</span>.</p></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="color: #7D8798; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase">Fit</span><div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px"><div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: #0B0E12; border: 1px solid #222933; border-radius: 6px"><span style="color: #7D8798; font-size: 10.5px">n</span><span style="color: #E6EAF0; font-size: 13.5px; font-weight: 500; font-variant-numeric: tabular-nums">48<span style="color: #7D8798; font-size: 11px"></span></span></div><div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: #0B0E12; border: 1px solid #222933; border-radius: 6px"><span style="color: #7D8798; font-size: 10.5px">R²</span><span style="color: #E6EAF0; font-size: 13.5px; font-weight: 500; font-variant-numeric: tabular-nums">0.706<span style="color: #7D8798; font-size: 11px"></span></span></div><div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: #0B0E12; border: 1px solid #222933; border-radius: 6px"><span style="color: #7D8798; font-size: 10.5px">adj. R²</span><span style="color: #E6EAF0; font-size: 13.5px; font-weight: 500; font-variant-numeric: tabular-nums">0.693<span style="color: #7D8798; font-size: 11px"></span></span></div><div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: #0B0E12; border: 1px solid #222933; border-radius: 6px"><span style="color: #7D8798; font-size: 10.5px">σ̂</span><span style="color: #E6EAF0; font-size: 13.5px; font-weight: 500; font-variant-numeric: tabular-nums">0.969<span style="color: #7D8798; font-size: 11px">%</span></span></div><div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: #0B0E12; border: 1px solid #222933; border-radius: 6px"><span style="color: #7D8798; font-size: 10.5px">AIC</span><span style="color: #E6EAF0; font-size: 13.5px; font-weight: 500; font-variant-numeric: tabular-nums">136.1<span style="color: #7D8798; font-size: 11px"></span></span></div><div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: #0B0E12; border: 1px solid #222933; border-radius: 6px"><span style="color: #7D8798; font-size: 10.5px">BIC</span><span style="color: #E6EAF0; font-size: 13.5px; font-weight: 500; font-variant-numeric: tabular-nums">141.7<span style="color: #7D8798; font-size: 11px"></span></span></div></div></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="color: #7D8798; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase">Diagnostics and robustness</span><table class="mt" style="width: 100%"><thead><tr><th scope="col" style="width: 44%">Test</th><th scope="col" style="width: 20%; text-align: right">Stat.</th><th scope="col" style="width: 16%; text-align: right">p</th><th scope="col" style="width: 20%; text-align: right">Result</th></tr></thead><tbody><tr><th scope="row"><div style="display: flex; flex-direction: column; gap: 1px"><span style="color: #E6EAF0; font-size: 12px">Durbin–Watson</span><span style="color: #7D8798; font-size: 10.5px">Serial correlation</span></div></th><td class="n">2.06</td><td class="n">—</td><td style="text-align: right"><span style="display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 500; white-space: nowrap; background: rgba(52,211,153,0.12); color: #34D399; border: 1px solid rgba(52,211,153,0.3)">Pass</span></td></tr><tr><th scope="row"><div style="display: flex; flex-direction: column; gap: 1px"><span style="color: #E6EAF0; font-size: 12px">Ljung–Box Q(4)</span><span style="color: #7D8798; font-size: 10.5px">Residual autocorrelation</span></div></th><td class="n">0.87</td><td class="n">0.929</td><td style="text-align: right"><span style="display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 500; white-space: nowrap; background: rgba(52,211,153,0.12); color: #34D399; border: 1px solid rgba(52,211,153,0.3)">Pass</span></td></tr><tr><th scope="row"><div style="display: flex; flex-direction: column; gap: 1px"><span style="color: #E6EAF0; font-size: 12px">Jarque–Bera</span><span style="color: #7D8798; font-size: 10.5px">Normal residuals</span></div></th><td class="n">1.09</td><td class="n">0.581</td><td style="text-align: right"><span style="display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 500; white-space: nowrap; background: rgba(52,211,153,0.12); color: #34D399; border: 1px solid rgba(52,211,153,0.3)">Pass</span></td></tr><tr><th scope="row"><div style="display: flex; flex-direction: column; gap: 1px"><span style="color: #E6EAF0; font-size: 12px">Breusch–Pagan</span><span style="color: #7D8798; font-size: 10.5px">Constant variance</span></div></th><td class="n">0.71</td><td class="n">0.702</td><td style="text-align: right"><span style="display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 500; white-space: nowrap; background: rgba(52,211,153,0.12); color: #34D399; border: 1px solid rgba(52,211,153,0.3)">Pass</span></td></tr><tr><th scope="row"><div style="display: flex; flex-direction: column; gap: 1px"><span style="color: #E6EAF0; font-size: 12px">Bai–Perron</span><span style="color: #7D8798; font-size: 10.5px">Structural break, max 1</span></div></th><td class="n">sup-F 3.18</td><td class="n">0.410</td><td style="text-align: right"><span style="display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 500; white-space: nowrap; background: transparent; color: #A3ACBA; border: 1px solid #222933">No break</span></td></tr><tr><th scope="row"><div style="display: flex; flex-direction: column; gap: 1px"><span style="color: #E6EAF0; font-size: 12px">Placebo</span><span style="color: #7D8798; font-size: 10.5px">2,000 shuffled weekends</span></div></th><td class="n">β 0.65</td><td class="n">&lt;0.001</td><td style="text-align: right"><span style="display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 500; white-space: nowrap; background: rgba(90,169,255,0.16); color: #5AA9FF; border: 1px solid rgba(90,169,255,0.35)">Pass</span></td></tr><tr><th scope="row"><div style="display: flex; flex-direction: column; gap: 1px"><span style="color: #E6EAF0; font-size: 12px">Walk-forward</span><span style="color: #7D8798; font-size: 10.5px">Out-of-sample direction</span></div></th><td class="n">21/28</td><td class="n">0.006</td><td style="text-align: right"><span style="display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 500; white-space: nowrap; background: rgba(90,169,255,0.16); color: #5AA9FF; border: 1px solid rgba(90,169,255,0.35)">Pass</span></td></tr></tbody></table></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="color: #7D8798; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase">Model comparison</span><table class="mt" style="width: 100%"><thead><tr><th scope="col" style="width: 52%">Model</th><th scope="col" style="width: 16%; text-align: right">R²</th><th scope="col" style="width: 16%; text-align: right">AIC</th><th scope="col" style="width: 16%; text-align: right">ΔAIC</th></tr></thead><tbody><tr><th scope="row"><span style="color: #E6EAF0; font-size: 12px; font-weight: 400">M1</span> <span style="color: #A3ACBA; font-size: 11.5px">β</span></th><td class="n">0.692</td><td class="n">136.3</td><td class="n" style="color: #A3ACBA">+0.26</td></tr><tr><th scope="row"><span style="color: #E6EAF0; font-size: 12px; font-weight: 400">M2</span> <span style="color: #A3ACBA; font-size: 11.5px">β + stress</span></th><td class="n">0.692</td><td class="n">138.3</td><td class="n" style="color: #A3ACBA">+2.21</td></tr><tr><th scope="row"><span style="color: #E6EAF0; font-size: 12px; font-weight: 600">M3</span> <span style="color: #A3ACBA; font-size: 11.5px">β + γ interaction</span></th><td class="n">0.706</td><td class="n">136.1</td><td class="n" style="color: #5AA9FF">+0.00</td></tr></tbody></table>
+<p style="margin: 0; color: #7D8798; font-size: 11px; line-height: 1.45">M1 and M3 are within 2 AIC points: the interaction adds little beyond the main effect.</p></div>
+<div style="display: flex; gap: 6px; flex-wrap: wrap">
+<button style="flex: 1; height: 30px; background: transparent; border: 1px solid #222933; border-radius: 6px; color: #E6EAF0; font: 500 11.5px Inter, sans-serif; cursor: pointer">Copy as Python</button>
+<button style="flex: 1; height: 30px; background: transparent; border: 1px solid #222933; border-radius: 6px; color: #E6EAF0; font: 500 11.5px Inter, sans-serif; cursor: pointer">Export CSV</button>
+<button style="flex: 1; height: 30px; background: transparent; border: 1px solid #222933; border-radius: 6px; color: #E6EAF0; font: 500 11.5px Inter, sans-serif; cursor: pointer">Share as Blink</button>
+</div>
+</aside>
+</div>
+
+<footer style="height: 26px; flex-shrink: 0; display: flex; align-items: center; gap: 18px; padding: 0 14px; border-top: 1px solid #222933; background: #12161C; font-size: 11px; color: #7D8798; white-space: nowrap; overflow: hidden">
+<span>Data by CoinGecko API · onchain 1h candles</span><span>FRED · DFII10</span><span>Last refresh 05:00 UTC</span><span>6 API calls · 0 errors</span><span>Cache hit 83%</span>
+<span style="margin-left: auto">Monday open proxy = token price at 09:35 ET · sample data</span>
+</footer>
+</div>
+
+
+</body>
+</html>

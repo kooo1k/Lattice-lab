@@ -184,6 +184,118 @@ class TestPayload(_M):
     note: Optional[str] = None
 
 
+class ModelTerm(_M):
+    id: str
+    label: str
+    role: Literal["regressor", "interaction", "regime"]
+
+
+class ModelFitSpec(_M):
+    y: str
+    terms: list[ModelTerm]
+    estimator: Literal["OLS", "HAC"]
+    hac_lags: int
+    regime: Literal["all", "calm", "stressed"]
+
+
+class ModelCoefficient(_M):
+    term: str
+    label: str
+    estimate: float
+    se: float
+    t: float
+    p: float
+    ci_low: float
+    ci_high: float
+
+
+class ModelFitSummary(_M):
+    n: int
+    r2: float
+    adj_r2: float
+    sigma: float
+    aic: float
+    bic: float
+
+
+class ModelFitPoint(_M):
+    date: Iso
+    y: float
+    x: dict[str, float]
+    fitted: float
+    pi_low: float
+    pi_high: float
+    std_resid: Optional[float]
+    regime: Optional[Literal["calm", "normal", "stressed"]]
+    rolling_beta: Optional[float]
+    rolling_low: Optional[float]
+    rolling_high: Optional[float]
+
+
+class ModelDiagnostic(_M):
+    id: str
+    label: str
+    stat: Optional[float]
+    p: Optional[float]
+    passed: Optional[bool] = Field(alias="pass")
+    detail: str
+
+
+class ModelAcfPoint(_M):
+    lag: int
+    value: float
+
+
+class ModelQqPoint(_M):
+    theoretical: float
+    sample: float
+
+
+class ModelPlacebo(_M):
+    observed: float
+    shuffled: list[float]
+    p: float
+
+
+class ModelForecastPoint(_M):
+    date: Iso
+    predicted: float
+    actual: float
+    hit: bool
+
+
+class ModelWalkForward(_M):
+    points: list[ModelForecastPoint]
+    rate: Optional[float]
+    ci_low: Optional[float]
+    ci_high: Optional[float]
+    p: Optional[float]
+
+
+class ModelComparison(_M):
+    model: str
+    terms: list[str]
+    r2: float
+    aic: float
+    delta_aic: float
+
+
+class ModelPayload(_M):
+    kind: Literal["model"] = "model"
+    spec: ModelFitSpec
+    coefficients: list[ModelCoefficient]
+    fit: ModelFitSummary
+    series: list[ModelFitPoint]
+    diagnostics: list[ModelDiagnostic]
+    acf: list[ModelAcfPoint]
+    acf_bound: float
+    qq: list[ModelQqPoint]
+    placebo: ModelPlacebo
+    walk_forward: ModelWalkForward
+    comparison: list[ModelComparison]
+    finding: str
+
+
 class Range(_M):
     from_: Iso = Field(alias="from")
     to: Iso
@@ -195,7 +307,7 @@ class StudyResult(_M):
     range: Range
     verdict: Optional[Verdict] = None
     stats: list[Stat] = Field(default_factory=list)
-    payload: Union[PanePayload, OverlayPayload, LensPayload, TestPayload] = Field(discriminator="kind")
+    payload: Union[PanePayload, OverlayPayload, LensPayload, TestPayload, ModelPayload] = Field(discriminator="kind")
     method: MethodInfo
     provenance: list[Provenance] = Field(default_factory=list)
     python_snippet: Optional[str] = None

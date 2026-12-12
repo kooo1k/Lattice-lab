@@ -7,6 +7,7 @@ import type { Series, StudyResult } from '@contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { fmtCi, fmtNum, fmtP } from '@/lib/format';
 import { explain, headline, pythonWithContext, question, seriesGlance, sourceName, type LooseStat } from '@/lib/inspector';
+import { modelPayload, proveLines } from '@/lib/modelFit';
 import { formatClock, formatDay } from '@/lib/time';
 import { NumberView } from './NumberView';
 import { State } from './State';
@@ -108,7 +109,7 @@ export function Inspector({
 export function HeadlineNumber({ r }: { r: StudyResult }) {
   const h = headline(r);
   if (!h) return <div className="muted">This result has no headline number; see Prove for everything it returned.</div>;
-  return <NumberView hero stats={[h]} />;
+  return <NumberView hero stats={[h]} provenance={r.provenance} />;
 }
 
 function StudyGlance({ r }: { r: StudyResult }) {
@@ -225,8 +226,17 @@ function StudyProve({ r }: { r: StudyResult }) {
         <div className="mono small">
           {r.method.model} v{r.method.version}
         </div>
-        {r.method.formula ? <pre className="insp-formula mono">{r.method.formula}</pre> : <p className="muted">No formula returned.</p>}
+        {r.method.formula ? <pre className="insp-formula">{r.method.formula}</pre> : <p className="muted">No formula returned.</p>}
       </Section>
+      {modelPayload(r) && (
+        <Section title="Estimator and checks">
+          <ul className="insp-list small">
+            {proveLines(modelPayload(r)!).map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ul>
+        </Section>
+      )}
       <Section title="Statistics">
         {stats.length ? (
           <table className="insp-table mono">
@@ -306,7 +316,7 @@ function StudyProve({ r }: { r: StudyResult }) {
             <div className="insp-actions">
               <CopyButton text={py} label="Copy as Python" />
             </div>
-            <pre className="insp-code mono" tabIndex={0} aria-label="Python snippet">
+            <pre className="insp-code" tabIndex={0} aria-label="Python snippet">
               {py}
             </pre>
           </>
@@ -376,7 +386,7 @@ function SeriesLayer({ s, layer, symbol }: { s: Series; layer: Layer; symbol: (i
   return (
     <div className="insp-prove">
       <Section title="Request">
-        <pre className="insp-code mono">{`GET /series?ids=${s.instrumentId}&field=${s.field}&freq=${s.freq}`}</pre>
+        <pre className="insp-code">{`GET /series?ids=${s.instrumentId}&field=${s.field}&freq=${s.freq}`}</pre>
       </Section>
       <Section title="Source">
         <dl className="insp-facts mono small">

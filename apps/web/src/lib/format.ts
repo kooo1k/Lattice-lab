@@ -11,6 +11,11 @@ export function fmtNum(v: number | null | undefined, digits?: number): string {
   return v < 0 ? MINUS + s : s;
 }
 
+/** A statistic's value: whole numbers (counts such as "pools passing") print without decimals. */
+export function fmtStat(v: number | null | undefined): string {
+  return v != null && Number.isInteger(v) ? fmtNum(v, 0) : fmtNum(v);
+}
+
 /** p or q value: "< 0.001" below a thousandth, otherwise up to three significant digits. */
 export function fmtP(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return '—';
@@ -27,7 +32,7 @@ export function fmtCi(ci: readonly [number, number] | null | undefined): string 
 export function statParts(s: Stat): { name: string; value: string; ci: string | null; p: string | null; q: string | null } {
   return {
     name: s.name,
-    value: fmtNum(s.value),
+    value: fmtStat(s.value),
     ci: fmtCi(s.ci),
     p: s.p != null ? fmtP(s.p) : null,
     q: s.q != null ? fmtP(s.q) : null,

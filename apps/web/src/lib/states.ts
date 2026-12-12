@@ -8,7 +8,8 @@ export function stateHint(message: string): string | null {
   if (m.includes('insufficient_data')) return 'There is not enough data in this range. Select a longer range and it reruns.';
   if (m.includes('unknown_study')) return 'The API does not offer this study. Remove it, or check the catalogue for one that does.';
   if (m.includes('unknown_instrument') || m.includes('no points')) return 'There is no data for this instrument and range. Try another range or instrument.';
-  if (m.includes('invalid_params')) return 'The API refused these settings. Remove the item and add it again from ＋ Analysis.';
+  if (m.includes('invalid_params'))
+    return 'The API refused these settings (its reason is below). If they are the catalogue defaults, the problem is on the API side; otherwise remove the item and add it again.';
   if (/returned 5\d\d/.test(m)) return 'The API failed while answering. Retry; if it keeps failing, the API log has the cause.';
   if (m.includes('upstream') || m.includes('rate limit') || m.includes('returned 429'))
     return 'A data source is limiting requests. Wait a moment, then retry.';

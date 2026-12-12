@@ -13,3 +13,11 @@ from lattice_quant import change_points as change_points
 from lattice_quant import regime_conditional as regime_conditional
 from lattice_quant import edges as edges
 from lattice_quant import graph_lenses as graph_lenses
+from lattice_quant import pool_depth as pool_depth
+from lattice_quant import exit_liquidity as exit_liquidity
+from lattice_quant import exposure as exposure
+from lattice_quant import exposure_xray as exposure_xray
+from lattice_quant import hypothesis_battery as hypothesis_battery
+from lattice_quant import move_decomposition as move_decomposition
+from lattice_quant import model_fit as model_fit
+from lattice_quant import compass as compass

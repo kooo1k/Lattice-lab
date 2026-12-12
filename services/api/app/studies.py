@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import threading
+from concurrent.futures import Future
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,8 @@ from lattice_quant.registry import Model, ModelContext, catalogue
 from lattice_quant.registry import get as get_registered_model
 
 from app.provider import ApiError, DataProvider, parse_query_timestamp
+from app.model_inputs import build_model_context
+from app.compass_inputs import build_compass_context, normalize_compass
 
 _DEFAULT_INSTRUMENT_BY_INPUT: dict[str, str] = {
     "x": "us10y_real",
@@ -54,6 +57,24 @@ _DEFAULT_UNIVERSE_MEMBERS: tuple[str, ...] = (
 )
 _LEVEL_REGRESSION_STUDY_IDS: frozenset[str] = frozenset(
     {"adf_residuals", "cointegration"}
+)
+_FACTOR_EXPOSURE_STUDY_IDS: frozenset[str] = frozenset(
+    {"portfolio_exposure", "move_decomposition"}
+)
+_WEEKEND_HOURLY_STUDY_IDS: frozenset[str] = frozenset(
+    {
+        "weekend_gap",
+        "weekend_sensitivity",
+        "weekend_walk_forward",
+        "weekend_placebo",
+        "weekend_bootstrap",
+    }
+)
+_DEFAULT_EXPOSURE_FACTORS: tuple[str, ...] = (
+    "us10y_real",
+    "us2y",
+    "eth",
+    "sol",
 )
 
 ONCHAIN_SCREEN_DEF = StudyDef(
@@ -94,7 +115,11 @@ def _enrich_study_def(raw_def: StudyDef) -> StudyDef:
     enriched_inputs: list[StudyInput] = []
     for inp in copied.inputs:
         if inp.kind == "instrument" and inp.default is None:
-            fallback = _DEFAULT_INSTRUMENT_BY_INPUT.get(inp.name)
+            fallback = (
+                "nvdax"
+                if copied.id in _WEEKEND_HOURLY_STUDY_IDS
+                else _DEFAULT_INSTRUMENT_BY_INPUT.get(inp.name)
+            )
             if fallback is not None:
                 inp = inp.model_copy(update={"default": fallback})
         elif inp.kind == "choice" and inp.options is None and inp.default is not None:
@@ -153,6 +178,7 @@ class StudyEvaluator:
         self._max_cache_entries = max(1, max_cache_entries)
         self._lock = threading.Lock()
         self._cache: dict[str, StudyResult] = {}
+        self._compass_pending: dict[str, Future[StudyResult]] = {}
 
     def clear_cache(self) -> None:
         with self._lock:
@@ -204,9 +230,15 @@ class StudyEvaluator:
                 f"range.from ({start_dt.isoformat()}) must be <= range.to ({end_dt.isoformat()})",
             )
 
+        resolved_params = self._resolve_params(model, raw_params or {})
+        compass = study_id == "compass"
+        if compass:
+            resolved_params = normalize_compass(provider, resolved_params)
+            end_dt = end_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+            if start_dt > end_dt:
+                raise ApiError(422, "insufficient_data", "Compass needs history before the UTC snapshot date")
         range_from_iso = format_iso_utc(start_dt)
         range_to_iso = format_iso_utc(end_dt)
-        resolved_params = self._resolve_params(model, raw_params or {})
 
         cache_key = json.dumps(
             {
@@ -215,26 +247,52 @@ class StudyEvaluator:
                 "params": resolved_params,
                 "from": range_from_iso,
                 "to": range_to_iso,
+                "provider": id(provider) if compass else None,
             },
             sort_keys=True,
         )
+        pending = None
+        owner = True
         with self._lock:
             cached = self._cache.get(cache_key)
             if cached is not None:
                 return cached.model_copy(deep=True)
-
-        ctx = self._build_context(
-            provider,
-            model=model,
-            params=resolved_params,
-            start_dt=start_dt,
-            end_dt=end_dt,
-            range_from_iso=range_from_iso,
-            range_to_iso=range_to_iso,
-        )
+            if compass:
+                pending = self._compass_pending.get(cache_key)
+                owner = pending is None
+                if owner:
+                    pending = Future()
+                    self._compass_pending[cache_key] = pending
+        if not owner:
+            return pending.result().model_copy(deep=True)
 
         try:
-            result = model.run(ctx)
+            ctx = self._build_context(
+                provider, model=model, params=resolved_params, start_dt=start_dt, end_dt=end_dt,
+                range_from_iso=range_from_iso, range_to_iso=range_to_iso,
+            )
+            result = self._run_model(model, ctx)
+        except BaseException as exc:
+            if pending is not None:
+                with self._lock:
+                    pending.set_exception(exc)
+                    del self._compass_pending[cache_key]
+            raise
+        with self._lock:
+            if len(self._cache) >= self._max_cache_entries:
+                oldest_key = next(iter(self._cache))
+                self._cache.pop(oldest_key, None)
+            copy = result.model_copy(deep=True)
+            self._cache[cache_key] = copy
+            if pending is not None:
+                pending.set_result(copy)
+                del self._compass_pending[cache_key]
+        return result
+
+    @staticmethod
+    def _run_model(model: Model, ctx: ModelContext) -> StudyResult:
+        try:
+            return model.run(ctx)
         except ValueError as exc:
             msg = str(exc)
             if "insufficient_data" in msg:
@@ -246,14 +304,6 @@ class StudyEvaluator:
             raise ApiError(400, "invalid_params", msg) from exc
         except TypeError as exc:
             raise ApiError(400, "invalid_params", str(exc)) from exc
-
-        with self._lock:
-            if len(self._cache) >= self._max_cache_entries:
-                oldest_key = next(iter(self._cache))
-                self._cache.pop(oldest_key, None)
-            self._cache[cache_key] = result.model_copy(deep=True)
-
-        return result
 
     def _resolve_params(
         self,
@@ -268,6 +318,8 @@ class StudyEvaluator:
             if inp.name not in resolved or resolved[inp.name] is None or resolved[inp.name] == "":
                 if inp.default is not None:
                     resolved[inp.name] = inp.default
+                elif inp.kind == "instrument" and model.definition.id in _WEEKEND_HOURLY_STUDY_IDS:
+                    resolved[inp.name] = "nvdax"
                 elif inp.kind == "instrument" and inp.name in _DEFAULT_INSTRUMENT_BY_INPUT:
                     resolved[inp.name] = _DEFAULT_INSTRUMENT_BY_INPUT[inp.name]
                 else:
@@ -289,12 +341,25 @@ class StudyEvaluator:
         range_from_iso: str,
         range_to_iso: str,
     ) -> ModelContext:
-        if model.definition.id == "weekend_gap":
-            asset = str(params.get("asset", "nvdax")).strip()
-            if not asset:
-                raise ApiError(400, "invalid_params", "Empty instrument id for 'asset'")
+        if model.definition.id == "compass":
+            return build_compass_context(
+                provider, params, start_dt, end_dt, range_from_iso, range_to_iso
+            )
+
+        if model.definition.id == "model_fit":
+            return build_model_context(
+                provider, params, start_dt, end_dt, range_from_iso, range_to_iso
+            )
+
+        if model.definition.id in _WEEKEND_HOURLY_STUDY_IDS:
+            asset = str(
+                params.get("asset") or params.get("x") or params.get("y") or "nvdax"
+            ).strip()
+            instrument, _ = provider.resolve_instrument(asset)
+            if instrument.asset_class != "tokenized_stock":
+                raise ApiError(400, "invalid_params", "Weekend gap requires a tokenized stock")
             series = provider.load_or_fetch_series(
-                asset,
+                instrument.id,
                 field="price",
                 freq="1h",
                 start=start_dt,
@@ -305,17 +370,14 @@ class StudyEvaluator:
                 raise ApiError(
                     422,
                     "insufficient_data",
-                    f"Study 'weekend_gap' requires at least {model.min_obs} complete weekends "
-                    f"of hourly prices in range (got {len(series.points)} points).",
+                    "Weekend gap requires at least 12 complete weekends",
                 )
-            prices = pd.Series(
-                [value for _, value in series.points],
-                index=pd.to_datetime([stamp for stamp, _ in series.points], utc=True),
-                dtype=float,
-            )
+            # DA-28 extracts the close, pre-open and opening proxy from observed intraday prices.
+            index = pd.to_datetime([stamp for stamp, _ in series.points], utc=True)
+            prices = pd.Series([value for _, value in series.points], index=index, dtype=float)
             return ModelContext(
-                inputs={asset: prices},
-                params=params,
+                inputs={instrument.id: prices},
+                params={**params, "asset": instrument.id},
                 range_from=range_from_iso,
                 range_to=range_to_iso,
                 provenance=[series.provenance.model_copy(deep=True)],
@@ -341,6 +403,44 @@ class StudyEvaluator:
             for m_id in _DEFAULT_UNIVERSE_MEMBERS:
                 if m_id in available_ids and m_id not in requested_inst_ids:
                     requested_inst_ids.append(m_id)
+
+        if model.definition.id in _FACTOR_EXPOSURE_STUDY_IDS:
+            raw_factors = str(params.get("factors", "all")).strip()
+            if raw_factors and raw_factors != "all":
+                for fac in raw_factors.split(","):
+                    f_id = fac.strip()
+                    if f_id and f_id not in requested_inst_ids:
+                        requested_inst_ids.append(f_id)
+            else:
+                available_ids = {inst.id for inst in provider.instruments()}
+                for f_id in _DEFAULT_EXPOSURE_FACTORS:
+                    if f_id in available_ids and f_id not in requested_inst_ids:
+                        requested_inst_ids.append(f_id)
+
+        if model.definition.id == "exposure_xray":
+            raw_weights = params.get("weights")
+            if isinstance(raw_weights, str):
+                try:
+                    raw_weights = json.loads(raw_weights)
+                except json.JSONDecodeError as exc:
+                    raise ApiError(400, "invalid_params", "weights must be a JSON object") from exc
+                params = {**params, "weights": raw_weights}
+            raw_groups = params.get("groups")
+            if isinstance(raw_groups, str) and raw_groups.strip():
+                try:
+                    raw_groups = json.loads(raw_groups)
+                except json.JSONDecodeError as exc:
+                    raise ApiError(400, "invalid_params", "groups must be a JSON object") from exc
+                params = {**params, "groups": raw_groups}
+            if isinstance(raw_weights, dict):
+                for asset_id in raw_weights:
+                    a_id = str(asset_id).strip()
+                    if a_id and a_id not in requested_inst_ids:
+                        requested_inst_ids.append(a_id)
+            for fac in str(params.get("factors", "")).split(","):
+                f_id = fac.strip()
+                if f_id and f_id not in requested_inst_ids:
+                    requested_inst_ids.append(f_id)
 
         # Load a modest pad before start_dt so the first in-range point has a prior level for diff/return
         pad_start = start_dt - timedelta(days=45)

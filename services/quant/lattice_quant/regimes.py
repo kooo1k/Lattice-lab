@@ -27,7 +27,7 @@ class Regimes:
 
 
 @lru_cache(maxsize=8)
-def _fit(values: tuple[float, ...]) -> Regimes:
+def _fit(values: tuple[float, ...], *, filtered: bool = False) -> Regimes:
     y = np.asarray(values)
     scale = y.std(ddof=1)
     if len(y) < 90 or not np.isfinite(y).all() or scale <= 0:
@@ -40,16 +40,35 @@ def _fit(values: tuple[float, ...]) -> Regimes:
             source, target = map(int, name[2:-1].split("->"))
             start[i] = 0.9 if source == target else 0.05
     with warnings.catch_warnings(record=True):
-        fitted = model.fit(start_params=start, disp=False, maxiter=100, em_iter=5,
+        fitted = model.fit(start_params=start, disp=False, maxiter=400 if filtered else 100, em_iter=5,
                            search_reps=0, cov_type="none")
     variances = np.array([fitted.params[i] for i, name in enumerate(model.param_names)
                           if name.startswith("sigma2[")]) * scale ** 2
     order = np.argsort(variances)
-    probabilities = np.asarray(fitted.smoothed_marginal_probabilities)[:, order]
+    probabilities = np.asarray(fitted.filtered_marginal_probabilities if filtered
+                               else fitted.smoothed_marginal_probabilities)[:, order]
     if not np.isfinite(variances).all() or not np.isfinite(probabilities).all():
         raise ValueError("Markov regime fit produced nonfinite estimates")
     converged = bool(fitted.mle_retvals.get("converged", False))
     return Regimes(variances[order], probabilities, probabilities.argmax(axis=1), converged)
+
+
+def pre_period_regimes(returns: pd.Series, cutoffs: pd.Series) -> pd.Series:
+    """Refit QE-15 on the latest 365 observations strictly before each cutoff."""
+    returns = aligned_frame({"returns": returns}, min_obs=90)["returns"]
+    timestamps = [pd.Timestamp(value) for value in cutoffs]
+    if any(pd.isna(stamp) or stamp.tz is None for stamp in timestamps):
+        raise ValueError("regime cutoffs must be timezone-aware timestamps")
+    ends = returns.index.searchsorted(pd.DatetimeIndex(timestamps), side="left")
+    values = returns.to_numpy()
+    labels = {}
+    for end in np.unique(ends):
+        prefix = values[max(0, end - 365):end]
+        fitted = _fit(tuple(prefix.tolist()), filtered=True)
+        if not fitted.converged:
+            raise ValueError("QE-15 Markov regime did not converge before a requested cutoff")
+        labels[end] = STATES[int(fitted.labels[-1])]
+    return pd.Series([labels[end] for end in ends], index=cutoffs.index, name="regime")
 
 
 def fit_regimes(values: np.ndarray) -> Regimes:

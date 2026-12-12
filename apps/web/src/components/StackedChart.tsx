@@ -3,6 +3,7 @@
 // Stacked-pane chart engine (BL-04) on TradingView Lightweight Charts v5:
 // panes on one shared time axis, one crosshair across all panes, drag to select a range (double-click clears).
 // Overlays: regime shading, break and event markers, compared series on a right axis, CI bands.
+import { provenanceTitle, worstFreshness } from '@/lib/freshness';
 import {
   ColorType,
   createChart,
@@ -35,21 +36,21 @@ export interface SelectedRange {
 type DrawTarget = Parameters<IPrimitivePaneRenderer['draw']>[0];
 
 const C = {
-  bg: '#0B0E11',
-  grid: '#141A20',
-  border: '#1E252D',
-  text: '#8A94A0',
-  crosshair: '#C9D0D7',
-  select: 'rgba(76,141,255,0.09)',
-  selectEdge: 'rgba(76,141,255,0.6)',
-  brk: '#F5A524',
-  event: '#8A94A0',
+  bg: '#0b0e12',
+  grid: '#181d25',
+  border: '#222933',
+  text: '#a3acba',
+  crosshair: '#a3acba',
+  select: 'rgba(90, 169, 255,0.09)',
+  selectEdge: 'rgba(90, 169, 255,0.6)',
+  brk: '#ffb547',
+  event: '#a3acba',
   regime: {
-    calm: 'rgba(63,182,139,0.07)',
+    calm: 'rgba(52, 211, 153,0.07)',
     normal: 'rgba(0,0,0,0)',
-    stressed: 'rgba(245,165,36,0.11)',
+    stressed: 'rgba(255, 181, 71,0.11)',
   } as Record<string, string>,
-  regimeLabel: { calm: '#6FD3A9', normal: '#6B7580', stressed: '#F5C46B' } as Record<string, string>,
+  regimeLabel: { calm: '#6ee7b7', normal: '#7d8798', stressed: '#ffcb7a' } as Record<string, string>,
 };
 
 const ts = (t: Sec) => t as UTCTimestamp;
@@ -112,6 +113,10 @@ class TimeBandsPrimitive implements IPanePrimitive<Time> {
         const last = this.times[this.times.length - 1];
         const bands = [...this.staticBands];
         if (this.selection) bands.push({ from: this.selection.from, to: this.selection.to, fill: C.select });
+        // A label is drawn only where it fits inside its own span and clear of the previous label, so dozens of
+        // short regimes shade the pane without a pile of overlapping text (every span keeps its fill).
+        let labelEnd = -Infinity;
+        ctx.font = '10.5px Inter, system-ui, sans-serif';
         for (const b of bands) {
           if (b.to < first || b.from > last) continue;
           const x0 = this.x(Math.max(b.from, first), true);
@@ -120,10 +125,14 @@ class TimeBandsPrimitive implements IPanePrimitive<Time> {
           ctx.fillStyle = b.fill;
           ctx.fillRect(Math.min(x0, x1), 0, Math.max(1, Math.abs(x1 - x0)), h);
           if (b.label) {
-            ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
-            ctx.fillStyle = b.labelColor ?? C.text;
-            // Top of the pane, under the legend line; the bottom-left corner holds the TradingView attribution.
-            ctx.fillText(b.label, Math.min(x0, x1) + 4, 32);
+            const left = Math.min(x0, x1) + 4;
+            const w = ctx.measureText(b.label).width;
+            if (left + w <= Math.max(x0, x1) - 2 && left >= labelEnd + 8) {
+              ctx.fillStyle = b.labelColor ?? C.text;
+              // Top of the pane, under the legend line; the bottom-left corner holds the TradingView attribution.
+              ctx.fillText(b.label, left, 32);
+              labelEnd = left + w;
+            }
           }
         }
         const lines = [...this.staticLines];
@@ -274,16 +283,16 @@ export function StackedChart({
       layout: {
         background: { type: ColorType.Solid, color: C.bg },
         textColor: C.text,
-        fontFamily: 'var(--font-mono), "JetBrains Mono", ui-monospace, monospace',
+        fontFamily: 'Inter, system-ui, sans-serif',
         fontSize: 10,
         attributionLogo: true,
-        panes: { separatorColor: C.border, separatorHoverColor: '#2A323C', enableResize: true },
+        panes: { separatorColor: C.border, separatorHoverColor: '#2c3440', enableResize: true },
       },
       grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: C.crosshair, width: 1, style: LineStyle.Solid, labelBackgroundColor: '#C9D0D7' },
-        horzLine: { color: '#2A323C', labelBackgroundColor: '#1E2A36' },
+        vertLine: { color: C.crosshair, width: 1, style: LineStyle.Solid, labelBackgroundColor: '#a3acba' },
+        horzLine: { color: '#2c3440', labelBackgroundColor: '#20262f' },
       },
       rightPriceScale: { borderColor: C.border, minimumWidth: 64 },
       leftPriceScale: { borderColor: C.border, visible: false },
@@ -343,7 +352,7 @@ export function StackedChart({
           for (const r of pane.refLines) {
             series.createPriceLine({
               price: r.value,
-              color: '#3A434D',
+              color: '#3a4350',
               lineWidth: 1,
               lineStyle: LineStyle.Dashed,
               axisLabelVisible: false,
@@ -524,12 +533,13 @@ export function StackedChart({
         return (
           <div key={lg.id} className="pane-legend" style={{ top: lg.top + 4 }}>
             <span className="pane-title">{pane.title}</span>
+            <StaleChip lines={pane.lines} />
             {pane.lines.map((l) => {
               const v = valueAtOrBefore(l.points, t);
               const lo = l.band ? valueAtOrBefore(l.band.lo, t) : null;
               const hi = l.band ? valueAtOrBefore(l.band.hi, t) : null;
               return (
-                <span key={l.key} className="mono legend-val">
+                <span key={l.key} className="mono legend-val" title={provenanceTitle(l.provenance, l.cadence)}>
                   <span className="legend-swatch" style={{ background: l.color }} aria-hidden="true" />
                   {l.name} {v ? fmtNum(v.value) : '—'}
                   {lo && hi && (
@@ -545,5 +555,16 @@ export function StackedChart({
         );
       })}
     </div>
+  );
+}
+
+/** TR-02: a pane whose data is older than its source's rhythm allows says so next to its title. */
+function StaleChip({ lines }: { lines: readonly ChartLine[] }) {
+  const worst = lines.map((l) => worstFreshness(l.provenance, l.cadence)).find((f) => f?.status === 'stale');
+  if (!worst) return null;
+  return (
+    <span className="stale-tag" title={worst.reason}>
+      stale · {worst.age}
+    </span>
   );
 }

@@ -1,0 +1,305 @@
+'use client';
+
+// Workbench toolbar (v2): the model as one formula field (y ~ terms, a colour square per variable, + Add term), the
+// estimation and regime dropdowns, the run time and Run. Every control is 32 px high with the same border.
+import type { Instrument } from '@contracts';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { estimationLabel, LAGS, regimeLabel, REGIME_SOURCES, termColor, windowWords, WINDOWS, Y_COLOR, type Estimation, type RegimeSettings } from '@/lib/model';
+import { displaySymbol } from '@/lib/variables';
+import { VariablePicker } from './VariablePicker';
+
+function usePopover() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return { open, setOpen, ref };
+}
+
+const Chevron = () => (
+  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true" className="chev">
+    <path d="M6 9l6 6 6-6" />
+  </svg>
+);
+
+function Dropdown({ label, title, children }: { label: string; title: string; children: (close: () => void) => ReactNode }) {
+  const { open, setOpen, ref } = usePopover();
+  return (
+    <div className="wb-pop-wrap" ref={ref}>
+      <button type="button" className="wb-ctl" aria-haspopup="dialog" aria-expanded={open} title={title} onClick={() => setOpen((o) => !o)}>
+        {label}
+        <Chevron />
+      </button>
+      {open && (
+        <div className="wb-pop" role="dialog" aria-label={title}>
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One variable in the formula: a colour square and its name; click to change it. */
+function Term({
+  id,
+  color,
+  role,
+  instruments,
+  exclude,
+  onChange,
+  onRemove,
+}: {
+  id: string;
+  color: string;
+  role: string;
+  instruments: readonly Instrument[];
+  exclude: readonly string[];
+  onChange?: (id: string) => void;
+  onRemove?: () => void;
+}) {
+  const { open, setOpen, ref } = usePopover();
+  const inst = instruments.find((i) => i.id === id);
+  const name = displaySymbol(inst?.symbol ?? id);
+  return (
+    <span className="wb-term-wrap" ref={ref}>
+      <button
+        type="button"
+        className="wb-term"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title={`${role}: ${inst?.name ?? id}${onChange ? '. Click to change.' : ''}`}
+        onClick={() => onChange && setOpen((o) => !o)}
+      >
+        <span className="sq" style={{ background: color }} aria-hidden="true" />
+        {name}
+      </button>
+      {onRemove && (
+        <button type="button" className="wb-term-x" aria-label={`Remove ${name} from the model`} title="Remove from the model" onClick={onRemove}>
+          ×
+        </button>
+      )}
+      {open && onChange && (
+        <div className="wb-pop" role="dialog" aria-label={`Change ${role}`}>
+          <div className="wb-pop-title">Change {role.toLowerCase()}</div>
+          <VariablePicker
+            instruments={instruments}
+            exclude={exclude}
+            onPick={(i) => {
+              onChange(i.id);
+              setOpen(false);
+            }}
+            onClose={() => setOpen(false)}
+          />
+        </div>
+      )}
+    </span>
+  );
+}
+
+function AddTerm({ instruments, exclude, onAdd }: { instruments: readonly Instrument[]; exclude: readonly string[]; onAdd: (inst: Instrument) => void }) {
+  const { open, setOpen, ref } = usePopover();
+  return (
+    <span className="wb-add-wrap" ref={ref}>
+      <button type="button" className="wb-add" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        + Add term
+      </button>
+      {open && (
+        <div className="wb-pop wb-pop-right" role="dialog" aria-label="Add a term">
+          <div className="wb-pop-title">Add a term</div>
+          <p className="wb-pop-note">The term is charted beside the others; analyses use the first term as the driver.</p>
+          <VariablePicker
+            instruments={instruments}
+            exclude={exclude}
+            onPick={(i) => {
+              onAdd(i);
+              setOpen(false);
+            }}
+            onClose={() => setOpen(false)}
+          />
+        </div>
+      )}
+    </span>
+  );
+}
+
+export function Workbench({
+  instruments,
+  y,
+  x,
+  terms,
+  estimation,
+  regimes,
+  canShade,
+  onY,
+  onX,
+  onAddTerm,
+  onRemoveTerm,
+  onParams,
+  onShade,
+  onAnalysis,
+  status,
+  ranIn,
+  running,
+  onRun,
+  fixedModel,
+}: {
+  instruments: readonly Instrument[];
+  y: string | null;
+  x: string | null;
+  terms: readonly string[];
+  estimation: Estimation;
+  regimes: RegimeSettings;
+  canShade: boolean;
+  onY: (id: string) => void;
+  onX: (id: string) => void;
+  onAddTerm: (inst: Instrument) => void;
+  onRemoveTerm: (id: string) => void;
+  onParams: (set: { window?: string; maxlags?: number; state?: string }) => void;
+  onShade: (on: boolean) => void;
+  onAnalysis: () => void;
+  /** Failures, save state and reset, shown before the run time. */
+  status?: ReactNode;
+  ranIn: number | null;
+  running: boolean;
+  onRun: () => void;
+  /** A recorded model shown as is (the Weekend gap starter): its names, read-only, and a way to fit your own. */
+  fixedModel?: { y: string; terms: string[]; onLeave: () => void };
+}) {
+  const inModel = [y, x, ...terms].filter((v): v is string => !!v);
+  return (
+    <div className="wb" role="toolbar" aria-label="Model">
+      {fixedModel ? (
+      <div className="wb-model" aria-label="Recorded model">
+        <span className="wb-label">Model</span>
+        <span className="wb-term wb-term-static">
+          <span className="sq" style={{ background: Y_COLOR }} aria-hidden="true" />
+          {fixedModel.y}
+        </span>
+        <span className="wb-op" aria-label="explained by">
+          ~
+        </span>
+        {fixedModel.terms.map((t, i) => (
+          <span key={t} className="wb-term-group">
+            {i > 0 && <span className="wb-op">+</span>}
+            <span className="wb-term wb-term-static">
+              <span className="sq" style={{ background: termColor(i) }} aria-hidden="true" />
+              {t}
+            </span>
+          </span>
+        ))}
+        <button type="button" className="wb-add" onClick={fixedModel.onLeave} title="Leave the recorded model and fit outcome ~ driver from this workspace's series">
+          Fit your own model
+        </button>
+      </div>
+      ) : (
+      <div className="wb-model">
+        <span className="wb-label">Model</span>
+        {y ? <Term id={y} color={Y_COLOR} role="Outcome" instruments={instruments} exclude={inModel} onChange={onY} /> : <span className="dim">no outcome</span>}
+        <span className="wb-op" aria-label="explained by">
+          ~
+        </span>
+        {x ? <Term id={x} color={termColor(0)} role="Driver" instruments={instruments} exclude={inModel} onChange={onX} /> : <span className="dim">no driver</span>}
+        {terms.map((t, i) => (
+          <span key={t} className="wb-term-group">
+            <span className="wb-op">+</span>
+            <Term id={t} color={termColor(i + 1)} role="Term" instruments={instruments} exclude={inModel} onRemove={() => onRemoveTerm(t)} />
+          </span>
+        ))}
+        <AddTerm instruments={instruments} exclude={inModel} onAdd={onAddTerm} />
+      </div>
+      )}
+
+      <Dropdown label={estimationLabel(estimation)} title="Estimation settings">
+        {(close) => (
+          <div className="wb-form">
+            <div className="wb-pop-title">Estimation</div>
+            <label>
+              <span>Rolling window</span>
+              <select
+                value={estimation.window ?? ''}
+                disabled={estimation.window == null}
+                onChange={(e) => {
+                  onParams({ window: e.target.value });
+                  close();
+                }}
+              >
+                {estimation.window == null && <option value="">No rolling analysis</option>}
+                {WINDOWS.map((w) => (
+                  <option key={w} value={w}>
+                    {windowWords(w)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Lags tested</span>
+              <select
+                value={estimation.lags ?? ''}
+                disabled={estimation.lags == null}
+                onChange={(e) => {
+                  onParams({ maxlags: Number(e.target.value) });
+                  close();
+                }}
+              >
+                {estimation.lags == null && <option value="">No lag-based test</option>}
+                {LAGS.map((l) => (
+                  <option key={l} value={l}>
+                    up to {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="wb-pop-note">Applies to every analysis that uses it; they rerun at once. The method is in each result’s Prove tab.</p>
+          </div>
+        )}
+      </Dropdown>
+
+      <Dropdown label={regimeLabel(regimes)} title="Regime settings">
+        {() => (
+          <div className="wb-form">
+            <div className="wb-pop-title">Regimes</div>
+            <label className="wb-check">
+              <input type="checkbox" checked={regimes.shaded} disabled={!canShade && !regimes.shaded} onChange={(e) => onShade(e.target.checked)} />
+              <span>Shade calm and stressed periods on every pane</span>
+            </label>
+            <fieldset disabled={regimes.source == null}>
+              <legend>How regimes are found</legend>
+              {REGIME_SOURCES.map((s) => (
+                <label key={s.id} className="wb-check">
+                  <input type="radio" name="regime-source" checked={regimes.source === s.id} onChange={() => onParams({ state: s.id })} />
+                  <span>{s.label}</span>
+                </label>
+              ))}
+              {regimes.source == null && <p className="wb-pop-note">No regime analysis in this workspace yet.</p>}
+            </fieldset>
+          </div>
+        )}
+      </Dropdown>
+
+      <button type="button" className="wb-ctl" onClick={onAnalysis} aria-haspopup="dialog">
+        + Analysis
+      </button>
+
+      <div className="wb-right">
+        {status}
+        <span className="wb-ran" aria-live="polite">
+          {running ? 'Running…' : ranIn != null ? `Ran in ${ranIn < 10 ? ranIn.toFixed(2) : Math.round(ranIn)} s` : ''}
+        </span>
+        <button type="button" className="wb-run" onClick={onRun} disabled={running}>
+          Run
+        </button>
+      </div>
+    </div>
+  );
+}

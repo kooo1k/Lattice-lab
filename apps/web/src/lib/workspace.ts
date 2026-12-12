@@ -1,13 +1,18 @@
 // Workspace document (BL-02): what is on screen, saved to localStorage and restored on reload.
 // Pure data and pure functions; the React hook lives in components/useWorkspace.ts.
+import { applyParams } from './model';
 import type { Field, Freq, Placement, StudyDef } from '@contracts';
 import { defaultParams, type Registry } from './registry';
 import type { Sec } from './time';
 
 export const WORKSPACE_VERSION = 1;
 
-export type BottomTab = 'tests' | 'data' | 'cleaning';
-export const BOTTOM_TABS: readonly BottomTab[] = ['tests', 'data', 'cleaning'];
+export type BottomTab = 'tests' | 'data' | 'cleaning' | 'screen';
+export type CenterView = 'series' | 'table' | 'charts';
+export const CENTER_VIEWS: readonly CenterView[] = ['series', 'table', 'charts'];
+export type ModelPreset = 'weekend_gap';
+/** 'screen' (the on-chain pool screen, BL-16) shows only in workspaces that have it. */
+export const BOTTOM_TABS: readonly BottomTab[] = ['tests', 'data', 'cleaning', 'screen'];
 
 export interface StudyRef {
   key: string;
@@ -41,7 +46,13 @@ export interface WorkspaceDoc {
   selection: { from: Sec; to: Sec } | null;
   /** Instrument ids in the watchlist (BL-09), in display order. */
   watchlist: string[];
+  /** Extra model terms beyond the driver X (v2 toolbar), instrument ids in order. Drawn as panes; studies use X. */
+  terms?: string[];
+  /** A recorded model the workbench shows instead of fitting the toolbar's model (the Weekend gap starter, BL-11). */
+  model?: ModelPreset;
   layout: {
+    /** Which centre view is open: the model (time series or data table) or the charts and tests. */
+    centerView?: CenterView;
     bottomTab: BottomTab;
     /** Relative pane heights, by pane key (from dragging the pane separators). */
     paneStretch: Record<string, number>;
@@ -80,8 +91,6 @@ export const DEFAULT_ITEMS: readonly DefaultItem[] = [
   { source: 'series', placement: 'pane', instrumentId: 'reserves', field: 'level', freq: '1w' },
   { source: 'study', studyId: 'regime_shading', placement: 'overlay', params: { series: 'btc,us10y_real,reserves' } },
   { source: 'study', studyId: 'structural_breaks', placement: 'overlay' },
-  // The demo centrepiece: the question only CoinGecko's tokenized-stock data can answer. First lens, so it opens first.
-  { source: 'study', studyId: 'weekend_gap', placement: 'lens', params: { asset: 'nvdax' } },
   { source: 'study', studyId: 'regime_scatter', placement: 'lens', params: { x: 'us10y_real', y: 'btc' } },
   { source: 'study', studyId: 'corr_surface', placement: 'lens', params: { x: 'us10y_real', y: 'btc' } },
   { source: 'study', studyId: 'granger', placement: 'test' },
@@ -199,6 +208,9 @@ export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
   const watchlist = Array.isArray(v.watchlist)
     ? [...new Set(v.watchlist.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 64))]
     : [...DEFAULT_WATCHLIST];
+  const centerView = CENTER_VIEWS.includes(layout.centerView as CenterView) ? (layout.centerView as CenterView) : undefined;
+  const model = v.model === 'weekend_gap' ? ('weekend_gap' as const) : undefined;
+  const terms = Array.isArray(v.terms) ? [...new Set(v.terms.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 64))] : [];
   return {
     version: WORKSPACE_VERSION,
     id: v.id,
@@ -207,7 +219,9 @@ export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
     lensTab,
     selection,
     watchlist,
-    layout: { bottomTab, paneStretch },
+    ...(terms.length ? { terms } : {}),
+    ...(model ? { model } : {}),
+    layout: { ...(centerView ? { centerView } : {}), bottomTab, paneStretch },
   };
 }
 
@@ -232,10 +246,17 @@ export type WorkspaceAction =
   | { type: 'select'; range: WorkspaceDoc['selection'] }
   | { type: 'lensTab'; key: string }
   | { type: 'bottomTab'; tab: BottomTab }
+  | { type: 'centerView'; view: CenterView }
+  /** Leave the recorded model and fit the toolbar's model instead. */
+  | { type: 'clearModel' }
   | { type: 'paneStretch'; stretch: Record<string, number> }
   /** Change the instrument: Y (the studied series, and its price pane) and/or X (the driver). */
   | { type: 'instrument'; y?: string; x?: string }
   | { type: 'watch'; instrumentId: string; on: boolean }
+  /** Add an extra model term (with its pane), or remove one (and its pane). */
+  | { type: 'term'; add?: { instrumentId: string; pane: ItemRef }; remove?: string }
+  /** Estimation and regime settings for every item that takes them (v2 toolbar). */
+  | { type: 'params'; set: { window?: string; maxlags?: number; state?: string } }
   | { type: 'reset'; doc: WorkspaceDoc };
 
 export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): WorkspaceDoc {
@@ -267,6 +288,12 @@ export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): Workspa
       return doc.items.some((i) => i.key === a.key && i.placement === 'lens') ? { ...doc, lensTab: a.key } : doc;
     case 'bottomTab':
       return { ...doc, layout: { ...doc.layout, bottomTab: a.tab } };
+    case 'centerView':
+      return { ...doc, layout: { ...doc.layout, centerView: a.view } };
+    case 'clearModel': {
+      const { model: _drop, ...rest } = doc; // eslint-disable-line @typescript-eslint/no-unused-vars
+      return rest;
+    }
     case 'paneStretch':
       return { ...doc, layout: { ...doc.layout, paneStretch: { ...doc.layout.paneStretch, ...a.stretch } } };
     case 'instrument':
@@ -275,6 +302,29 @@ export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): Workspa
       const has = doc.watchlist.includes(a.instrumentId);
       if (a.on === has) return doc;
       return { ...doc, watchlist: a.on ? [...doc.watchlist, a.instrumentId] : doc.watchlist.filter((x) => x !== a.instrumentId) };
+    }
+    case 'term': {
+      const terms = doc.terms ?? [];
+      if (a.add) {
+        if (terms.includes(a.add.instrumentId)) return doc;
+        const items = doc.items.some((i) => i.key === a.add!.pane.key) ? doc.items : [...doc.items, a.add.pane];
+        return { ...doc, terms: [...terms, a.add.instrumentId], items };
+      }
+      if (a.remove) {
+        const id = a.remove;
+        return {
+          ...doc,
+          terms: terms.filter((t) => t !== id),
+          items: doc.items.filter((i) => !(i.source === 'series' && i.instrumentId === id && i.placement === 'pane')),
+        };
+      }
+      return doc;
+    }
+    case 'params': {
+      const { items, renamed } = applyParams(doc.items, a.set, studyKey);
+      const paneStretch: Record<string, number> = {};
+      for (const [k, v] of Object.entries(doc.layout.paneStretch)) paneStretch[renamed.get(k) ?? k] = v;
+      return { ...doc, items, lensTab: doc.lensTab ? (renamed.get(doc.lensTab) ?? doc.lensTab) : null, layout: { ...doc.layout, paneStretch } };
     }
     case 'reset':
       return a.doc;

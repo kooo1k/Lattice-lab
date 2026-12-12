@@ -123,13 +123,40 @@ export interface TestPayload {
   note?: string;
 }
 
+export interface ModelPayload {
+  kind: 'model';
+  spec: {
+    y: string;
+    terms: Array<{ id: string; label: string; role: 'regressor' | 'interaction' | 'regime' }>;
+    estimator: 'OLS' | 'HAC';
+    hacLags: number;
+    regime: 'all' | 'calm' | 'stressed';
+  };
+  coefficients: Array<{ term: string; label: string; estimate: number; se: number; t: number;
+    p: number; ciLow: number; ciHigh: number }>;
+  fit: { n: number; r2: number; adjR2: number; sigma: number; aic: number; bic: number };
+  series: Array<{ date: Iso; y: number; x: Record<string, number>; fitted: number;
+    piLow: number; piHigh: number; stdResid: number | null; regime: 'calm' | 'normal' | 'stressed' | null;
+    rollingBeta: number | null; rollingLow: number | null; rollingHigh: number | null }>;
+  diagnostics: Array<{ id: string; label: string; stat: number | null; p: number | null;
+    pass: boolean | null; detail: string }>;
+  acf: Array<{ lag: number; value: number }>;
+  acfBound: number;
+  qq: Array<{ theoretical: number; sample: number }>;
+  placebo: { observed: number; shuffled: number[]; p: number };
+  walkForward: { points: Array<{ date: Iso; predicted: number; actual: number; hit: boolean }>;
+    rate: number | null; ciLow: number | null; ciHigh: number | null; p: number | null };
+  comparison: Array<{ model: string; terms: string[]; r2: number; aic: number; deltaAic: number }>;
+  finding: string;
+}
+
 export interface StudyResult {
   studyId: string;
   params: Record<string, string | number>;
   range: { from: Iso; to: Iso };
   verdict?: Verdict;
   stats: Stat[];
-  payload: PanePayload | OverlayPayload | LensPayload | TestPayload;
+  payload: PanePayload | OverlayPayload | LensPayload | TestPayload | ModelPayload;
   method: MethodInfo;
   provenance: Provenance[];
   pythonSnippet?: string; // "Copy as Python"

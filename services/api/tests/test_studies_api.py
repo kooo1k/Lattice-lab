@@ -53,6 +53,9 @@ def test_get_studies_serves_quant_registry_catalogue(
             "corr_heatmap",
             "eigen_spectrum",
             "granger",
+            "model_fit",
+            "compass",
+            "onchain_screen",
         } <= ids
 
         # API enriches copies with Workstation defaults without mutating lattice_quant's definitions
@@ -64,8 +67,10 @@ def test_get_studies_serves_quant_registry_catalogue(
         rb_raw = next(d for d in raw_quant_catalogue() if d.id == "rolling_beta")
         assert rb_raw.inputs[0].default is None
 
-        # Every StudyDef advertised by GET /studies executes cleanly via POST /studies/run
+        # Every StudyDef whose inputs all carry defaults executes cleanly via POST /studies/run
         for study_def in defs:
+            if any(inp.default is None for inp in study_def.inputs):
+                continue
             default_params = {
                 inp.name: inp.default
                 for inp in study_def.inputs
@@ -213,7 +218,7 @@ def test_post_studies_run_returns_422_insufficient_data_with_min_obs(
         set_provider_for_tests(None, fixture_mode=True)
 
 
-def test_weekend_gap_runs_hourly_da28_proxy_and_live_mode_checks_unknown_study(
+def test_weekend_gap_runs_on_recorded_hourly_prices(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -238,8 +243,10 @@ def test_weekend_gap_runs_hourly_da28_proxy_and_live_mode_checks_unknown_study(
         stats_by_name = {s.name: s for s in wg.stats}
         assert stats_by_name["Complete weekends"].value == 14.0
         assert stats_by_name["Held-out weekends"].value == 6.0
+        assert stats_by_name["Exact 09:35 observations"].value == 0.0
         assert stats_by_name["Monday-gap beta"].ci is not None
         assert stats_by_name["Walk-forward MSE gain over pre-open persistence"].ci is not None
+        assert len(wg.payload.data["points"]) == 14
         assert wg.provenance[0].source == "coingecko"
         assert wg.provenance[0].endpoint == "/rwas/{id}/market_chart"
         assert wg.provenance[0].sample is True

@@ -1,6 +1,15 @@
 'use client';
 
-import type { Instrument, Placement, Provenance, Series, StudyResult } from '@contracts';
+import { ModelPanel } from './ModelPanel';
+import { plainError } from '@/lib/provenance';
+import { estimationOf, regimesOf } from '@/lib/model';
+import { Workbench } from './Workbench';
+import { CenterTabs, ModelCentre, ModelRail, type CenterView } from './ModelFitView';
+import { recordedVars, termLabel } from '@/lib/modelFit';
+import { SAMPLE_MODEL, useModelFit } from './useModelFit';
+import { OnchainScreen } from './OnchainScreen';
+import { observedFreq } from '@/lib/freshness';
+import type { Instrument, Placement, Series, StudyResult } from '@contracts';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_URL, api, describeError, type Range } from '@/lib/api';
@@ -10,9 +19,9 @@ import { buildChartModel, seriesToPane, unionTimes, type ChartPane, type Overlay
 import type { Addable, Command, CommandContext } from '@/lib/command';
 import { buildRegistry, defaultParams, describePayload, splitResults, type Registry } from '@/lib/registry';
 import { formatDay, lastDays, secToIso } from '@/lib/time';
-import { countByCategory, type CategoryFilter } from '@/lib/catalogue';
+import type { CategoryFilter } from '@/lib/catalogue';
 import { watchField } from '@/lib/sidebar';
-import { currentPair, DEFAULT_ITEMS, seriesKey, studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
+import { currentPair, DEFAULT_ITEMS, refFromDef, seriesKey, studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
 import { AnalysisCatalogue } from './AnalysisCatalogue';
 import { AppShell } from './AppShell';
 import { useWorkspaceList } from './WorkspaceSwitcher';
@@ -96,6 +105,20 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const { doc, dispatch, reset, restored, storageError } = useWorkspace(workspaceId, entry?.name ?? workspaceId, entry ? reg : null);
   const selection = doc?.selection ?? null;
 
+  // A hand-off from another page (the compass's "Open in workstation"): ?y=…&x=… sets the model once, then the
+  // query is dropped so a reload keeps the saved workspace.
+  const handedOff = useRef(false);
+  useEffect(() => {
+    if (!doc || handedOff.current) return;
+    handedOff.current = true;
+    const q = new URLSearchParams(window.location.search);
+    const y = q.get('y') ?? undefined;
+    const x = q.get('x') ?? undefined;
+    if (!y && !x) return;
+    dispatch({ type: 'instrument', y, x });
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [doc, dispatch]);
+
   const symbol = useCallback((id: unknown) => instruments.find((i) => i.id === id)?.symbol ?? String(id ?? '—'), [instruments]);
 
   // Run each item that has no result for the range it needs. Late answers for an older range are dropped.
@@ -150,37 +173,32 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   }, [items, runs]);
   const modelCache = useRef<{ deps: unknown[]; model: ChartPane[] } | null>(null);
   const model = useMemo(() => {
-    const deps: unknown[] = [symbol, ...chartInputs.flatMap(({ item, value }) => [item, value])];
+    const deps: unknown[] = [symbol, instruments, ...chartInputs.flatMap(({ item, value }) => [item, value])];
     const prev = modelCache.current;
     if (prev && prev.deps.length === deps.length && prev.deps.every((d, k) => d === deps[k])) return prev.model;
     const panes: PaneSource[] = [];
     const overlays: OverlaySource[] = [];
     for (const { item: i, value } of chartInputs) {
       if (value.kind === 'series') {
-        panes.push({ ...seriesToPane(value.series, symbol(i.source === 'series' ? i.instrumentId : '')), id: i.key });
+        const inst = instruments.find((x) => x.id === value.series.instrumentId);
+        panes.push({
+          ...seriesToPane(value.series, symbol(i.source === 'series' ? i.instrumentId : '')),
+          id: i.key,
+          provenance: [value.series.provenance],
+          cadence: { freq: observedFreq(value.series.points) ?? value.series.freq, calendar: inst?.calendar },
+        });
         continue;
       }
       const res = value.result;
-      if (res.payload.kind === 'pane') panes.push({ id: i.key, studyId: res.studyId, payload: res.payload });
+      if (res.payload.kind === 'pane') panes.push({ id: i.key, studyId: res.studyId, payload: res.payload, provenance: res.provenance });
       else if (res.payload.kind === 'overlay')
-        overlays.push({ studyId: res.studyId, payload: res.payload, target: i.source === 'study' ? i.target : undefined });
+        overlays.push({ studyId: res.studyId, payload: res.payload, target: i.source === 'study' ? i.target : undefined, provenance: res.provenance });
     }
     const built = buildChartModel(panes, overlays);
     modelCache.current = { deps, model: built };
     return built;
-  }, [chartInputs, symbol]);
+  }, [chartInputs, symbol, instruments]);
 
-  const provenance = useMemo(() => {
-    const all: Provenance[] = [];
-    for (const i of items) {
-      const r = runs[i.key];
-      if (r?.status !== 'ok') continue;
-      if (r.value.kind === 'series') all.push(r.value.series.provenance);
-      else all.push(...r.value.result.provenance);
-    }
-    return all;
-  }, [items, runs]);
-  useReportProvenance('workstation', provenance);
 
   const onSelect = useCallback((sel: SelectedRange | null) => dispatch({ type: 'select', range: sel }), [dispatch]);
   const [hover] = useState(createHoverStore);
@@ -202,10 +220,16 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
       items.flatMap((i) => {
         const run = runs[i.key];
         if (run?.status !== 'ok') return [];
-        return [{ usedBy: nameOf(i), provenance: run.value.kind === 'series' ? [run.value.series.provenance] : run.value.result.provenance }];
+        if (run.value.kind === 'series') {
+          const s = run.value.series;
+          const calendar = instruments.find((x) => x.id === s.instrumentId)?.calendar;
+          return [{ usedBy: nameOf(i), provenance: [s.provenance], cadence: { freq: observedFreq(s.points) ?? s.freq, calendar } }];
+        }
+        return [{ usedBy: nameOf(i), provenance: run.value.result.provenance }];
       }),
-    [items, runs, nameOf],
+    [items, runs, nameOf, instruments],
   );
+  useReportProvenance('workstation', cleaning);
   const lastT = useMemo(() => {
     const ts = unionTimes(model);
     return ts.length ? ts[ts.length - 1] : null;
@@ -214,6 +238,32 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const closeCatalogue = useCallback(() => setCatalogue((c) => ({ ...c, open: false })), []);
   const onAdd = useCallback((ref: StudyRef) => dispatch({ type: 'add', ref }), [dispatch]);
   const activeKeys = useMemo(() => new Set(items.map((i) => i.key)), [items]);
+  // Run time: from the first item starting to the last one settling.
+  const running = items.some((i) => runs[i.key]?.status === 'loading');
+  const runStart = useRef<number | null>(null);
+  const [ranIn, setRanIn] = useState<number | null>(null);
+  useEffect(() => {
+    if (running && runStart.current == null) runStart.current = performance.now();
+    if (!running && runStart.current != null) {
+      setRanIn((performance.now() - runStart.current) / 1000);
+      runStart.current = null;
+    }
+  }, [running]);
+  const catalogueIds = useMemo(() => new Set(reg ? reg.byId.keys() : []), [reg]);
+  // Regression workbench (item 6): the live fit of the model in the toolbar, with the sample model as a labelled
+  // fallback when it fails. The centre shows the model by default; "Charts and tests" keeps the panes and tests.
+  // The view is saved with the workspace; a starter workspace says which it opens on (BL-11).
+  const centerView: CenterView = doc?.layout.centerView ?? 'series';
+  const setCenterView = useCallback((view: CenterView) => dispatch({ type: 'centerView', view }), [dispatch]);
+  // A recorded model (the Weekend gap starter) is shown as is; nothing is fitted until you leave it.
+  const preset = doc?.model === 'weekend_gap';
+  const [modelSeq, setModelSeq] = useState(0);
+  const [showSample, setShowSample] = useState(true);
+  const fit = useModelFit(doc && !preset ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq);
+  const modelResult = preset ? SAMPLE_MODEL : fit.run.status === 'ok' ? fit.run.result : fit.run.status === 'error' && showSample ? SAMPLE_MODEL : null;
+  const modelIsSample = preset || (fit.run.status !== 'ok' && modelResult != null);
+  const modelGroups = useMemo(() => (modelResult ? [{ usedBy: preset ? 'Weekend gap model' : modelIsSample ? 'Sample model' : 'Model fit', provenance: modelResult.provenance }] : []), [modelResult, modelIsSample, preset]);
+  useReportProvenance('workstation-model', modelGroups);
   const lensTabs = useMemo<LensTab[]>(
     () =>
       items
@@ -330,7 +380,12 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const failedCount = items.filter((i) => runs[i.key]?.status === 'error').length;
   const failed = failureSummary(items.length, failedCount);
   const focusedItem = focus ? items.find((i) => i.key === focus) : undefined;
+  const yName = fit.y ? symbol(fit.y) : '—';
+  const modelName = preset ? 'Weekend gap model' : modelIsSample ? 'Sample model' : `Model: ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`;
+  const yInst = instruments.find((i) => i.id === fit.y);
+  const unit = !modelIsSample && yInst?.assetClass === 'rate' ? 'bp' : 'pct';
   const inspectTarget: InspectTarget | null = (() => {
+    if (focus === 'model' && modelResult) return { kind: 'study', name: modelName, result: modelResult };
     if (!focusedItem) return null;
     const name = nameOf(focusedItem);
     const run = runs[focusedItem.key];
@@ -339,67 +394,111 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
     return run.value.kind === 'study' ? { kind: 'study', name, result: run.value.result } : { kind: 'series', name, series: run.value.series };
   })();
   const days = selection ? Math.round((selection.to - selection.from) / 86400) : null;
-  const subOf = (i: ItemRef) => (i.source === 'series' ? `GET /series · ${i.field} ${i.freq}` : (r.byId.get(i.studyId)?.method ?? 'not in the catalogue · run by id'));
+  const subOf = (i: ItemRef) => (i.source === 'series' ? `${i.field} · ${i.freq === '1d' ? 'daily' : i.freq === '1w' ? 'weekly' : 'hourly'}` : (r.byId.get(i.studyId)?.method ?? 'not in the catalogue'));
   const testErrors = items.flatMap((i) => {
     const run = runs[i.key];
-    return i.placement === 'test' && run?.status === 'error' ? [{ key: i.key, id: i.source === 'study' ? i.studyId : 'series', error: run.error }] : [];
+    return i.placement === 'test' && run?.status === 'error' ? [{ key: i.key, id: nameOf(i), error: run.error }] : [];
   });
 
   return shell(
     <div className="ws">
-      <div className="toolbar">
-        {pair.y && pair.x && (
+      <Workbench
+        instruments={instruments}
+        y={pair.y}
+        x={pair.x}
+        terms={doc.terms ?? []}
+        estimation={estimationOf(items)}
+        regimes={regimesOf(items)}
+        canShade={r.byId.has('regime_shading')}
+        onY={(id) => dispatch({ type: 'instrument', y: id })}
+        onX={(id) => dispatch({ type: 'instrument', x: id })}
+        onAddTerm={(inst) => {
+          const field = watchField(inst);
+          dispatch({
+            type: 'term',
+            add: { instrumentId: inst.id, pane: { key: seriesKey(inst.id, field, '1d'), source: 'series', placement: 'pane', instrumentId: inst.id, field, freq: '1d' } },
+          });
+        }}
+        onRemoveTerm={(id) => dispatch({ type: 'term', remove: id })}
+        onParams={(set) => dispatch({ type: 'params', set })}
+        onShade={(on) => {
+          const def = r.byId.get('regime_shading');
+          if (on && def) dispatch({ type: 'add', ref: refFromDef(def, { ...defaultParams(def), ...(pair.y ? { y: pair.y } : {}) }) });
+          if (!on) for (const i of items) if (i.source === 'study' && i.studyId === 'regime_shading') dispatch({ type: 'remove', key: i.key });
+        }}
+        onAnalysis={() => openCatalogue()}
+        running={running || fit.run.status === 'loading'}
+        fixedModel={
+          preset && SAMPLE_MODEL.payload.kind === 'model'
+            ? { y: SAMPLE_MODEL.payload.spec.y, terms: SAMPLE_MODEL.payload.spec.terms.map((t) => termLabel(t.label)), onLeave: () => dispatch({ type: 'clearModel' }) }
+            : undefined
+        }
+        ranIn={ranIn}
+        onRun={() => {
+          retry();
+          setModelSeq((n) => n + 1);
+        }}
+        status={
           <>
-            <span className="chip mono" title="Y: the studied series. Change it from the watchlist or with “use ETH”.">
-              {symbol(pair.y)}
-            </span>
-            <span className="muted">vs</span>
-            <span className="chip mono" title="X: the driver. Change it from the watchlist (vs) or with “vs Reserves”.">
-              {symbol(pair.x)}
-            </span>
-            <span className="vsep" />
-          </>
-        )}
-        <button type="button" className="btn-primary" onClick={() => openCatalogue()} aria-haspopup="dialog">
-          ＋ Analysis
-        </button>
-        <span className="mono muted">
-          {r.defs.length} analyses · {Object.entries(countByCategory(r.defs)).filter(([c, n]) => c !== 'all' && n > 0).length} categories
-        </span>
-        <span className="toolbar-right mono">
-          {selection ? (
-            <>
-              Selected {formatDay(selection.from, false)} → {formatDay(selection.to, false)} · {days} days
-              <button type="button" className="btn-ghost" onClick={() => onSelect(null)}>
-                Clear
-              </button>
-            </>
-          ) : (
-            <span className="muted">Drag across the chart to select a range · double-click clears</span>
-          )}
-          {failed && (
-            <>
-              <span className="vsep" />
-              <span className="error" role="status">
+            {failed && (
+              <span className="wb-status error" role="status">
                 {failed}
+                <button type="button" className="wb-link" onClick={() => retry()}>
+                  Retry
+                </button>
               </span>
-              <button type="button" className="btn-ghost" onClick={() => retry()}>
-                Retry
+            )}
+            <span className={`wb-status${storageError ? ' error' : ''}`} title={storageError ?? 'Saved in this browser after every change'}>
+              {storageError ? 'Not saved' : restored ? 'Restored' : 'Autosaved'}
+              <button type="button" className="wb-link" onClick={reset} title="Replace this workspace with the default one">
+                Reset
               </button>
-            </>
-          )}
-          <span className="vsep" />
-          <span className={storageError ? 'error' : 'muted'} title={storageError ?? 'Saved in this browser (localStorage) after every change'}>
-            {storageError ? 'Not saved' : restored ? 'Restored' : 'Autosaved'}
-          </span>
-          <button type="button" className="btn-ghost" onClick={reset} title="Replace this workspace with the default one">
-            Reset
-          </button>
-        </span>
-      </div>
+            </span>
+          </>
+        }
+      />
 
       <div className="ws-body">
-        <aside className="side" aria-label="Watchlist and active studies">
+        <aside className="side" aria-label="Model, sample, watchlist and analyses">
+          <ModelPanel
+            instruments={instruments}
+            y={pair.y}
+            x={pair.x}
+            terms={doc.terms ?? []}
+            ySeries={(() => {
+              for (const i of items) {
+                const run = runs[i.key];
+                if (i.source === 'series' && i.instrumentId === pair.y && run?.status === 'ok' && run.value.kind === 'series') return run.value.series;
+              }
+              return null;
+            })()}
+            provenance={cleaning.flatMap((c) => c.provenance)}
+            recorded={
+              preset && SAMPLE_MODEL.payload.kind === 'model'
+                ? {
+                    vars: recordedVars(SAMPLE_MODEL.payload),
+                    rows: SAMPLE_MODEL.payload.fit.n,
+                    unit: ['week', 'weeks'],
+                    from: SAMPLE_MODEL.payload.series[0]?.date ?? SAMPLE_MODEL.range.from,
+                    to: SAMPLE_MODEL.payload.series[SAMPLE_MODEL.payload.series.length - 1]?.date ?? SAMPLE_MODEL.range.to,
+                    provenance: SAMPLE_MODEL.provenance,
+                  }
+                : undefined
+            }
+            onAdd={(inst) => {
+              if (preset) dispatch({ type: 'clearModel' });
+              if (!pair.x) return dispatch({ type: 'instrument', x: inst.id });
+              const field = watchField(inst);
+              dispatch({
+                type: 'term',
+                add: { instrumentId: inst.id, pane: { key: seriesKey(inst.id, field, '1d'), source: 'series', placement: 'pane', instrumentId: inst.id, field, freq: '1d' } },
+              });
+            }}
+            onCleaningLog={() => {
+              setCenterView('charts');
+              dispatch({ type: 'bottomTab', tab: 'cleaning' });
+            }}
+          />
           <Watchlist
             ids={doc.watchlist}
             instruments={instruments}
@@ -425,6 +524,57 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         </aside>
 
         <main className="center">
+          {centerView !== 'charts' ? (
+            <ModelCentre
+              view={centerView}
+              onView={setCenterView}
+              result={modelResult}
+              unit={unit}
+              state={
+                preset ? null : fit.run.status === 'idle' ? (
+                  <State kind="empty" title="Pick an outcome and a driver to fit a model">
+                    Use the model field above: the outcome on the left of ~, the driver on the right.
+                  </State>
+                ) : fit.run.status === 'loading' ? (
+                  <State kind="loading" title="Fitting the model…" />
+                ) : fit.run.status === 'error' && !showSample ? (
+                  <State kind="error" title="The model could not be fitted" error={fit.run.error} action={[{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }, { label: 'Show the sample model', onClick: () => setShowSample(true) }]} />
+                ) : null
+              }
+              banner={
+                !preset && fit.run.status === 'error' && showSample ? (
+                  <div className="mf-banner" role="status">
+                    <span>
+                      <b>Sample model.</b> The live fit of {yName} ~ {fit.regressors.map((id) => symbol(id)).join(' + ')} did not run: {plainError(fit.run.error)}. Below is the
+                      example model the API ships ({SAMPLE_MODEL.payload.kind === 'model' ? SAMPLE_MODEL.payload.spec.y : 'sample'}), so the views can be read; its numbers are not about your model.
+                    </span>
+                    <button type="button" className="wb-link" onClick={() => setModelSeq((n) => n + 1)}>
+                      Retry
+                    </button>
+                    <button type="button" className="wb-link" onClick={() => setShowSample(false)}>
+                      Hide sample
+                    </button>
+                  </div>
+                ) : null
+              }
+            />
+          ) : (
+          <>
+          <CenterTabs view={centerView} onView={setCenterView} />
+          <div className="chart-head">
+            {selection ? (
+              <>
+                <span>
+                  Selected {formatDay(selection.from, false)} → {formatDay(selection.to, false)} · {days} days
+                </span>
+                <button type="button" className="wb-link" onClick={() => onSelect(null)}>
+                  Clear
+                </button>
+              </>
+            ) : (
+              <span className="dim">Drag across the chart to select a range · double-click clears</span>
+            )}
+          </div>
           <div className="chart-area">
             {chartState ?? (
             <StackedChart
@@ -454,6 +604,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             hover={hover}
             fallbackT={selection?.to ?? lastT}
             cleaning={cleaning}
+            screen={workspaceId === 'onchain' ? <OnchainScreen studyIds={catalogueIds} /> : undefined}
             onRetry={(key) => retry([key])}
             onInspect={(res) => {
               const hit = items.find((i) => {
@@ -463,6 +614,8 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
               if (hit) focusItem(hit.key);
             }}
           />
+          </>
+          )}
         </main>
 
         {inspectTarget ? (
@@ -474,6 +627,8 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             symbol={(id) => symbol(id)}
             onRetry={focus ? () => retry([focus]) : undefined}
           />
+        ) : centerView !== 'charts' && modelResult ? (
+          <ModelRail result={modelResult} unit={unit} name={modelName} sample={modelIsSample} onInspect={() => setFocus('model')} />
         ) : (
           <LensPanel
             tabs={lensTabs}
@@ -505,7 +660,7 @@ function treeRow(i: ItemRef, name: string, sub: string, run?: Run): TreeRow {
   return {
     status,
     name,
-    sub: run?.status === 'error' ? run.error : result ? describePayload(result) : sub,
+    sub: run?.status === 'error' ? plainError(run.error) : result ? describePayload(result) : sub,
     badge: result?.verdict ? <VerdictBadge verdict={result.verdict} /> : undefined,
   };
 }

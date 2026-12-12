@@ -1,6 +1,6 @@
 // Workspace switcher (BL-10): the list of workspaces, kept in localStorage next to each workspace document.
 import type { Registry } from './registry';
-import { defaultWorkspace, DEFAULT_ITEMS, type DefaultItem, type WorkspaceDoc } from './workspace';
+import { defaultWorkspace, DEFAULT_ITEMS, type CenterView, type DefaultItem, type ModelPreset, type WorkspaceDoc } from './workspace';
 
 export interface WorkspaceEntry {
   id: string;
@@ -18,14 +18,34 @@ export const ONCHAIN_ITEMS: readonly DefaultItem[] = [
   { source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' },
   { source: 'study', studyId: 'structural_breaks', placement: 'overlay', params: { x: 'btc', y: 'sol' } },
 ];
+/**
+ * Weekend gap (BL-11): the workbench on the recorded NVDA model (Monday gap ~ weekend move + stress × weekend),
+ * with tokenized NVIDIA and BTC (whose volatility states define stress) and the weekend-gap lens.
+ */
+export const WEEKEND_ITEMS: readonly DefaultItem[] = [
+  { source: 'series', placement: 'pane', instrumentId: 'nvdax', field: 'price', freq: '1d' },
+  { source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' },
+  { source: 'study', studyId: 'regime_shading', placement: 'overlay', params: { y: 'btc' } },
+  { source: 'study', studyId: 'weekend_gap', placement: 'lens', params: { asset: 'nvdax' } },
+];
 export const BLANK_ITEMS: readonly DefaultItem[] = [{ source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' }];
 
 export const BUILTIN: readonly WorkspaceEntry[] = [
   { id: 'macro', name: 'Macro liquidity', builtin: true },
+  { id: 'weekend', name: 'Weekend gap', builtin: true },
   { id: 'onchain', name: 'On-chain Solana', builtin: true },
 ];
-const BUILTIN_SPEC: Record<string, { items: readonly DefaultItem[]; watchlist?: string[] }> = {
-  macro: { items: DEFAULT_ITEMS },
+interface StarterSpec {
+  items: readonly DefaultItem[];
+  watchlist?: string[];
+  terms?: string[];
+  model?: ModelPreset;
+  centerView?: CenterView;
+}
+const BUILTIN_SPEC: Record<string, StarterSpec> = {
+  // BTC against the US 10Y real yield (the studies' X) and bank reserves (an extra term); opens on its panes.
+  macro: { items: DEFAULT_ITEMS, terms: ['reserves'], centerView: 'charts' },
+  weekend: { items: WEEKEND_ITEMS, watchlist: ['nvdax', 'tslax', 'aaplx', 'spyx', 'btc'], model: 'weekend_gap', centerView: 'series' },
   onchain: { items: ONCHAIN_ITEMS, watchlist: ['sol', 'btc', 'eth', 'nvdax', 'tslax'] },
 };
 
@@ -33,7 +53,15 @@ const BUILTIN_SPEC: Record<string, { items: readonly DefaultItem[]; watchlist?: 
 export function initialWorkspace(reg: Registry, entry: Pick<WorkspaceEntry, 'id' | 'name'>): WorkspaceDoc {
   const spec = BUILTIN_SPEC[entry.id];
   const doc = defaultWorkspace(reg, entry.id, entry.name, spec?.items ?? BLANK_ITEMS);
-  return spec?.watchlist ? { ...doc, watchlist: [...spec.watchlist] } : doc;
+  const withList: WorkspaceDoc = {
+    ...doc,
+    ...(spec?.watchlist ? { watchlist: [...spec.watchlist] } : {}),
+    ...(spec?.terms ? { terms: [...spec.terms] } : {}),
+    ...(spec?.model ? { model: spec.model } : {}),
+    layout: { ...doc.layout, ...(spec?.centerView ? { centerView: spec.centerView } : {}) },
+  };
+  // The on-chain workspace opens on its pool screen (BL-16).
+  return entry.id === 'onchain' ? { ...withList, layout: { ...withList.layout, bottomTab: 'screen' } } : withList;
 }
 
 /** Built-ins first (renamable), then the user's own, from untrusted storage. */

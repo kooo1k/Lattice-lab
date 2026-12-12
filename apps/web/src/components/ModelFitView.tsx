@@ -1,0 +1,810 @@
+'use client';
+
+// Regression workbench (v2, item 6). Centre: four linked panes on one time axis — the regressor, actual vs fitted
+// with the 95% prediction interval, standardized residuals with ±2σ, rolling β with its interval — with regime
+// shading across all of them and crosshair values in each pane title; then four diagnostic charts. Right rail:
+// equation, coefficients, fit, diagnostics and model comparison. Every number is the API's model_fit result.
+import type { ModelPayload, StudyResult } from '@contracts';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { fmtNum, fmtP, VERDICT } from '@/lib/format';
+import { provenanceTitle } from '@/lib/freshness';
+import {
+  checkResult,
+  checkStat,
+  checkWords,
+  comparisonNote,
+  diagnostic,
+  equation,
+  estimatorWords,
+  firstRegressor,
+  fmtMove,
+  modelCsv,
+  nearestIndex,
+  outsideBand,
+  outsidePI,
+  regimeSpans,
+  signed,
+  symbolOf,
+  termLabel,
+  type ModelRow,
+  type Unit,
+} from '@/lib/modelFit';
+import { formatDay } from '@/lib/time';
+import type { CenterView } from '@/lib/workspace';
+
+const C = { x: '#5aa9ff', y: '#ffb547', fit: '#5aa9ff', resid: '#8fa3bf', beta: '#b794f6', out: '#f87171' };
+
+function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { w: number; h: number }] {
+  const ref = useRef<T>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setSize({ w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, size];
+}
+
+const extent = (vals: number[], pad = 0.08): [number, number] => {
+  const v = vals.filter(Number.isFinite);
+  if (!v.length) return [-1, 1];
+  let lo = Math.min(...v);
+  let hi = Math.max(...v);
+  if (lo === hi) [lo, hi] = [lo - 1, hi + 1];
+  const d = (hi - lo) * pad;
+  return [lo - d, hi + d];
+};
+
+function niceTicks(lo: number, hi: number, n = 3): number[] {
+  const raw = (hi - lo) / n;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const m = raw / p;
+  const step = (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p;
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-12; v += step) out.push(Math.round(v / step) * step);
+  return out;
+}
+
+// ---------- centre ----------
+
+export type { CenterView };
+const VIEWS: [CenterView, string][] = [
+  ['series', 'Time series'],
+  ['table', 'Data table'],
+  ['charts', 'Charts and tests'],
+];
+
+export function CenterTabs({ view, onView, children }: { view: CenterView; onView: (v: CenterView) => void; children?: ReactNode }) {
+  return (
+    <div className="mf-head">
+      <div className="mf-tabs" role="tablist" aria-label="Centre views">
+        {VIEWS.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => onView(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export function ModelCentre({
+  view,
+  onView,
+  result,
+  unit,
+  state,
+  banner,
+}: {
+  view: Exclude<CenterView, 'charts'>;
+  onView: (v: CenterView) => void;
+  result: StudyResult | null;
+  unit: Unit;
+  state?: ReactNode;
+  banner?: ReactNode;
+}) {
+  const [linked, setLinked] = useState(true);
+  const p = result?.payload.kind === 'model' ? (result.payload as ModelPayload) : null;
+  return (
+    <div className="mf">
+      <CenterTabs view={view} onView={onView}>
+        {view === 'series' && p && (
+          <div className="mf-legend">
+            <span>
+              <i className="sw-regime" />
+              Stressed regime
+            </span>
+            <span>
+              <i className="sw-out" />
+              Outside 95% interval
+            </span>
+            <label>
+              <input type="checkbox" checked={linked} onChange={(e) => setLinked(e.target.checked)} />
+              Linked crosshair
+            </label>
+          </div>
+        )}
+      </CenterTabs>
+      {banner}
+      {state ??
+        (p && result ? (
+          view === 'series' ? (
+            <>
+              <Panes p={p} unit={unit} linked={linked} title={provenanceTitle(result.provenance)} />
+              <DiagnosticRow p={p} unit={unit} />
+            </>
+          ) : (
+            <DataTable p={p} unit={unit} />
+          )
+        ) : null)}
+    </div>
+  );
+}
+
+const PANES = [
+  { id: 'x', weight: 0.9 },
+  { id: 'fit', weight: 1.35 },
+  { id: 'resid', weight: 0.9 },
+  { id: 'beta', weight: 0.9 },
+] as const;
+
+function Panes({ p, unit, linked, title }: { p: ModelPayload; unit: Unit; linked: boolean; title: string }) {
+  const [ref, { w, h }] = useSize<HTMLDivElement>();
+  const [hover, setHover] = useState<{ i: number; pane: number } | null>(null);
+  const rows = p.series;
+  const reg = firstRegressor(p);
+  const slope = p.coefficients.find((c) => c.term === reg?.id);
+  const spans = useMemo(() => regimeSpans(rows), [rows]);
+  if (!rows.length) return <div className="mf-panes mf-empty">The model returned no rows.</div>;
+
+  const M = { l: 12, r: 46, t: 4, b: 22 };
+  const titleH = 20;
+  const gap = 10;
+  const total = PANES.reduce((s, x) => s + x.weight, 0);
+  const avail = Math.max(0, h - M.t - M.b - PANES.length * (titleH + gap));
+  let y = M.t;
+  const boxes = PANES.map((pane) => {
+    const top = y + titleH;
+    const height = (avail * pane.weight) / total;
+    y = top + height + gap;
+    return { ...pane, top, height };
+  });
+  const t = rows.map((r) => Date.parse(r.date));
+  const span = t[t.length - 1] - t[0] || 86_400_000;
+  const t0 = t[0] - span * 0.02;
+  const t1 = t[t.length - 1] + span * 0.02;
+  const sx = (v: number) => M.l + ((v - t0) / (t1 - t0)) * (w - M.l - M.r);
+  const scale = (box: (typeof boxes)[number], [lo, hi]: [number, number]) => (v: number) => box.top + box.height - ((v - lo) / (hi - lo)) * box.height;
+  const barW = Math.max(2, Math.min(14, ((w - M.l - M.r) / rows.length) * 0.55));
+
+  const xs = rows.map((r) => (reg ? r.x[reg.id] : NaN));
+  const dom = {
+    x: extent([...xs, 0]),
+    fit: extent(rows.flatMap((r) => [r.y, r.fitted, r.piLow, r.piHigh])),
+    resid: extent([...rows.map((r) => r.stdResid ?? 0), -2.5, 2.5], 0.05),
+    beta: extent([...rows.flatMap((r) => [r.rollingBeta, r.rollingLow, r.rollingHigh]).filter((v): v is number => v != null), slope?.estimate ?? 0, 0]),
+  };
+  const ys = { x: scale(boxes[0], dom.x), fit: scale(boxes[1], dom.fit), resid: scale(boxes[2], dom.resid), beta: scale(boxes[3], dom.beta) };
+  const idx = hover?.i ?? rows.length - 1;
+  const row = rows[idx];
+  const crossPanes = (pane: number) => hover != null && (linked || hover.pane === pane);
+  const firstBeta = rows.findIndex((r) => r.rollingBeta != null);
+  const fmtV = (v: number | null | undefined) => fmtMove(v, unit);
+
+  const path = (pts: [number, number][]) => pts.map(([a, b], i) => `${i ? 'L' : 'M'}${a.toFixed(1)},${b.toFixed(1)}`).join('');
+  const band = (lo: (r: ModelRow) => number | null, hi: (r: ModelRow) => number | null, s: (v: number) => number) => {
+    const ok = rows.map((r, i) => ({ i, lo: lo(r), hi: hi(r) })).filter((x): x is { i: number; lo: number; hi: number } => x.lo != null && x.hi != null);
+    if (ok.length < 2) return '';
+    return `${path(ok.map((x) => [sx(t[x.i]), s(x.hi)]))}L${ok
+      .slice()
+      .reverse()
+      .map((x) => `${sx(t[x.i]).toFixed(1)},${s(x.lo).toFixed(1)}`)
+      .join('L')}Z`;
+  };
+  const titles = [
+    <>
+      {reg?.label ?? 'Regressor'} <b style={{ color: C.x }}>{fmtV(reg ? row.x[reg.id] : null)}</b>
+    </>,
+    <>
+      {p.spec.y} vs model, 95% prediction interval <span className="dim">actual</span> <b style={{ color: C.y }}>{fmtV(row.y)}</b> <span className="dim">fitted</span> <b style={{ color: C.fit }}>{fmtV(row.fitted)}</b>{' '}
+      <span className="dim">interval</span> <b>{fmtV(row.piLow)} to {fmtV(row.piHigh)}</b>
+    </>,
+    <>
+      Standardized misses · ±2σ <b style={{ color: row.stdResid != null && Math.abs(row.stdResid) > 2 ? C.out : C.resid }}>{row.stdResid != null ? `${signed(row.stdResid, 2)}σ` : '—'}</b>
+    </>,
+    <>
+      Rolling β to {reg?.label ?? 'the regressor'}{' '}
+      {row.rollingBeta != null ? (
+        <>
+          <b style={{ color: C.beta }}>{signed(row.rollingBeta, 2)}</b> <span className="dim">[{signed(row.rollingLow, 2)}, {signed(row.rollingHigh, 2)}]</span>
+        </>
+      ) : (
+        <span className="dim">not yet: needs a full window</span>
+      )}
+    </>,
+  ];
+  const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+    const px = e.clientX - r.left;
+    const py = e.clientY - r.top;
+    const tm = t0 + ((px - M.l) / (w - M.l - M.r)) * (t1 - t0);
+    const pane = Math.max(0, boxes.findIndex((b) => py < b.top + b.height + gap / 2));
+    setHover({ i: nearestIndex(rows, tm), pane });
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const cur = hover?.i ?? rows.length - 1;
+    setHover({ i: Math.max(0, Math.min(rows.length - 1, cur + (e.key === 'ArrowLeft' ? -1 : 1))), pane: hover?.pane ?? 1 });
+  };
+  const axisTicks = (() => {
+    const n = Math.max(2, Math.min(7, Math.floor((w - M.l - M.r) / 120)));
+    return Array.from({ length: n }, (_, k) => t0 + span * 0.02 + (k * span) / (n - 1));
+  })();
+
+  return (
+    <div className="mf-panes" ref={ref}>
+      {w > 0 && h > 0 && (
+        <svg
+          width={w}
+          height={h}
+          role="img"
+          tabIndex={0}
+          aria-label={`Four linked panes for ${formatDay(row.date)}: ${reg?.label ?? 'regressor'} ${fmtV(reg ? row.x[reg.id] : null)}, actual ${fmtV(row.y)}, fitted ${fmtV(row.fitted)}. Use the arrow keys to move the crosshair.`}
+          onMouseMove={onMove}
+          onMouseLeave={() => setHover(null)}
+          onKeyDown={onKey}
+          onBlur={() => setHover(null)}
+        >
+          <title>{title}</title>
+          {boxes.map((b, k) => (
+            <g key={b.id}>
+              <foreignObject x={M.l} y={b.top - titleH} width={w - M.l - M.r} height={titleH}>
+                <div className="mf-pane-title">{titles[k]}</div>
+              </foreignObject>
+              <rect x={M.l} y={b.top} width={w - M.l - M.r} height={b.height} className="mf-pane-bg" />
+              {spans.map((s, j) => (
+                <rect key={j} x={Math.max(M.l, sx(s.from))} y={b.top} width={Math.max(0, Math.min(w - M.r, sx(s.to)) - Math.max(M.l, sx(s.from)))} height={b.height} className="mf-regime" />
+              ))}
+            </g>
+          ))}
+
+          {/* pane 1: regressor bars */}
+          {(() => {
+            const s = ys.x;
+            const ticks = niceTicks(...dom.x, 2);
+            return (
+              <g>
+                {ticks.map((v) => (
+                  <g key={v}>
+                    <line x1={M.l} x2={w - M.r} y1={s(v)} y2={s(v)} className={v === 0 ? 'mf-zero' : 'mf-grid'} />
+                    <text x={w - M.r + 6} y={s(v) + 3.5} className="mf-tick">
+                      {fmtMove(v, unit, 0)}
+                    </text>
+                  </g>
+                ))}
+                {rows.map((r, i) => {
+                  const v = reg ? r.x[reg.id] : NaN;
+                  if (!Number.isFinite(v)) return null;
+                  return <rect key={i} x={sx(t[i]) - barW / 2} y={Math.min(s(0), s(v))} width={barW} height={Math.max(1, Math.abs(s(v) - s(0)))} rx={1.5} fill={C.x} opacity={i === idx && hover ? 1 : 0.8} />;
+                })}
+              </g>
+            );
+          })()}
+
+          {/* pane 2: actual vs fitted with the prediction interval */}
+          {(() => {
+            const s = ys.fit;
+            return (
+              <g>
+                {niceTicks(...dom.fit, 3).map((v) => (
+                  <g key={v}>
+                    <line x1={M.l} x2={w - M.r} y1={s(v)} y2={s(v)} className={v === 0 ? 'mf-zero' : 'mf-grid'} />
+                    <text x={w - M.r + 6} y={s(v) + 3.5} className="mf-tick">
+                      {fmtMove(v, unit, 0)}
+                    </text>
+                  </g>
+                ))}
+                <path d={band((r) => r.piLow, (r) => r.piHigh, s)} className="mf-pi" />
+                <path d={path(rows.map((r, i) => [sx(t[i]), s(r.fitted)]))} className="mf-fit" />
+                {rows.map((r, i) => (
+                  <circle key={i} cx={sx(t[i])} cy={s(r.y)} r={i === idx && hover ? 4.5 : 3.2} fill={outsidePI(r) ? C.out : C.y} stroke="var(--panel)" strokeWidth={1.5} />
+                ))}
+              </g>
+            );
+          })()}
+
+          {/* pane 3: standardized residuals */}
+          {(() => {
+            const s = ys.resid;
+            return (
+              <g>
+                {[-2, 0, 2].map((v) => (
+                  <g key={v}>
+                    <line x1={M.l} x2={w - M.r} y1={s(v)} y2={s(v)} className={v === 0 ? 'mf-zero' : 'mf-limit'} />
+                    <text x={w - M.r + 6} y={s(v) + 3.5} className="mf-tick">
+                      {v === 0 ? '0' : `${v > 0 ? '+' : '−'}2σ`}
+                    </text>
+                  </g>
+                ))}
+                {rows.map((r, i) => {
+                  if (r.stdResid == null) return null;
+                  const out = outsideBand(r);
+                  return (
+                    <g key={i}>
+                      <line x1={sx(t[i])} x2={sx(t[i])} y1={s(0)} y2={s(r.stdResid)} stroke={out ? C.out : C.resid} strokeWidth={1.5} />
+                      <circle cx={sx(t[i])} cy={s(r.stdResid)} r={2.6} fill={out ? C.out : C.resid} />
+                      {out && (
+                        <text x={sx(t[i]) + 4} y={s(r.stdResid) + (r.stdResid < 0 ? 12 : -4)} className="mf-out-label">
+                          {formatDay(r.date, false)}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })()}
+
+          {/* pane 4: rolling β */}
+          {(() => {
+            const s = ys.beta;
+            const b = boxes[3];
+            const warmEnd = firstBeta < 0 ? t1 : firstBeta === 0 ? t0 : (t[firstBeta - 1] + t[firstBeta]) / 2;
+            return (
+              <g>
+                {niceTicks(...dom.beta, 2).map((v) => (
+                  <g key={v}>
+                    <line x1={M.l} x2={w - M.r} y1={s(v)} y2={s(v)} className={v === 0 ? 'mf-zero' : 'mf-grid'} />
+                    <text x={w - M.r + 6} y={s(v) + 3.5} className="mf-tick">
+                      {fmtNum(v, Math.abs(v) < 10 ? 1 : 0)}
+                    </text>
+                  </g>
+                ))}
+                {warmEnd > t0 && (
+                  <>
+                    <rect x={M.l} y={b.top} width={Math.max(0, Math.min(w - M.r, sx(warmEnd)) - M.l)} height={b.height} className="mf-warm" />
+                    <text x={(M.l + Math.min(w - M.r, sx(warmEnd))) / 2} y={b.top + b.height / 2 + 4} className="mf-tick" textAnchor="middle">
+                      {firstBeta < 0 ? `warm-up: the window is longer than the ${rows.length} rows here` : 'warm-up'}
+                    </text>
+                  </>
+                )}
+                <path d={band((r) => r.rollingLow, (r) => r.rollingHigh, s)} className="mf-beta-band" />
+                <path
+                  d={path(rows.flatMap((r, i) => (r.rollingBeta != null ? [[sx(t[i]), s(r.rollingBeta)] as [number, number]] : [])))}
+                  className="mf-beta"
+                />
+                {slope && (
+                  <>
+                    <line x1={M.l} x2={w - M.r} y1={s(slope.estimate)} y2={s(slope.estimate)} className="mf-ref" />
+                    <text x={M.l + 6} y={s(slope.estimate) - b.top < 14 ? s(slope.estimate) + 12 : s(slope.estimate) - 4} className="mf-tick">
+                      full sample {signed(slope.estimate, 2)}
+                    </text>
+                  </>
+                )}
+              </g>
+            );
+          })()}
+
+          {/* time axis and crosshair */}
+          {axisTicks.map((tm, k) => (
+            <text key={k} x={sx(tm)} y={h - 6} className="mf-tick" textAnchor={k === 0 ? 'start' : k === axisTicks.length - 1 ? 'end' : 'middle'}>
+              {formatDay(new Date(tm).toISOString(), k === 0)}
+            </text>
+          ))}
+          {hover != null &&
+            boxes.map((b, k) =>
+              crossPanes(k) ? <line key={k} x1={sx(t[idx])} x2={sx(t[idx])} y1={b.top} y2={b.top + b.height} className="mf-cross" /> : null,
+            )}
+          {hover && (
+            <g>
+              <rect x={sx(t[idx]) - 44} y={h - 19} width={88} height={16} rx={3} className="mf-cross-tag" />
+              <text x={sx(t[idx])} y={h - 7} className="mf-cross-text" textAnchor="middle">
+                {new Date(t[idx]).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}
+              </text>
+            </g>
+          )}
+        </svg>
+      )}
+    </div>
+  );
+}
+
+// ---------- diagnostic row ----------
+
+function MiniCard({ title, stat, pass, children, label }: { title: string; stat: string; pass: boolean | null; children: ReactNode; label: string }) {
+  return (
+    <figure className="mf-card">
+      <figcaption>
+        <span>{title}</span>
+        <span className={pass == null ? 'dim' : pass ? 'mf-pass' : 'mf-fail'}>{stat}</span>
+      </figcaption>
+      <svg viewBox="0 0 210 130" role="img" aria-label={label}>
+        {children}
+      </svg>
+    </figure>
+  );
+}
+
+function DiagnosticRow({ p, unit }: { p: ModelPayload; unit: Unit }) {
+  const W = 210;
+  const H = 130;
+  const m = { l: 22, r: 8, t: 8, b: 22 };
+  const sxF = (lo: number, hi: number) => (v: number) => m.l + ((v - lo) / (hi - lo || 1)) * (W - m.l - m.r);
+  const syF = (lo: number, hi: number) => (v: number) => H - m.b - ((v - lo) / (hi - lo || 1)) * (H - m.t - m.b);
+  const pTxt = (id: string) => {
+    const d = diagnostic(p, id);
+    return { text: d?.p != null ? `p ${fmtP(d.p)}` : '—', pass: d?.pass ?? null };
+  };
+
+  // Q-Q
+  const qq = p.qq;
+  const qd = extent([...qq.flatMap((q) => [q.theoretical, q.sample]), -2, 2], 0.05);
+  const qx = sxF(...qd);
+  const qy = syF(...qd);
+  // ACF (lag 0 is always 1: left out)
+  const acf = p.acf.filter((a) => a.lag > 0);
+  const ad = extent([...acf.map((a) => a.value), p.acfBound, -p.acfBound], 0.1);
+  const ax = (lag: number) => m.l + ((lag - 0.5) / Math.max(1, acf.length)) * (W - m.l - m.r);
+  const ay = syF(...ad);
+  // residual vs fitted
+  const rv = p.series.filter((r) => r.stdResid != null);
+  const fd = extent(rv.map((r) => r.fitted));
+  const rd = extent([...rv.map((r) => r.stdResid!), -2.5, 2.5], 0.05);
+  const fx = sxF(...fd);
+  const fy = syF(...rd);
+  // placebo histogram
+  const sh = p.placebo.shuffled;
+  const pd = extent([...sh, p.placebo.observed], 0.05);
+  const bins = 12;
+  const counts = Array.from({ length: bins }, () => 0);
+  for (const v of sh) counts[Math.min(bins - 1, Math.floor(((v - pd[0]) / (pd[1] - pd[0])) * bins))]++;
+  const maxC = Math.max(1, ...counts);
+  const px = sxF(...pd);
+  const bw = (W - m.l - m.r) / bins;
+  const placeboD = diagnostic(p, 'placebo');
+
+  return (
+    <div className="mf-diag">
+      <MiniCard title="Normal shape" stat={pTxt('jarque_bera').text} pass={pTxt('jarque_bera').pass} label="Standardized misses against normal quantiles">
+        <line x1={qx(qd[0])} y1={qy(qd[0])} x2={qx(qd[1])} y2={qy(qd[1])} className="mf-ref" />
+        {qq.map((q, i) => (
+          <circle key={i} cx={qx(q.theoretical)} cy={qy(q.sample)} r={2.4} fill={C.resid} />
+        ))}
+        <text x={W / 2} y={H - 4} className="mf-tick" textAnchor="middle">
+          expected under normal
+        </text>
+      </MiniCard>
+      <MiniCard title="Leftover pattern" stat={pTxt('ljung_box').text} pass={pTxt('ljung_box').pass} label="Correlation of misses with earlier misses, with 95% bounds">
+        <rect x={m.l} y={ay(p.acfBound)} width={W - m.l - m.r} height={Math.max(0, ay(-p.acfBound) - ay(p.acfBound))} className="mf-acf-band" />
+        <line x1={m.l} x2={W - m.r} y1={ay(0)} y2={ay(0)} className="mf-zero" />
+        {acf.map((a) => (
+          <rect
+            key={a.lag}
+            x={ax(a.lag) - 3}
+            y={Math.min(ay(0), ay(a.value))}
+            width={6}
+            height={Math.max(1, Math.abs(ay(a.value) - ay(0)))}
+            fill={Math.abs(a.value) > p.acfBound ? C.out : C.resid}
+            rx={1}
+          />
+        ))}
+        {acf
+          .filter((a) => a.lag === 1 || a.lag % Math.max(1, Math.ceil(acf.length / 6)) === 0)
+          .map((a) => (
+            <text key={a.lag} x={ax(a.lag)} y={H - 6} className="mf-tick" textAnchor="middle">
+              {a.lag}
+            </text>
+          ))}
+      </MiniCard>
+      <MiniCard title="Misses vs fitted" stat={pTxt('breusch_pagan').text} pass={pTxt('breusch_pagan').pass} label="Standardized misses against fitted values">
+        {[-2, 2].map((v) => (
+          <line key={v} x1={m.l} x2={W - m.r} y1={fy(v)} y2={fy(v)} className="mf-limit" />
+        ))}
+        <line x1={m.l} x2={W - m.r} y1={fy(0)} y2={fy(0)} className="mf-zero" />
+        {rv.map((r, i) => (
+          <circle key={i} cx={fx(r.fitted)} cy={fy(r.stdResid!)} r={2.4} fill={outsideBand(r) ? C.out : r.regime === 'stressed' ? C.y : C.x} />
+        ))}
+        <text x={W / 2} y={H - 4} className="mf-tick" textAnchor="middle">
+          fitted, {unit === 'bp' ? 'bp' : '%'}
+        </text>
+      </MiniCard>
+      <MiniCard title="Shuffled timing" stat={placeboD?.p != null ? `p ${fmtP(placeboD.p)}` : `p ${fmtP(p.placebo.p)}`} pass={placeboD?.pass ?? null} label={`Fit under ${sh.length} shuffles of the timing, with the real fit`}>
+        {counts.map((c, i) => (
+          <rect key={i} x={m.l + i * bw + 1} y={H - m.b - (c / maxC) * (H - m.t - m.b - 10)} width={Math.max(1, bw - 2)} height={(c / maxC) * (H - m.t - m.b - 10)} fill={C.resid} rx={1} />
+        ))}
+        <line x1={px(p.placebo.observed)} x2={px(p.placebo.observed)} y1={m.t} y2={H - m.b} stroke={C.fit} strokeWidth={2} />
+        <text x={Math.min(W - m.r - 2, px(p.placebo.observed) - 3)} y={m.t + 8} className="mf-tick mf-real" textAnchor="end">
+          real {fmtNum(p.placebo.observed, 2)}
+        </text>
+        <text x={W / 2} y={H - 4} className="mf-tick" textAnchor="middle">
+          fit with shuffled timing ({sh.length})
+        </text>
+      </MiniCard>
+    </div>
+  );
+}
+
+function DataTable({ p, unit }: { p: ModelPayload; unit: Unit }) {
+  return (
+    <div className="mf-table-wrap">
+      <table className="mt mf-table">
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Regime</th>
+            <th scope="col" className="n">
+              {p.spec.y}
+            </th>
+            {p.spec.terms.map((t) => (
+              <th key={t.id} scope="col" className="n">
+                {termLabel(t.label)}
+              </th>
+            ))}
+            <th scope="col" className="n">
+              Fitted
+            </th>
+            <th scope="col" className="n">
+              95% interval
+            </th>
+            <th scope="col" className="n">
+              Miss, σ
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {p.series.map((r) => (
+            <tr key={r.date} className={outsidePI(r) ? 'mf-row-out' : undefined}>
+              <th scope="row">{formatDay(r.date)}</th>
+              <td className="dim2">{r.regime ?? '—'}</td>
+              <td className="n">{fmtMove(r.y, unit)}</td>
+              {p.spec.terms.map((t) => (
+                <td key={t.id} className="n">
+                  {t.role === 'regressor' ? fmtMove(r.x[t.id], unit) : fmtNum(r.x[t.id], 3)}
+                </td>
+              ))}
+              <td className="n">{fmtMove(r.fitted, unit)}</td>
+              <td className="n">
+                {fmtMove(r.piLow, unit)} to {fmtMove(r.piHigh, unit)}
+              </td>
+              <td className="n">{r.stdResid != null ? signed(r.stdResid, 2) : '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ---------- right rail ----------
+
+export function ModelRail({ result, unit, name, sample, onInspect }: { result: StudyResult; unit: Unit; name: string; sample: boolean; onInspect: () => void }) {
+  const p = result.payload as ModelPayload;
+  const eq = equation(p);
+  const v = result.verdict ? VERDICT[result.verdict] : null;
+  const note = comparisonNote(p);
+  const [copied, setCopied] = useState(false);
+  const qOf = (label: string) => result.stats.find((s) => s.name === label)?.q ?? null;
+  const exportCsv = () => {
+    const blob = new Blob([modelCsv(p)], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `lattice-model-${result.params.y ?? 'fit'}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  return (
+    <aside className="mr" aria-label="Model summary">
+      <div className="mr-head">
+        <div>
+          <h2>
+            {name} {sample && <span className="tag-sample">sample</span>}
+          </h2>
+          <p>{estimatorWords(p)}</p>
+        </div>
+        {v && <span className={`pill ${v.tone === 'pos' ? 'pill-sig' : v.tone === 'warn' ? 'pill-warn' : 'pill-ns'}`}>{v.label}</span>}
+      </div>
+      <div className="mr-eq" aria-label="Model equation">
+        <i>{eq.y}</i> = <i>α</i>
+        {eq.parts.map((x) => (
+          <span key={x.symbol}>
+            {' '}
+            + <i className="mr-sym">{x.symbol}</i>·{x.interaction ? `(${x.name})` : x.name}
+          </span>
+        ))}{' '}
+        + <i>error</i>
+      </div>
+
+      <section>
+        <h3>Coefficients</h3>
+        <table className="mt mr-table">
+          <thead>
+            <tr>
+              <th scope="col" style={{ width: '24%' }}>
+                Term
+              </th>
+              <th scope="col" className="n" style={{ width: '14%' }}>
+                Est.
+              </th>
+              <th scope="col" className="n mr-opt" style={{ width: '12%' }}>
+                SE
+              </th>
+              <th scope="col" className="n mr-opt" style={{ width: '11%' }}>
+                t
+              </th>
+              <th scope="col" className="n" style={{ width: '14%' }}>
+                p
+              </th>
+              <th scope="col" className="n" style={{ width: '24%' }}>
+                95% CI
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {p.coefficients.map((c, i) => {
+              const q = qOf(c.label);
+              const sig = c.term !== 'intercept' && (q ?? c.p) < 0.05;
+              return (
+                <tr key={c.term}>
+                  <th scope="row" title={c.label}>
+                    <i className="mr-sym">{symbolOf(i)}</i> {c.term === 'intercept' ? 'constant' : termLabel(c.label)}
+                  </th>
+                  <td className="n">{signed(c.estimate)}</td>
+                  <td className="n mr-opt">{fmtNum(c.se, 3)}</td>
+                  <td className="n mr-opt">{fmtNum(c.t, 2)}</td>
+                  <td className={`n${sig ? ' mr-sig' : ''}`} title={q != null ? `q ${fmtP(q)} after adjusting for the other slopes` : undefined}>
+                    {fmtP(c.p)}
+                  </td>
+                  <td className="n dim2">
+                    [{signed(c.ciLow, 2)}, {signed(c.ciHigh, 2)}]
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className="mr-note">{p.finding}</p>
+      </section>
+
+      <section>
+        <h3>Fit</h3>
+        <div className="mr-fit">
+          <div>
+            <span>Rows</span>
+            <b>{p.fit.n}</b>
+          </div>
+          <div>
+            <span>R²</span>
+            <b>{p.fit.r2.toFixed(3)}</b>
+          </div>
+          <div>
+            <span>Adjusted R²</span>
+            <b>{p.fit.adjR2.toFixed(3)}</b>
+          </div>
+          <div title="The typical size of a miss">
+            <span>Typical miss</span>
+            <b>{fmtMove(p.fit.sigma, unit).replace('+', '')}</b>
+          </div>
+          <div title="Lower is better; compare only models fitted on the same rows">
+            <span>AIC</span>
+            <b>{p.fit.aic.toFixed(1)}</b>
+          </div>
+          <div title="Like AIC, with a larger penalty per term">
+            <span>BIC</span>
+            <b>{p.fit.bic.toFixed(1)}</b>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h3>Diagnostics and robustness</h3>
+        <table className="mt mr-table mr-diag">
+          <colgroup>
+            <col style={{ width: '52%' }} />
+            <col />
+            <col />
+            <col style={{ width: '22%' }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col">Check</th>
+              <th scope="col" className="n">
+                Stat.
+              </th>
+              <th scope="col" className="n">
+                p
+              </th>
+              <th scope="col" className="n">
+                Result
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {p.diagnostics.map((d) => {
+              const words = checkWords(d);
+              const res = checkResult(d);
+              return (
+                <tr key={d.id}>
+                  <th scope="row">
+                    {words.name}
+                    {words.asks && <small>{words.asks}</small>}
+                  </th>
+                  <td className="n">{checkStat(d, p)}</td>
+                  <td className="n">{d.p != null ? fmtP(d.p) : '—'}</td>
+                  <td className="n">
+                    <span className={`pill pill-${res.tone}`}>{res.text}</span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h3>Model comparison</h3>
+        <table className="mt mr-table">
+          <colgroup>
+            <col style={{ width: '46%' }} />
+            <col />
+            <col />
+            <col />
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col">Model</th>
+              <th scope="col" className="n">
+                R²
+              </th>
+              <th scope="col" className="n">
+                AIC
+              </th>
+              <th scope="col" className="n">
+                ΔAIC
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {p.comparison.map((c) => (
+              <tr key={c.model} className={c.deltaAic === 0 ? 'mr-best' : undefined}>
+                <th scope="row" title={c.terms.length ? c.terms.map((id) => termLabel(p.spec.terms.find((t) => t.id === id)?.label ?? id)).join(' + ') : 'No terms'}>
+                  {c.model}
+                </th>
+                <td className="n">{c.r2.toFixed(3)}</td>
+                <td className="n">{c.aic.toFixed(1)}</td>
+                <td className="n">{`+${c.deltaAic.toFixed(2)}`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {note && <p className="mr-note">{note}</p>}
+      </section>
+
+      <div className="mr-actions">
+        <button
+          type="button"
+          className="wb-ctl"
+          disabled={!result.pythonSnippet}
+          onClick={() => {
+            if (!result.pythonSnippet) return;
+            void navigator.clipboard?.writeText(result.pythonSnippet).then(() => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1500);
+            });
+          }}
+        >
+          {copied ? 'Copied' : 'Copy as Python'}
+        </button>
+        <button type="button" className="wb-ctl" onClick={exportCsv}>
+          Export CSV
+        </button>
+        <button type="button" className="wb-ctl" onClick={onInspect}>
+          How this was computed
+        </button>
+      </div>
+    </aside>
+  );
+}
