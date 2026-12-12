@@ -2,6 +2,7 @@
 
 import type { Instrument, Placement, Provenance, Series, StudyResult } from '@contracts';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError, type Range } from '@/lib/api';
 import { createHoverStore } from '@/lib/bottomTabs';
@@ -14,6 +15,7 @@ import { watchField } from '@/lib/sidebar';
 import { currentPair, DEFAULT_ITEMS, seriesKey, studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
 import { AnalysisCatalogue } from './AnalysisCatalogue';
 import { AppShell } from './AppShell';
+import { useWorkspaceList } from './WorkspaceSwitcher';
 import { CommandBar } from './CommandBar';
 import { StudyTree, Watchlist, type TreeRow } from './Sidebar';
 import { LensPanel, type LensTab } from './LensPanel';
@@ -64,7 +66,12 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   }, []);
 
   const reg = registry.status === 'ok' ? registry.value : null;
-  const { doc, dispatch, reset, restored, storageError } = useWorkspace(workspaceId, reg);
+  // BL-10: which workspace this is. The list lives in localStorage, so a workspace of your own is known after mount.
+  const list = useWorkspaceList();
+  const entry = list.find((w) => w.id === workspaceId) ?? null;
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const { doc, dispatch, reset, restored, storageError } = useWorkspace(workspaceId, entry?.name ?? workspaceId, entry ? reg : null);
   const selection = doc?.selection ?? null;
 
   const symbol = useCallback((id: unknown) => instruments.find((i) => i.id === id)?.symbol ?? String(id ?? '—'), [instruments]);
@@ -251,6 +258,15 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
       <div className="state error">
         Could not load the study catalogue. {registry.error}
         <div className="muted small">Is the API running on {process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'}?</div>
+      </div>,
+    );
+  if (!entry && mounted)
+    return shell(
+      <div className="state">
+        There is no workspace called “{workspaceId}” in this browser.
+        <div className="muted small">
+          Workspaces are saved in the browser they were made in. <Link href="/app">Open Macro liquidity</Link> or make a new one with ＋.
+        </div>
       </div>,
     );
   if (!doc) return shell(<div className="state">Opening the workspace…</div>);

@@ -9,17 +9,7 @@ import { api, describeError } from '@/lib/api';
 import { anySample, hasCoinGecko, latestAsOf, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
 import { formatClock } from '@/lib/time';
 import { useProvenance } from './ProvenanceProvider';
-
-export interface WorkspaceTab {
-  id: string;
-  label: string;
-  href?: string; // absent: not built yet, shown disabled
-}
-
-const WORKSPACES: WorkspaceTab[] = [
-  { id: 'macro', label: 'Macro liquidity', href: '/app' },
-  { id: 'onchain', label: 'On-chain Solana' },
-];
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 function Logo() {
   return (
@@ -32,27 +22,6 @@ function Logo() {
       </svg>
       Lattice
     </Link>
-  );
-}
-
-function WorkspaceTabs({ active }: { active?: string }) {
-  return (
-    <nav aria-label="Workspaces" className="ws-tabs">
-      {WORKSPACES.map((w) =>
-        w.href ? (
-          <Link key={w.id} href={w.href} className="ws-tab" aria-current={active === w.id ? 'page' : undefined}>
-            {w.label}
-          </Link>
-        ) : (
-          <button key={w.id} type="button" className="ws-tab" disabled title="Not built yet">
-            {w.label}
-          </button>
-        ),
-      )}
-      <button type="button" className="ws-tab ws-add" aria-label="New workspace" disabled title="Not built yet">
-        +
-      </button>
-    </nav>
   );
 }
 
@@ -165,7 +134,7 @@ export function AppShell({
     <div className="shell">
       <header className="header">
         <Logo />
-        <WorkspaceTabs active={workspace} />
+        <WorkspaceSwitcher active={workspace} />
         {commandBar ?? <CommandBarPlaceholder />}
         <Link href="/lab" className="btn-lab" aria-current={path === '/lab' ? 'page' : undefined}>
           Hypothesis lab

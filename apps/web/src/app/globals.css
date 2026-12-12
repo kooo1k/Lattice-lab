@@ -322,3 +322,21 @@ th { color: var(--dim); font-weight: 400; }
 .chev { color: var(--dim); flex: none; transition: transform 0.12s; }
 .chev.open { transform: rotate(90deg); }
 .side-head .tag-sample { margin-left: 6px; }
+
+/* Workspace switcher (BL-10) */
+.ws-tabs { align-items: center; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ws-tab-wrap { position: relative; display: inline-flex; align-items: center; flex: none; }
+.ws-tab { white-space: nowrap; }
+.ws-tab-wrap .ws-del {
+  position: absolute; right: 1px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; line-height: 13px; padding: 0;
+  border-radius: 3px; border: 0; background: #2a3440; color: var(--muted); font-size: 11px; cursor: pointer; opacity: 0;
+}
+.ws-tab-wrap:not(:has(.ws-del)) .ws-tab { padding-right: 10px; }
+.ws-tab-wrap:has(.ws-del) .ws-tab { padding-right: 20px; }
+.ws-tab-wrap:hover .ws-del, .ws-tab-wrap .ws-del:focus-visible, .ws-tab-wrap.active .ws-del { opacity: 1; }
+.ws-del:hover { color: var(--text); background: #5a2b2b; }
+.ws-name-input {
+  width: 150px; height: 26px; background: #121920; border: 1px solid var(--blue); border-radius: 5px; color: var(--text);
+  padding: 0 8px; font-size: 12px; font-family: inherit; flex: none;
+}
+.ws-error { color: var(--orange-soft); white-space: nowrap; }

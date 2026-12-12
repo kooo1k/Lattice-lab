@@ -65,8 +65,8 @@ export function refFromDef(def: StudyDef, params = defaultParams(def)): StudyRef
 }
 
 /**
- * What the macro-liquidity workspace opens with (DEMO.md 0:15–1:15). A study uses the catalogue's placement and
- * default params when GET /studies lists it; otherwise the placement and params given here. POST /studies/run
+ * What the macro-liquidity workspace opens with (DEMO.md 0:15–1:15). A study GET /studies lists uses the
+ * catalogue's placement and default params, overridden by any params given here; otherwise what is given here. POST /studies/run
  * also serves studies the catalogue does not list (regime shading and the lenses are fixture-backed for now).
  */
 export type DefaultItem =
@@ -94,9 +94,10 @@ export const DEFAULT_WATCHLIST: readonly string[] = ['btc', 'eth', 'sol', 'nvdax
 export function defaultItemRef(d: DefaultItem, reg: Registry): ItemRef {
   if (d.source === 'series') return { ...d, key: seriesKey(d.instrumentId, d.field, d.freq) };
   const def = reg.byId.get(d.studyId);
-  if (def) return refFromDef(def);
-  const params = d.params ?? {};
-  return { key: studyKey(d.studyId, params), source: 'study', studyId: d.studyId, placement: d.placement, params };
+  // The catalogue's placement and default params, with the params given here on top.
+  const params = { ...(def ? defaultParams(def) : {}), ...(d.params ?? {}) };
+  const placement = def?.placement ?? d.placement;
+  return { key: studyKey(d.studyId, params), source: 'study', studyId: d.studyId, placement, params };
 }
 
 export function defaultWorkspace(reg: Registry, id = 'macro', name = 'Macro liquidity', spec: readonly DefaultItem[] = DEFAULT_ITEMS): WorkspaceDoc {
