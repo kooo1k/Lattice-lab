@@ -9,6 +9,7 @@ import { fmtCi, fmtNum, fmtP } from '@/lib/format';
 import { explain, headline, pythonWithContext, question, seriesGlance, sourceName, type LooseStat } from '@/lib/inspector';
 import { formatClock, formatDay } from '@/lib/time';
 import { NumberView } from './NumberView';
+import { State } from './State';
 import { VerdictBadge } from './StudyResultView';
 
 export type InspectTarget =
@@ -27,12 +28,14 @@ export function Inspector({
   onLayer,
   onClose,
   symbol,
+  onRetry,
 }: {
   target: InspectTarget;
   layer: Layer;
   onLayer: (l: Layer) => void;
   onClose: () => void;
   symbol: (id: string) => string;
+  onRetry?: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -81,11 +84,15 @@ export function Inspector({
         ))}
       </div>
       <div id="insp-panel" role="tabpanel" aria-labelledby={`insp-tab-${layer}`} className="insp-body">
-        {target.kind === 'loading' && <div className="muted">Running… the result appears here when the API returns it.</div>}
+        {target.kind === 'loading' && <State compact kind="loading" title="Running…">The result appears here when the API returns it.</State>}
         {target.kind === 'error' && (
-          <div className="state-inline error">
-            The API could not run this{target.studyId ? ` (${target.studyId})` : ''}.<div className="mono small">{target.error}</div>
-          </div>
+          <State
+            compact
+            kind="error"
+            title={`The API could not run this${target.studyId ? ` (${target.studyId})` : ''}`}
+            error={target.error}
+            action={onRetry ? { label: 'Retry', onClick: onRetry } : undefined}
+          />
         )}
         {target.kind === 'study' && layer === 'glance' && <StudyGlance r={target.result} />}
         {target.kind === 'study' && layer === 'explain' && <StudyExplain r={target.result} symbol={symbol} />}

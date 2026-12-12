@@ -2,9 +2,9 @@
 
 import type { Instrument, Placement, Provenance, Series, StudyResult } from '@contracts';
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, describeError, type Range } from '@/lib/api';
+import { API_URL, api, describeError, type Range } from '@/lib/api';
+import { failureSummary } from '@/lib/states';
 import { createHoverStore } from '@/lib/bottomTabs';
 import { buildChartModel, seriesToPane, unionTimes, type ChartPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
 import type { Addable, Command, CommandContext } from '@/lib/command';
@@ -17,6 +17,7 @@ import { AnalysisCatalogue } from './AnalysisCatalogue';
 import { AppShell } from './AppShell';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 import { CommandBar } from './CommandBar';
+import { RetryButton, State } from './State';
 import { Inspector, type InspectTarget, type Layer } from './Inspector';
 import { StudyTree, Watchlist, type TreeRow } from './Sidebar';
 import { LensPanel, type LensTab } from './LensPanel';
@@ -47,23 +48,43 @@ function itemRange(item: ItemRef, selection: SelectedRange | null): Range {
 export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string }) {
   const [registry, setRegistry] = useState<Load<Registry>>({ status: 'loading' });
   const [instruments, setInstruments] = useState<Instrument[]>([]);
+  const [instrumentsError, setInstrumentsError] = useState<string | null>(null);
+  // UI-05: bumping these reloads the catalogue / instruments, or reruns items whose wanted range was cleared.
+  const [reloadMeta, setReloadMeta] = useState(0);
+  const [rerun, setRerun] = useState(0);
   const [runs, setRuns] = useState<Record<string, Run>>({});
   const wanted = useRef<Record<string, string>>({});
   const [catalogue, setCatalogue] = useState<{ open: boolean; category: CategoryFilter }>({ open: false, category: 'all' });
 
   useEffect(() => {
     let alive = true;
+    setRegistry((r) => (r.status === 'ok' ? r : { status: 'loading' }));
+    setInstrumentsError(null);
     api
       .studies()
       .then((defs) => alive && setRegistry({ status: 'ok', value: buildRegistry(defs) }))
       .catch((e) => alive && setRegistry({ status: 'error', error: describeError(e) }));
     api
       .instruments()
-      .then((xs) => alive && setInstruments(xs))
-      .catch(() => {});
+      .then((xs) => {
+        if (!alive) return;
+        setInstruments(xs);
+        if (!xs.length) setInstrumentsError('GET /instruments returned an empty list.');
+      })
+      .catch((e) => alive && setInstrumentsError(describeError(e)));
     return () => {
       alive = false;
     };
+  }, [reloadMeta]);
+  const reloadCatalogue = useCallback(() => setReloadMeta((n) => n + 1), []);
+  /** Run these items again (all failed ones when no keys are given). */
+  const retry = useCallback((keys?: string[]) => {
+    setRuns((r) => {
+      const list = keys ?? Object.keys(r).filter((k) => r[k]?.status === 'error');
+      for (const k of list) delete wanted.current[k];
+      return r;
+    });
+    setRerun((n) => n + 1);
   }, []);
 
   const reg = registry.status === 'ok' ? registry.value : null;
@@ -100,7 +121,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         if (wanted.current[item.key] === rk) setRuns((r) => ({ ...r, [item.key]: { status: 'error', error: describeError(e), rangeKey: rk } }));
       });
     }
-  }, [doc]);
+  }, [doc, rerun]);
 
   const items = useMemo(() => doc?.items ?? [], [doc]);
 
@@ -255,27 +276,59 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
     </AppShell>
   );
 
-  if (registry.status === 'loading') return shell(<div className="state">Loading the study catalogue…</div>);
+  if (registry.status === 'loading') return shell(<State kind="loading" title="Loading the study catalogue…" />);
   if (registry.status === 'error')
     return shell(
-      <div className="state error">
-        Could not load the study catalogue. {registry.error}
-        <div className="muted small">Is the API running on {process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'}?</div>
-      </div>,
+      <State kind="error" title="Could not load the study catalogue" error={registry.error} action={{ label: 'Retry', onClick: reloadCatalogue }}>
+        The workstation needs GET /studies from the API at {API_URL}.
+      </State>,
     );
   if (!entry && mounted)
     return shell(
-      <div className="state">
-        There is no workspace called “{workspaceId}” in this browser.
-        <div className="muted small">
-          Workspaces are saved in the browser they were made in. <Link href="/app">Open Macro liquidity</Link> or make a new one with ＋.
-        </div>
-      </div>,
+      <State
+        kind="empty"
+        title={`There is no workspace called “${workspaceId}” in this browser`}
+        action={[{ label: 'Open Macro liquidity', href: '/app' }]}
+      >
+        Workspaces are saved in the browser they were made in. Make a new one with ＋ in the header.
+      </State>,
     );
-  if (!doc) return shell(<div className="state">Opening the workspace…</div>);
+  if (!doc) return shell(<State kind="loading" title="Opening the workspace…" />);
 
   const r = registry.value;
   const pair = currentPair(doc);
+  const chartItems = items.filter((i) => i.placement === 'pane' || i.placement === 'overlay');
+  const paneItems = items.filter((i) => i.placement === 'pane');
+  const paneFailures = chartItems.filter((i) => runs[i.key]?.status === 'error');
+  const panesLoading = paneItems.filter((i) => (runs[i.key]?.status ?? 'loading') === 'loading');
+  const chartState =
+    model.length > 0 ? null : paneItems.length === 0 ? (
+      <State
+        kind="empty"
+        title="No panes on the chart"
+        action={[
+          { label: '＋ Add a pane', onClick: () => openCatalogue('time_series') },
+          { label: 'Reset workspace', onClick: reset },
+        ]}
+      >
+        Panes share one time axis: a price, a rolling beta, a correlation term structure. Add one, or use “pane” on a watchlist row.
+      </State>
+    ) : panesLoading.length > 0 ? (
+      <State kind="loading" title={`Loading ${panesLoading.length === 1 ? nameOf(panesLoading[0]) : `${panesLoading.length} panes`}…`} />
+    ) : paneFailures.length > 0 ? (
+      <State
+        kind="error"
+        title={paneItems.length === 1 ? `${nameOf(paneItems[0])} could not be loaded` : 'None of the panes could be loaded'}
+        error={(runs[paneFailures[0].key] as { error?: string }).error}
+        action={{ label: 'Retry', onClick: () => retry(paneFailures.map((i) => i.key)) }}
+      />
+    ) : (
+      <State kind="empty" title="The panes returned no points in this range">
+        Every pane answered, but with nothing to draw. Try another instrument with “use ETH”.
+      </State>
+    );
+  const failedCount = items.filter((i) => runs[i.key]?.status === 'error').length;
+  const failed = failureSummary(items.length, failedCount);
   const focusedItem = focus ? items.find((i) => i.key === focus) : undefined;
   const inspectTarget: InspectTarget | null = (() => {
     if (!focusedItem) return null;
@@ -324,6 +377,17 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
           ) : (
             <span className="muted">Drag across the chart to select a range · double-click clears</span>
           )}
+          {failed && (
+            <>
+              <span className="vsep" />
+              <span className="error" role="status">
+                {failed}
+              </span>
+              <button type="button" className="btn-ghost" onClick={() => retry()}>
+                Retry
+              </button>
+            </>
+          )}
           <span className="vsep" />
           <span className={storageError ? 'error' : 'muted'} title={storageError ?? 'Saved in this browser (localStorage) after every change'}>
             {storageError ? 'Not saved' : restored ? 'Restored' : 'Autosaved'}
@@ -348,10 +412,12 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             }}
             pinned={(inst) => items.some((i) => i.source === 'series' && i.instrumentId === inst.id)}
             onWatch={(id, on) => dispatch({ type: 'watch', instrumentId: id, on })}
+            instrumentsError={instrumentsError}
+            onRetryInstruments={reloadCatalogue}
           />
           <StudyTree
             items={items}
-            row={(i) => treeRow(i, nameOf(i), subOf(i), runs[i.key])}
+            row={(i) => ({ ...treeRow(i, nameOf(i), subOf(i), runs[i.key]), onRetry: () => retry([i.key]) })}
             focused={focus}
             onFocus={focusItem}
             onRemove={(key) => dispatch({ type: 'remove', key })}
@@ -360,6 +426,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
 
         <main className="center">
           <div className="chart-area">
+            {chartState ?? (
             <StackedChart
               panes={model}
               selection={selection}
@@ -368,6 +435,13 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
               stretch={doc.layout.paneStretch}
               onStretchChange={onStretch}
             />
+            )}
+            {chartState == null && paneFailures.length > 0 && (
+              <div className="chart-banner" role="alert">
+                {paneFailures.length === 1 ? `${nameOf(paneFailures[0])} failed to load.` : `${paneFailures.length} panes or overlays failed to load.`}{' '}
+                <RetryButton onRetry={() => retry(paneFailures.map((i) => i.key))} />
+              </div>
+            )}
           </div>
           <BottomPanel
             tab={doc.layout.bottomTab}
@@ -380,6 +454,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             hover={hover}
             fallbackT={selection?.to ?? lastT}
             cleaning={cleaning}
+            onRetry={(key) => retry([key])}
             onInspect={(res) => {
               const hit = items.find((i) => {
                 const run = runs[i.key];
@@ -391,7 +466,14 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         </main>
 
         {inspectTarget ? (
-          <Inspector target={inspectTarget} layer={layer} onLayer={setLayer} onClose={closeInspector} symbol={(id) => symbol(id)} />
+          <Inspector
+            target={inspectTarget}
+            layer={layer}
+            onLayer={setLayer}
+            onClose={closeInspector}
+            symbol={(id) => symbol(id)}
+            onRetry={focus ? () => retry([focus]) : undefined}
+          />
         ) : (
           <LensPanel
             tabs={lensTabs}
@@ -399,6 +481,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             onTab={(key) => dispatch({ type: 'lensTab', key })}
             onAdd={() => openCatalogue('lens')}
             onInspect={focusItem}
+            onRetry={(key) => retry([key])}
             selected={selection != null}
           />
         )}

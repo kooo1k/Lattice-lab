@@ -10,6 +10,7 @@ import { studyTree, watchField, type TreeNode } from '@/lib/sidebar';
 import { formatDay, lastDays } from '@/lib/time';
 import type { ItemRef } from '@/lib/workspace';
 import { useReportProvenance } from './ProvenanceProvider';
+import { RetryButton, State } from './State';
 
 // ---------- watchlist ----------
 
@@ -95,6 +96,8 @@ export function Watchlist({
   onPin,
   onWatch,
   pinned,
+  instrumentsError,
+  onRetryInstruments,
 }: {
   ids: readonly string[];
   instruments: readonly Instrument[];
@@ -104,6 +107,9 @@ export function Watchlist({
   onPin: (inst: Instrument) => void;
   onWatch: (id: string, on: boolean) => void;
   pinned: (inst: Instrument) => boolean;
+  /** GET /instruments failed (or was empty). */
+  instrumentsError?: string | null;
+  onRetryInstruments?: () => void;
 }) {
   const loads = useWatchSeries(ids, instruments);
   const provs = useMemo(
@@ -123,10 +129,20 @@ export function Watchlist({
           </span>
         )}
       </div>
-      {instruments.length === 0 ? (
-        <div className="muted small pad">Loading instruments…</div>
+      {instrumentsError && instruments.length === 0 ? (
+        <State
+          compact
+          kind="error"
+          title="Could not load instruments"
+          error={instrumentsError}
+          action={onRetryInstruments ? { label: 'Retry', onClick: onRetryInstruments } : undefined}
+        />
+      ) : instruments.length === 0 ? (
+        <State compact kind="loading" title="Loading instruments…" />
       ) : ids.length === 0 ? (
-        <div className="muted small pad">Nothing watched. Pick an instrument below, or type “watch SOL”.</div>
+        <State compact kind="empty" title="Nothing watched">
+          Pick an instrument below, or type “watch SOL” in the command bar.
+        </State>
       ) : (
         <ul className="watch-list">
           {ids.map((id) => {
@@ -212,6 +228,7 @@ export interface TreeRow {
   name: string;
   sub: string;
   badge?: React.ReactNode;
+  onRetry?: () => void;
 }
 
 export function StudyTree({
@@ -235,7 +252,9 @@ export function StudyTree({
     return (
       <section className="side-section" aria-label="Active studies">
         <div className="side-head">Active studies</div>
-        <div className="muted small pad">Nothing in this workspace yet. Use ＋ Analysis or the command bar, or Reset for the default studies.</div>
+        <State compact kind="empty" title="Nothing in this workspace yet">
+          Use ＋ Analysis or the command bar, or Reset for the default studies.
+        </State>
       </section>
     );
 
@@ -326,6 +345,7 @@ export function StudyTree({
           <span className="study-name">{r.name}</span>
           {r.status === 'loading' && <span className="muted small">running…</span>}
           {r.status === 'error' && <span className="tag-error">error</span>}
+          {r.status === 'error' && r.onRetry && <RetryButton onRetry={r.onRetry} />}
           {r.badge}
           <button
             type="button"

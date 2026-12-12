@@ -9,6 +9,8 @@ import { fmtNum } from '@/lib/format';
 import { SOURCE_LABEL } from '@/lib/provenance';
 import { formatClock, formatDay, type Sec } from '@/lib/time';
 import { BOTTOM_TABS, type BottomTab } from '@/lib/workspace';
+import { stateHint } from '@/lib/states';
+import { RetryButton, State } from './State';
 import { TestRow } from './StudyResultView';
 
 const TAB_LABEL: Record<BottomTab, string> = { tests: 'Tests', data: 'Data window', cleaning: 'Cleaning log' };
@@ -21,6 +23,7 @@ export function BottomPanel({
   hasTests,
   selected,
   onInspect,
+  onRetry,
   model,
   hover,
   fallbackT,
@@ -33,6 +36,7 @@ export function BottomPanel({
   hasTests: boolean;
   selected: boolean;
   onInspect?: (r: StudyResult) => void;
+  onRetry?: (key: string) => void;
   model: ChartPane[];
   hover: HoverStore;
   /** Time the Data window shows when the pointer is off the chart. */
@@ -68,7 +72,7 @@ export function BottomPanel({
         </span>
       </div>
       <div id="bottom-tabpanel" role="tabpanel" aria-labelledby={`bottom-tab-${tab}`} className="bottom-body">
-        {tab === 'tests' && <TestsTab tests={tests} errors={testErrors} hasTests={hasTests} onInspect={onInspect} />}
+        {tab === 'tests' && <TestsTab tests={tests} errors={testErrors} hasTests={hasTests} selected={selected} onInspect={onInspect} onRetry={onRetry} />}
         {tab === 'data' && <DataWindow model={model} hover={hover} fallbackT={fallbackT} />}
         {tab === 'cleaning' && <CleaningLog log={log} />}
       </div>
@@ -80,14 +84,23 @@ function TestsTab({
   tests,
   errors,
   hasTests,
+  selected,
   onInspect,
+  onRetry,
 }: {
   tests: (StudyResult & { payload: TestPayload })[];
   errors: { key: string; id: string; error: string }[];
   hasTests: boolean;
+  selected: boolean;
   onInspect?: (r: StudyResult) => void;
+  onRetry?: (key: string) => void;
 }) {
-  if (!hasTests) return <div className="muted small pad">No tests in this workspace. Add one from ＋ Analysis › Statistical tests.</div>;
+  if (!hasTests)
+    return (
+      <State compact kind="empty" title="No tests in this workspace">
+        Add one from ＋ Analysis › Statistical tests, or type “test granger” in the command bar.
+      </State>
+    );
   return (
     <div role="table" className="tests">
       <div className="test-row mono head" role="row">
@@ -107,10 +120,17 @@ function TestsTab({
           <span role="cell">{e.id}</span>
           <span role="cell" className="span-rest">
             {e.error}
+            {stateHint(e.error) && <span className="sans muted"> · {stateHint(e.error)}</span>}
+            {onRetry && (
+              <>
+                {' '}
+                <RetryButton onRetry={() => onRetry(e.key)} />
+              </>
+            )}
           </span>
         </div>
       ))}
-      {tests.length === 0 && errors.length === 0 && <div className="muted small pad">Running tests…</div>}
+      {tests.length === 0 && errors.length === 0 && <State compact kind="loading" title={`Running tests${selected ? ' on the selected range' : ''}…`} />}
     </div>
   );
 }

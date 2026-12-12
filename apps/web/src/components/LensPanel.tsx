@@ -6,6 +6,7 @@ import { formatDay } from '@/lib/time';
 import { useState } from 'react';
 import { LensPlot } from './LensPlot';
 import { NumberView } from './NumberView';
+import { State } from './State';
 import { ProvenanceLine, StatList, VerdictBadge } from './StudyResultView';
 
 export type LensRun = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
@@ -22,6 +23,7 @@ export function LensPanel({
   onTab,
   onAdd,
   onInspect,
+  onRetry,
   selected,
 }: {
   tabs: LensTab[];
@@ -29,6 +31,7 @@ export function LensPanel({
   onTab: (key: string) => void;
   onAdd: () => void;
   onInspect?: (key: string) => void;
+  onRetry?: (key: string) => void;
   /** True when a range is selected on the chart. */
   selected: boolean;
 }) {
@@ -58,28 +61,27 @@ export function LensPanel({
       </div>
       <div id="lens-tabpanel" role="tabpanel" aria-labelledby={tab ? `lens-tab-${tab.key}` : undefined} className="lens-body-wrap">
         {!tab && (
-          <div className="lens-empty muted">
-            No lens yet. Lenses show a view of the selected range: scatter, distribution, 3D surface, eigenvalues, heatmap.
-            <button type="button" className="btn-ghost" onClick={onAdd}>
-              Add a lens
-            </button>
-          </div>
+          <State kind="empty" title="No lens yet" action={{ label: '＋ Add a lens', onClick: onAdd }}>
+            Lenses show a view of the selected range: scatter, distribution, 3D surface, eigenvalues, heatmap.
+          </State>
         )}
-        {tab?.run.status === 'loading' && <div className="lens-empty muted">Computing {tab.name} {selected ? 'on the selected range' : ''}…</div>}
-        {tab?.run.status === 'error' && <LensError message={tab.run.error} />}
+        {tab?.run.status === 'loading' && <State kind="loading" title={`Computing ${tab.name}${selected ? ' on the selected range' : ''}…`} />}
+        {tab?.run.status === 'error' && <LensError message={tab.run.error} name={tab.name} onRetry={onRetry ? () => onRetry(tab.key) : undefined} />}
         {tab?.run.status === 'ok' && <LensResult result={tab.run.result} selected={selected} onInspect={onInspect ? () => onInspect(tab.key) : undefined} />}
       </div>
     </aside>
   );
 }
 
-function LensError({ message }: { message: string }) {
+function LensError({ message, name, onRetry }: { message: string; name: string; onRetry?: () => void }) {
   const insufficient = message.includes('insufficient_data');
   return (
-    <div className="lens-error">
-      {insufficient ? 'Not enough data in the selected range for this lens. Select a longer range. ' : 'This lens failed. '}
-      <span className="mono small">{message}</span>
-    </div>
+    <State
+      kind="error"
+      title={insufficient ? 'Not enough data in this range' : `${name} could not be computed`}
+      error={message}
+      action={onRetry && !insufficient ? { label: 'Retry', onClick: onRetry } : undefined}
+    />
   );
 }
 
