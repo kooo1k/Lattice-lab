@@ -1,5 +1,18 @@
 # Weekend-gap hourly context integration
 
+## PF-03: exposure X-ray
+
+`exposure_xray` requires `params.weights={asset_key: signed_weight}` summing to
+one, a comma-separated `params.factors`, optional `params.groups={asset: label}`,
+and aligned `ctx.inputs` for every asset return and factor. Asset and factor
+keys must be separate. Include a cash return input with an explicit weight if
+cash is held; the model does not invent a zero cash return or discard unpriced
+holdings. Current weights are held fixed through the selected history, so this
+is a look-through risk estimate rather than reconstructed historical wallet P&L.
+Group regression covariance includes correlated holding residuals. The table's
+BH family covers every displayed holding/group/portfolio factor loading. Variance
+shares repeat across factor rows: count each holding once when aggregating them.
+
 ## QE-28: portfolio exposure regression
 
 `portfolio_exposure` takes `ctx.inputs['portfolio']` (or `params.y` target key)
