@@ -64,8 +64,8 @@ export interface OverlaySource {
   provenance?: Provenance[];
 }
 
-export const PRIMARY_COLORS = ['#4C8DFF', '#E6E9EC', '#9CC3FF', '#5DCAA5', '#C9D0D7'];
-export const COMPARE_COLOR = '#F5C46B';
+export const PRIMARY_COLORS = ['#5aa9ff', '#e6eaf0', '#8cc4ff', '#34d399', '#a3acba'];
+export const COMPARE_COLOR = '#ffcb7a';
 
 /** Ascending, unique times, finite values only (Lightweight Charts rejects anything else). Last value wins on duplicate times. */
 export function toPoints(points: readonly Point[] | null | undefined): ChartPoint[] {
