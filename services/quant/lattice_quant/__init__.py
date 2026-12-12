@@ -12,3 +12,4 @@ from lattice_quant import regimes as regimes
 from lattice_quant import change_points as change_points
 from lattice_quant import regime_conditional as regime_conditional
 from lattice_quant import edges as edges
+from lattice_quant import graph_lenses as graph_lenses

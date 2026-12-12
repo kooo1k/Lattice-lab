@@ -1,0 +1,37 @@
+# Weekend-gap hourly context integration
+
+The quant engine and DA-28 extraction are implemented. The shared API evaluator
+currently fetches every instrument at `freq="1d"` and converts it to daily
+changes. `weekend_gap` needs raw intraday prices, so this generic path cannot
+evaluate it. Feeding daily changes into the model correctly fails validation.
+
+The required API-owner change is a `weekend_gap` branch at the beginning of
+`StudyEvaluator._build_context` in `services/api/app/studies.py`:
+
+```python
+if model.definition.id == "weekend_gap":
+    asset = str(params["asset"])
+    series = provider.load_or_fetch_series(
+        asset, field="price", freq="1h", start=start_dt, end=end_dt,
+    )
+    prices = pd.Series(
+        [value for _, value in series.points],
+        index=pd.to_datetime([stamp for stamp, _ in series.points], utc=True),
+        dtype=float,
+    )
+    return ModelContext(
+        inputs={asset: prices}, params=params,
+        range_from=range_from_iso, range_to=range_to_iso,
+        provenance=[series.provenance],
+    )
+```
+
+The existing API test that uses `weekend_gap` as an *unimplemented* fixture
+fallback should then verify the computed hourly result instead: 14 complete
+weekends on the recorded 100-day NVDAx snapshot, six held-out forecasts,
+`conditional` verdict, CoinGecko source provenance and nonempty bootstrap CIs.
+DA-28 calendar/fallback behaviour is covered in the quant reference tests.
+
+Universe jobs operate on every series supplied in ModelContext. The generic API
+can bind the default x/y pair; a larger universe requires the API owner to load
+all requested `params.series` members before calling the same quant job.

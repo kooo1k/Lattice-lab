@@ -82,3 +82,82 @@ statsmodels CUSUM/VAR/ADF/Engle-Granger, per-origin statsmodels forecasts,
 Clark-West HAC inference, exhaustive NumPy circular shifts, textbook z-scores,
 SciPy ECDF and exact beta-distribution interval bounds. Every new registry entry
 has contract, provenance, range/future-exclusion and two-second runtime checks.
+
+## Demo models and universe analysis
+
+`weekend_gap` (HL-07) accepts raw positive intraday tokenized prices keyed by
+`params.asset` (default `nvdax`), with unchanged source provenance. It calls DA-28
+`extract_monday_open_windows` directly: ET/DST and NYSE holidays are respected.
+The pre-open observation is strictly before 09:30 ET; the opening target is
+09:35 ET, with DA-28's first-observation fallback up to 10:05 ET. Pure hourly data
+normally supplies 10:00 ET, explicitly labelled as a fallback. No model fetches
+prices or reads files. Models need `services/data` on PYTHONPATH for this adapter.
+
+Weekend x and Monday y are simple returns relative to the same Friday close.
+Because that creates mechanical overlap, the inferential null is **beta=1**,
+not beta=0. Expanding forecasts use current pre-open x and only earlier weekend
+targets. The benchmark holds the pre-open price unchanged (`predicted y=x`).
+Stats report beta, paired stationary-bootstrap 95% beta CI, held-out MSE gain
+and its block-bootstrap CI, a one-sided HAC gain p-value, an exhaustive
+circular-shift placebo against incremental gaps (`y-x`), and a directional hit
+rate for the remaining pre-open-to-open move. Bootstrap: 399 draws, seed 0,
+expected block length 3. At least 12 complete weekends and 4 held-out weekends
+are needed to run. Strong/weak inference additionally needs 30 complete and
+12 held-out weekends, positive lower gain CI, beta CI excluding 1, and all three
+prespecified checks passing the shared verdict threshold. The 100-day DA-28
+snapshot has 14 weekends and returns `conditional`. Data by CoinGecko API.
+
+QE-29 centralizes finite [0,1] p/q validation, exact significance thresholds,
+effect/adequacy/stability gates, conjunction of prespecified evidence checks,
+and BH adjustment over complete supplied families. Missing tests do not become
+significant; invalid uncertainty raises an error.
+
+QE-15 registers `regime_shading`: three-state statsmodels MarkovRegression on
+mean-centered, scaled supplied returns, switching variance and deterministic
+persistent-transition initialization. States are ordered calm/normal/stressed
+by fitted variance. Smoothed probabilities are **retrospective**. Intervals are
+conditional Gaussian chi-square approximations, not full latent-state parameter
+intervals. Nonconvergence returns `unstable`; otherwise descriptive classification
+is `conditional`. At least 90 selected observations are required.
+
+QE-16 registers `volatility_change_points`: PELT on normalized squared returns,
+default min segment 30, jump 5 and penalty `3 log(n)`. Marker locations minimize
+penalized within-segment SSR; their individual significance is not established.
+Separate global squared-return CUSUM p/q tests instability.
+
+QE-18 registers `regime_scatter` and `regime_conditional`: state intercepts and
+slopes in one interaction regression, Bartlett HAC covariance, two-restriction
+equal-slopes Wald test, and BH across the three slope tests. Each state needs
+10 observations and a full-rank predictor. Optional `ctx.inputs['state']` contains
+independently specified aligned codes 0,1,2; otherwise fitted Markov assignments
+are used and inference remains `conditional`, since the states depend on Y.
+The plotted slope and reported slope use exactly the same estimate and CI.
+The one-time synthetic stressed-beta fixture correction is -0.41, CI [-0.55,-0.26].
+
+GR-01 `rolling_edges(frame, windows=(30,60,120))` computes one correlation per
+unordered pair and OLS slopes in both directions for every supplied universe
+member. Windows are **observation counts**. Correlations use a delta-method
+influence; slopes use OLS influence. Both have Bartlett HAC normal uncertainty
+and n/(n-2) covariance correction. At each timestamp BH covers every defined
+pair/horizon correlation; a separate family covers every directed beta/horizon.
+It does not first select promising edges or use future timestamps in past q-values.
+Constant rolling windows raise an explicit error. The `pairwise_edges` lens
+returns the latest rows as a table with estimates, intervals, p and q.
+
+GR-02 registers `corr_surface`, `corr_heatmap` and `eigen_spectrum`. Surface
+values are signed correlations, with complete common horizon history; the
+heatmap is symmetric and flags q<0.05 off-diagonal entries. Stats preserve the
+underlying full-universe family q-values. The eigen lens uses correlation-matrix
+eigenvalues, MP upper edge `(1+sqrt(assets/(n-1)))^2`, and a paired stationary-
+bootstrap largest-eigenvalue interval (399 draws, seed 0, mean block 5).
+MP is an iid-noise asymptotic reference; there is no invented eigenvalue p/q,
+and its verdict remains `conditional`. The default universe is all supplied
+context inputs; optional comma-separated `params.series` selects a subset.
+
+Full Python validation includes the API/data packages:
+
+```powershell
+$env:PYTHONPATH="contracts/python;services/quant;services/data;services/api"
+.venv/Scripts/python.exe -m pytest -q services -p no:cacheprovider
+.venv/Scripts/ruff.exe check services contracts scripts
+```
