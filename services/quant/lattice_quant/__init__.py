@@ -15,3 +15,4 @@ from lattice_quant import edges as edges
 from lattice_quant import graph_lenses as graph_lenses
 from lattice_quant import pool_depth as pool_depth
 from lattice_quant import exit_liquidity as exit_liquidity
+from lattice_quant import exposure as exposure

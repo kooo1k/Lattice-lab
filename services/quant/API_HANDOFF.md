@@ -1,5 +1,17 @@
 # Weekend-gap hourly context integration
 
+## QE-28: portfolio exposure regression
+
+`portfolio_exposure` takes `ctx.inputs['portfolio']` (or `params.y` target key)
+and one aligned Series per factor. `params.factors` is a comma-separated factor
+key list, default all other inputs. Supply returns for the portfolio and explicit
+factor changes/returns in the desired units; the model never transforms prices.
+There must be at least max(30, factor count + 10) aligned finite UTC observations
+and a full-rank factor design. Include all holding/price/factor provenance.
+The API must construct the portfolio return series and load **every requested
+factor**, rather than binding only a y instrument. Output is a table of alpha,
+factor loadings, HAC intervals, p/q, plus joint-factor evidence and in-sample R².
+
 ## PF-05: exit liquidity
 
 `exit_liquidity` needs `params.holdings=[{asset, amount, pool, quote_usd}, ...]`,
