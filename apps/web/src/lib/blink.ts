@@ -8,10 +8,21 @@ export function actionUrlOf(blinkUrl: string | null | undefined): string | null 
   try {
     const u = new URL(blinkUrl);
     const raw = u.searchParams.get('action');
-    if (!raw) return u.protocol === 'solana-action:' ? blinkUrl.slice('solana-action:'.length) : null;
+    if (!raw) return u.protocol === 'solana-action:' ? httpUrl(blinkUrl.slice('solana-action:'.length)) : null;
     const target = raw.startsWith('solana-action:') ? raw.slice('solana-action:'.length) : raw;
     const t = new URL(target);
     return t.protocol === 'https:' || t.protocol === 'http:' ? t.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The URL when it is a plain web address (http or https), else null: links from the API are opened only then. */
+export function httpUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : null;
   } catch {
     return null;
   }
