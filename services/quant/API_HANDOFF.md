@@ -57,6 +57,9 @@ to `all`, `calm` or `stressed`. Drop terms made redundant by the selected
 filter. `params.estimator` is `OLS` or `HAC`, with
 `params.hacLags` the nonnegative Newey–West lag count. The default 30-row
 `params.rollingWindow` tracks the first main regressor when one is present.
+For a weekend gap model with at least 60 selected weekends, the standard
+window becomes one third of the sample rounded down, capped at 60. Other
+requested windows use a minimum of 20 weekends on those longer samples.
 
 The result serializes directly to the `model` payload in the shared contract.
 Study results expose input units in `params.seriesMetadata` as a JSON string,
