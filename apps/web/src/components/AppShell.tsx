@@ -174,7 +174,17 @@ function SampleBadge() {
 
 function StatusBar() {
   const provs = useProvenance();
-  if (provs.length === 0) return <footer className="statusbar" />;
+  const credit = (
+    <a className="sb-credit" href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener noreferrer">
+      Charts: TradingView Lightweight Charts
+    </a>
+  );
+  if (provs.length === 0)
+    return (
+      <footer className="statusbar">
+        <span className="sb-right">{credit}</span>
+      </footer>
+    );
   const cgFeeds = [...new Set(provs.filter((p) => p.source === 'coingecko').map(feedLabel))];
   const others = sourcesOf(provs)
     .filter((s) => s !== 'coingecko' && s !== 'derived')
@@ -195,6 +205,7 @@ function StatusBar() {
       <span className="sb-right">
         <StaleSummary />
         {anySample(provs) && <span>sample data</span>}
+        {credit}
       </span>
     </footer>
   );
@@ -215,14 +226,17 @@ function StaleSummary() {
 export function AppShell({
   workspace,
   commandBar,
+  scroll = false,
   children,
 }: {
   workspace?: string;
   commandBar?: ReactNode;
+  /** The page scrolls as one (the workstation); otherwise the shell fits the window and panels scroll inside. */
+  scroll?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className="shell">
+    <div className={scroll ? 'shell shell-scroll' : 'shell'}>
       <header className="header">
         <Logo />
         <div className="header-tabs">

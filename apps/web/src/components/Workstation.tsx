@@ -351,7 +351,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   );
   const commandBar = registry.status === 'ok' && doc ? <CommandBar ctx={cmdCtx} onRun={runCommands} /> : undefined;
   const shell = (body: React.ReactNode) => (
-    <AppShell workspace={workspaceId} commandBar={commandBar}>
+    <AppShell workspace={workspaceId} commandBar={commandBar} scroll>
       {body}
     </AppShell>
   );
@@ -412,8 +412,6 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const focusedItem = focus ? items.find((i) => i.key === focus) : undefined;
   const yName = fit.y ? symbol(fit.y) : '—';
   const modelName = modelIsSample ? 'Example model (offline)' : preset ? 'Weekend gap model' : `Model: ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`;
-  const yInst = instruments.find((i) => i.id === fit.y);
-  const unit = !modelIsSample && !preset && yInst?.assetClass === 'rate' ? 'bp' : 'pct';
   const inspectTarget: InspectTarget | null = (() => {
     if (focus === 'model' && modelResult) return { kind: 'study', name: modelName, result: modelResult };
     if (!focusedItem) return null;
@@ -569,7 +567,6 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
               onView={setCenterView}
               pools={onchain}
               result={modelResult}
-              unit={unit}
               state={
                 fit.run.status === 'idle' ? (
                   <State kind="empty" title="Pick an outcome and a driver to fit a model">
@@ -616,23 +613,26 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             ) : (
               <span className="dim">Drag across the chart to select a range · double-click clears</span>
             )}
+            {chartState == null && paneFailures.length > 0 && (
+              // A load error is a small status in the header, never a banner over the plot.
+              <span className="chart-status" role="status" title={paneFailures.map((i) => nameOf(i)).join(', ')}>
+                <span className="dot dot-down" aria-hidden="true" />
+                {paneFailures.length === 1 ? `${nameOf(paneFailures[0])} did not load` : `${paneFailures.length} panes or overlays did not load`}
+                <RetryButton onRetry={() => retry(paneFailures.map((i) => i.key))} />
+              </span>
+            )}
           </div>
           <div className="chart-area">
             {chartState ?? (
             <StackedChart
               panes={model}
+              height={Math.max(320, model.length * 190 + 30)}
               selection={selection}
               onSelect={onSelect}
               onHover={hover.set}
               stretch={doc.layout.paneStretch}
               onStretchChange={onStretch}
             />
-            )}
-            {chartState == null && paneFailures.length > 0 && (
-              <div className="chart-banner" role="alert">
-                {paneFailures.length === 1 ? `${nameOf(paneFailures[0])} failed to load.` : `${paneFailures.length} panes or overlays failed to load.`}{' '}
-                <RetryButton onRetry={() => retry(paneFailures.map((i) => i.key))} />
-              </div>
             )}
           </div>
           <BottomPanel
@@ -647,6 +647,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             fallbackT={selection?.to ?? lastT}
             cleaning={cleaning}
             onRetry={(key) => retry([key])}
+            labelOf={(id) => studyName(reg, id)}
             onInspect={(res) => {
               const hit = items.find((i) => {
                 const run = runs[i.key];
@@ -669,7 +670,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             onRetry={focus ? () => retry([focus]) : undefined}
           />
         ) : centerView !== 'charts' && centerView !== 'pools' && modelResult ? (
-          <ModelRail result={modelResult} unit={unit} name={modelName} sample={modelIsSample} onInspect={() => setFocus('model')} />
+          <ModelRail result={modelResult} name={modelName} sample={modelIsSample} onInspect={() => setFocus('model')} />
         ) : (
           <LensPanel
             tabs={lensTabs}

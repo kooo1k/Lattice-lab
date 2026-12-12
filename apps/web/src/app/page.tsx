@@ -191,11 +191,11 @@ function FitChart({ rows }: { rows: ModelPayload['series'] }) {
     .map((r, i) => `${sx(i)},${sy(r.piLow)}`)
     .reverse()
     .join(' ')}`;
-  // Gridlines at zero and at round steps (5% or 10%, whichever leaves room) inside the range.
-  const step = hi - lo > 0.25 ? 0.1 : 0.05;
+  // Gridlines at zero and at round steps in percent (values arrive in %), whichever leaves room.
+  const step = hi - lo > 25 ? 10 : hi - lo > 10 ? 5 : 2;
   const ticks = [0];
-  for (let v = step; v < hi; v += step) ticks.push(Math.round(v * 100) / 100);
-  for (let v = -step; v > lo; v -= step) ticks.push(Math.round(v * 100) / 100);
+  for (let v = step; v < hi; v += step) ticks.push(v);
+  for (let v = -step; v > lo; v -= step) ticks.push(v);
   return (
     <svg className="lp-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Monday gaps and the model's fit over ${rows.length} weeks, with 95% prediction intervals`}>
       {ticks.map((v) => (

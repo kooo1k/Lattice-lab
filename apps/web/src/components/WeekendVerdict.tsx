@@ -5,7 +5,8 @@ import { weekendHeadline, type WeekendContrast } from '@/lib/weekend';
 
 const signed = (v: number, d: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}`;
 /** Squared-error gains are tiny; enough decimals to show the interval's ends apart from zero. */
-const gainText = (v: number) => (Math.abs(v) < 0.00005 ? signed(v, 6) : signed(v, 4));
+/** The gain is a difference of mean squared errors in %²: two decimals, more only when the value is tiny. */
+const gainText = (v: number) => (Math.abs(v) >= 0.01 ? signed(v, 2) : Math.abs(v) < 0.00005 ? signed(v, 6) : signed(v, 4));
 
 export function WeekendVerdict({ c, compact = false, note }: { c: WeekendContrast; compact?: boolean; note?: string }) {
   const v = c.verdict ? VERDICT[c.verdict] : null;
@@ -42,6 +43,7 @@ export function WeekendVerdict({ c, compact = false, note }: { c: WeekendContras
           <span className="wv-detail" title={[c.names.gain, c.names.hit].filter(Boolean).join(' · ')}>
             {c.gain ? `gain ${gainText(c.gain.value)}` : ''}
             {c.gain?.ci ? `, interval ${gainText(c.gain.ci[0])} to ${gainText(c.gain.ci[1])}` : ''}
+            {c.gain ? '\u00a0%²' : ''}
             {c.gain?.p != null ? ` · p ${fmtP(c.gain.p)}` : ''}
             {c.hitRate != null && c.heldOut != null ? ` · the move beyond the pre-open price called right on ${Math.round(c.hitRate * 100)}% of ${c.heldOut} held-out weekends` : ''}
           </span>

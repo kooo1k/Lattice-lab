@@ -43,13 +43,18 @@ export function buildRegistry(defs: StudyDef[]): Registry {
   return { defs: [...byId.values()], byId, byPlacement };
 }
 
-/** Params for a run, from each input's default. */
+/** Where the screen starts differently from the catalogue: rolling correlations over 30 and 90 days (v2 design). */
+export const SCREEN_DEFAULTS: Record<string, Record<string, string | number>> = {
+  rolling_corr_multi: { window: '30D,90D' },
+};
+
+/** Params for a run, from each input's default (the screen's own default where it has one). */
 export function defaultParams(def: StudyDef): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   for (const inp of def.inputs) {
     if (inp.default != null) out[inp.name] = inp.default;
   }
-  return out;
+  return { ...out, ...SCREEN_DEFAULTS[def.id] };
 }
 
 export type Kind = StudyResult['payload']['kind'];

@@ -27,6 +27,7 @@ export function BottomPanel({
   selected,
   onInspect,
   onRetry,
+  labelOf,
   model,
   hover,
   fallbackT,
@@ -41,6 +42,8 @@ export function BottomPanel({
   selected: boolean;
   onInspect?: (r: StudyResult) => void;
   onRetry?: (key: string) => void;
+  /** The plain name of a study, for the tests table. */
+  labelOf?: (studyId: string) => string;
   model: ChartPane[];
   hover: HoverStore;
   /** Time the Data window shows when the pointer is off the chart. */
@@ -81,7 +84,7 @@ export function BottomPanel({
         </span>
       </div>
       <div id="bottom-tabpanel" role="tabpanel" aria-labelledby={`bottom-tab-${tab}`} className="bottom-body">
-        {tab === 'tests' && <TestsTab tests={tests} errors={testErrors} hasTests={hasTests} selected={selected} onInspect={onInspect} onRetry={onRetry} />}
+        {tab === 'tests' && <TestsTab tests={tests} errors={testErrors} hasTests={hasTests} selected={selected} onInspect={onInspect} onRetry={onRetry} labelOf={labelOf} />}
         {tab === 'data' && <DataWindow model={model} hover={hover} fallbackT={fallbackT} />}
         {tab === 'cleaning' && <CleaningLog log={log} />}
         {tab === 'screen' && screen}
@@ -97,6 +100,7 @@ function TestsTab({
   selected,
   onInspect,
   onRetry,
+  labelOf,
 }: {
   tests: (StudyResult & { payload: TestPayload })[];
   errors: { key: string; id: string; error: string }[];
@@ -104,6 +108,7 @@ function TestsTab({
   selected: boolean;
   onInspect?: (r: StudyResult) => void;
   onRetry?: (key: string) => void;
+  labelOf?: (studyId: string) => string;
 }) {
   if (!hasTests)
     return (
@@ -123,11 +128,11 @@ function TestsTab({
         </span>
       </div>
       {tests.map((t, i) => (
-        <TestRow key={`${t.studyId}-${i}`} result={t} onInspect={onInspect ? () => onInspect(t) : undefined} />
+        <TestRow key={`${t.studyId}-${i}`} result={t} label={labelOf?.(t.studyId)} onInspect={onInspect ? () => onInspect(t) : undefined} />
       ))}
       {errors.map((e) => (
         <div key={e.key} className="test-row mono error" role="row">
-          <span role="cell">{e.id}</span>
+          <span role="cell">{labelOf?.(e.id) ?? e.id}</span>
           <span role="cell" className="span-rest">
             {e.error}
             {stateHint(e.error) && <span className="sans muted"> · {stateHint(e.error)}</span>}

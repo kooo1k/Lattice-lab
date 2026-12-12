@@ -183,8 +183,9 @@ th { color: var(--dim); font-weight: 400; }
   position: absolute; left: 8px; z-index: 3; pointer-events: none; display: flex; flex-wrap: wrap;
   align-items: baseline; gap: 4px 12px; max-width: calc(100% - 90px);
 }
-.pane-title { color: #a3acba; font-size: 11px; }
-.legend-val { font-size: 11px; color: var(--text); }
+.pane-title { color: #a3acba; font-size: 12px; }
+.legend-val { font-size: 12px; color: var(--text-2); font-family: inherit; }
+.legend-val b, .pane-legend b { font-weight: 500; font-variant-numeric: tabular-nums; }
 .legend-swatch { display: inline-block; width: 10px; height: 2px; margin-right: 5px; vertical-align: 3px; }
 .chart-empty, .chart-loading { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--dim); }
 
@@ -885,24 +886,24 @@ th { color: var(--dim); font-weight: 400; }
 .mf-panes svg { display: block; font-family: var(--sans); outline: none; }
 .mf-panes svg:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .mf-empty { display: flex; align-items: center; justify-content: center; color: var(--dim); }
-.mf-pane-title { font-size: 11.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 18px; font-variant-numeric: tabular-nums; }
+.mf-pane-title { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 18px; font-variant-numeric: tabular-nums; }
 .mf-pane-title b { font-weight: 500; }
 .mf-pane-bg { fill: var(--bg); opacity: .35; }
 .mf-regime { fill: rgba(255, 181, 71, .07); }
 .mf-grid { stroke: var(--border); stroke-width: 1; }
 .mf-zero { stroke: var(--border-2); stroke-width: 1; }
 .mf-limit { stroke: var(--red); stroke-width: 1; stroke-dasharray: 3 3; opacity: .55; }
-.mf-tick { fill: var(--dim); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.mf-tick { fill: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
 .mf-pi { fill: rgba(90, 169, 255, .14); }
 .mf-fit { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; }
-.mf-out-label { fill: var(--red); font-size: 10px; }
+.mf-out-label { fill: var(--red); font-size: 11px; }
 .mf-warm { fill: rgba(255, 255, 255, .025); }
 .mf-beta-band { fill: rgba(183, 148, 246, .18); }
 .mf-beta { fill: none; stroke: var(--purple); stroke-width: 2; }
 .mf-ref { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 4 3; }
 .mf-cross { stroke: var(--text-2); stroke-width: 1; opacity: .6; pointer-events: none; }
 .mf-cross-tag { fill: var(--text); }
-.mf-cross-text { fill: var(--bg); font-size: 10.5px; font-weight: 600; }
+.mf-cross-text { fill: var(--bg); font-size: 11px; font-weight: 600; }
 .mf-diag { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; flex: none; }
 .mf-card { margin: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px 4px; min-width: 0; }
 .mf-card figcaption { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--text); font-weight: 500; white-space: nowrap; }
@@ -1085,3 +1086,39 @@ th { color: var(--dim); font-weight: 400; }
 .lab-blink { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .sb-failed, .calls-failed { color: var(--orange); }
 .cmp-none { margin: 0 0 6px; font-size: 12.5px; color: var(--text); }
+
+/* ---------- Workstation scrolls as one page (v2 design, item 1) ---------- */
+.shell-scroll { height: auto; min-height: 100vh; overflow: visible; }
+.shell-scroll > .header { position: sticky; top: 0; z-index: 30; background: var(--bg); }
+.shell-scroll > .statusbar { position: sticky; bottom: 0; z-index: 30; background: var(--bg); }
+.shell-scroll .shell-body, .shell-scroll .ws, .shell-scroll .ws-body { flex: none; min-height: 0; }
+.shell-scroll .toolbar, .shell-scroll .wb { position: sticky; top: 44px; z-index: 25; background: var(--bg); }
+.shell-scroll .ws-body { align-items: stretch; min-height: calc(100vh - 44px - 52px - 24px); }
+/* The rails grow with their content and scroll with the page. */
+.shell-scroll .side, .shell-scroll .mr, .shell-scroll .lens, .shell-scroll .inspector, .shell-scroll .lens-body-wrap { overflow: visible; min-height: 0; }
+.shell-scroll .center { min-height: 0; }
+.shell-scroll .mf { flex: none; min-height: 0; }
+.shell-scroll .mf-panes { flex: none; min-height: 0; }
+.shell-scroll .mf-diag .mf-card { height: 200px; display: flex; flex-direction: column; }
+.shell-scroll .mf-diag .mf-card svg { flex: 1; min-height: 0; width: 100%; height: 100%; max-height: none; margin-top: 4px; }
+.shell-scroll .chart-area { flex: none; min-height: 0; }
+.shell-scroll .center-pools { overflow: visible; }
+
+/* ---------- Charts and tests, v2 (item 4) ---------- */
+.chart-status { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--orange-soft); font-size: 11px; white-space: nowrap; }
+.chart-status .btn-mini, .chart-status button { font-size: 11px; padding: 0 6px; height: 18px; }
+.test-row { white-space: nowrap; font-size: 12px; padding: 0; height: 30px; }
+.test-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.test-row > span.right { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.test-row .test-name { color: var(--text); }
+.test-row .num, .test-row > span:nth-child(3), .test-row > span:nth-child(4) { font-variant-numeric: tabular-nums; }
+.test-row.is-link { cursor: pointer; }
+.test-row.is-link:hover { background: var(--hover); }
+.test-row.head { height: 26px; }
+.test-row.error { height: auto; min-height: 30px; }
+.sb-credit { color: var(--dim); }
+.sb-credit:hover { color: var(--text-2); }
+.shell-scroll .bottom { flex: none; min-height: 0; }
+.shell-scroll .bottom-body { overflow: visible; }
+.test-row { grid-template-columns: 150px minmax(0, 1fr) 150px 120px 196px; }
+.mf-key { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }

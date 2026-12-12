@@ -38,15 +38,34 @@ describe('chart model (BL-04)', () => {
     expect(valueAt(pane.lines[0].points, times[0])).toBe(pane.lines[0].points[0].value);
   });
 
-  it('puts compared series on the right axis and moves the pane lines left', () => {
+  it('puts compared series in a pane of their own, never on a second axis', () => {
     const pane: PanePayload = { kind: 'pane', title: 'A', lines: [{ name: 'a', points: [['2026-01-01T00:00:00Z', 1]] }] };
     const ov: OverlayPayload = { kind: 'overlay', lines: [{ name: 'b', points: [['2026-01-02T00:00:00Z', 5]] }] };
-    const [p] = buildChartModel([{ id: 'x', studyId: 'level', payload: pane }], [{ studyId: 'compare_series', payload: ov, target: 'x' }]);
-    expect(p.lines.map((l) => [l.name, l.scale, l.role])).toEqual([
-      ['a', 'left', 'primary'],
-      ['b', 'right', 'compare'],
+    const m = buildChartModel([{ id: 'x', studyId: 'level', payload: pane }], [{ studyId: 'compare_series', payload: ov, target: 'x' }]);
+    expect(m.map((p) => p.lines.map((l) => [l.name, l.scale, l.role]))).toEqual([[['a', 'right', 'primary']], [['b', 'right', 'compare']]]);
+    expect(valueAtOrBefore(m[0].lines[0].points, isoToSec('2026-01-05T00:00:00Z'))?.value).toBe(1);
+  });
+
+  it('gives each unit one pane: same unit shares, prices of different assets are rebased, others stay apart', () => {
+    const line = (name: string, axis?: 'left') => ({ name, points: [['2026-01-01T00:00:00Z', 1] as [string, number]], ...(axis ? { axis } : {}) });
+    const pane = (title: string, ...lines: ReturnType<typeof line>[]): PanePayload => ({ kind: 'pane', title, lines });
+    const m = buildChartModel([
+      { id: 'btc', studyId: 'level', unit: 'price', payload: pane('BTC', line('BTC')) },
+      { id: 'rc1', studyId: 'rolling_corr_multi', payload: pane('Rolling correlation', line('30D'), line('90D')) },
+      { id: 'res', studyId: 'level', unit: 'level:reserves', payload: pane('Reserves', line('Reserves')) },
+      { id: 'eth', studyId: 'level', unit: 'price', payload: pane('ETH', line('ETH')) },
+      { id: 'rc2', studyId: 'rolling_corr', payload: pane('Rolling correlation SOL', line('SOL 30D')) },
+      { id: 'two', studyId: 'other', payload: pane('Two axes', line('a'), line('b', 'left')) },
     ]);
-    expect(valueAtOrBefore(p.lines[0].points, isoToSec('2026-01-05T00:00:00Z'))?.value).toBe(1);
+    expect(m.map((p) => [p.unit, p.lines.map((l) => l.name), p.lines.map((l) => l.scale), !!p.rebase])).toEqual([
+      ['price', ['BTC', 'ETH'], ['right', 'right'], true],
+      ['ρ', ['30D', '90D', 'SOL 30D'], ['right', 'right', 'right'], false],
+      ['level:reserves', ['Reserves'], ['right'], false],
+      ['pane:two', ['a'], ['right'], false],
+      ['pane:two:left', ['b'], ['right'], false],
+    ]);
+    expect(new Set(m[1].lines.map((l) => l.color)).size).toBe(3);
+    expect(m[0].memberIds).toEqual(['btc', 'eth']);
   });
 
   it('drops panes with no drawable points', () => {

@@ -2,6 +2,8 @@
 // these pick, place, label and format. Test names (Durbin–Watson, Jarque–Bera…) stay out of the visible labels and
 // go to the inspector's Prove layer; the visible side says what each check asks in plain words.
 import type { Iso, ModelPayload, StudyResult } from '@contracts';
+import type { Unit } from './units';
+import { termColor, Y_COLOR } from './model';
 
 export type ModelRow = ModelPayload['series'][number];
 export type Coefficient = ModelPayload['coefficients'][number];
@@ -17,7 +19,8 @@ export function termLabel(label: string): string {
 }
 export function termNote(label: string): string | null {
   const m = label.match(/\(([^()]*)\)\s*$/);
-  return m ? m[1].trim() : null;
+  // A bare unit ("NVDAx weekend move (%)") is not a note: units show with the values.
+  return m && !/^(%|bp)$/.test(m[1].trim()) ? m[1].trim() : null;
 }
 
 /** Greek symbol per coefficient in order: α for the intercept, then β, γ, δ… for terms. */
@@ -88,13 +91,12 @@ export function nearestIndex(rows: readonly ModelRow[], t: number): number {
   return best;
 }
 
-/** Values are returns (fractions) unless the series is a rate change, which the API returns in percentage points. */
-export type Unit = 'pct' | 'bp';
+export type { Unit };
+/** A move already in its display unit (the API sends % or bp): signed, with the unit. */
 export function fmtMove(v: number | null | undefined, unit: Unit = 'pct', digits = 2): string {
   if (v == null || !Number.isFinite(v)) return '—';
-  const x = v * 100; // a fraction to %, or percentage points to bp
-  const s = `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(unit === 'bp' ? 0 : digits)}`;
-  return unit === 'pct' ? `${s}%` : `${s} bp`;
+  const s = `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(unit === 'bp' ? Math.min(digits, 1) : digits)}`;
+  return unit === 'pct' ? `${s}%` : unit === 'bp' ? `${s} bp` : s;
 }
 
 export function signed(v: number | null | undefined, digits = 3): string {
@@ -193,18 +195,17 @@ export function modelRequest(y: string, terms: readonly (string | ModelTermSpec)
 }
 
 /**
- * The Weekend gap model (BL-11): NVDA Monday gap ~ NVDAx weekend move + stress × weekend, on the API's derived
- * weekend series, with stress the BTC high-volatility state the API labels before each Friday close.
+ * The Weekend gap model (BL-11): NVDA Monday gap ~ NVDAx weekend move, on the API's derived weekend series. The
+ * stress × weekend interaction is left out: only 2 of the 14 weekends are stressed and the API refuses a regime
+ * term with fewer than 3 weekends on each side (09eb5c2).
  */
 export const WEEKEND_MODEL = {
   y: 'nvdax_monday_gap',
   yLabel: 'NVDA Monday gap',
-  terms: [
-    { id: 'weekend', source: 'nvdax_weekend_move', label: 'NVDAx weekend move' },
-    { id: 'stress_weekend', role: 'interaction', inputs: ['regime:stressed', 'weekend'], label: 'Stress × weekend' },
-  ] as ModelTermSpec[],
+  terms: [{ id: 'weekend', source: 'nvdax_weekend_move', label: 'NVDAx weekend move' }] as ModelTermSpec[],
   lags: 3,
-  window: 30,
+  // Rolling β over 8 weekends: a 30-row window is longer than the 14 weekends on record and draws nothing.
+  window: 8,
 };
 
 /** The result with a display name for its outcome (the API echoes the key, e.g. nvdax_monday_gap). */
@@ -225,4 +226,33 @@ export function recordedVars(m: { yLabel: string; terms: readonly ModelTermSpec[
     { name: m.yLabel, def: RECORDED_DEFS.y, role: 'y' },
     ...m.terms.map((t) => ({ name: t.label ?? t.id, def: RECORDED_DEFS[t.id] ?? ('role' in t && t.role === 'interaction' ? 'interaction term' : 'regressor'), role: 'x' as const })),
   ];
+}
+
+export interface InputSeries {
+  key: string;
+  label: string;
+  color: string;
+  /** 'y' for the outcome, otherwise the term id. */
+  term: string;
+}
+
+/**
+ * One pane per unit for the model's inputs (v2): terms of the same unit share a pane and its one axis; the outcome
+ * joins the pane of its own unit (weekend move and Monday gap as paired bars per weekend). Each series keeps the
+ * colour the workbench gives it. Order: the panes in the order their first term appears.
+ */
+export function inputPanes(p: ModelPayload, units: { y: Unit; x: (term: string) => Unit }, yLabel: string): { unit: Unit; series: InputSeries[] }[] {
+  const panes: { unit: Unit; series: InputSeries[] }[] = [];
+  p.spec.terms.forEach((t, i) => {
+    const unit = units.x(t.id);
+    let pane = panes.find((g) => g.unit === unit);
+    if (!pane) {
+      pane = { unit, series: [] };
+      panes.push(pane);
+    }
+    pane.series.push({ key: t.id, label: termLabel(t.label), color: termColor(i), term: t.id });
+  });
+  const same = panes.find((g) => g.unit === units.y);
+  if (same) same.series.unshift({ key: 'y', label: yLabel, color: Y_COLOR, term: 'y' });
+  return panes;
 }

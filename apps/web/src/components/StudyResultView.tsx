@@ -110,13 +110,24 @@ function LensBody({ payload }: { payload: LensPayload }) {
 }
 
 /** One row of the Tests table. */
-export function TestRow({ result, onInspect }: { result: StudyResult & { payload: TestPayload }; onInspect?: () => void }) {
+/**
+ * One test per line (v2): the plain name, the question cut to one line, the statistic, p / q and the verdict.
+ * The whole text is in the Inspector, which a click on the row opens.
+ */
+export function TestRow({ result, label, onInspect }: { result: StudyResult & { payload: TestPayload }; label?: string; onInspect?: () => void }) {
   const p = result.payload;
   const title = provenanceTitle(result.provenance);
+  const full = `${p.question}${p.note ? ` · ${p.note}` : ''}`;
   return (
-    <div className="test-row mono" role="row">
-      <span role="cell">{result.studyId}</span>
-      <span role="cell" className="sans muted">
+    <div
+      className={`test-row${onInspect ? ' is-link' : ''}`}
+      role="row"
+      onClick={onInspect ? (e) => !(e.target as HTMLElement).closest('button') && onInspect() : undefined}
+    >
+      <span role="cell" className="test-name" title={label ?? result.studyId}>
+        {label ?? result.studyId}
+      </span>
+      <span role="cell" className="muted test-q" title={`${full}\n(open in the Inspector for the whole text)`}>
         {p.question}
         {p.note && <span className="note"> · {p.note}</span>}
       </span>
