@@ -5,11 +5,11 @@ import { plainError } from '@/lib/provenance';
 import { estimationOf, regimesOf } from '@/lib/model';
 import { Workbench } from './Workbench';
 import { CenterTabs, ModelCentre, ModelRail, type CenterView } from './ModelFitView';
-import { recordedVars, termLabel } from '@/lib/modelFit';
+import { recordedVars, WEEKEND_MODEL, withOutcomeLabel } from '@/lib/modelFit';
 import { SAMPLE_MODEL, useModelFit } from './useModelFit';
 import { OnchainScreen } from './OnchainScreen';
 import { observedFreq } from '@/lib/freshness';
-import type { Instrument, Placement, Series, StudyResult } from '@contracts';
+import type { Instrument, ModelPayload, Placement, Series, StudyResult } from '@contracts';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_URL, api, describeError, type Range } from '@/lib/api';
@@ -255,14 +255,20 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   // The view is saved with the workspace; a starter workspace says which it opens on (BL-11).
   const centerView: CenterView = doc?.layout.centerView ?? 'series';
   const setCenterView = useCallback((view: CenterView) => dispatch({ type: 'centerView', view }), [dispatch]);
-  // A recorded model (the Weekend gap starter) is shown as is; nothing is fitted until you leave it.
+  // A workspace's fixed model (the Weekend gap starter) is fitted live in place of the toolbar's model.
   const preset = doc?.model === 'weekend_gap';
   const [modelSeq, setModelSeq] = useState(0);
-  const [showSample, setShowSample] = useState(true);
-  const fit = useModelFit(doc && !preset ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq);
-  const modelResult = preset ? SAMPLE_MODEL : fit.run.status === 'ok' ? fit.run.result : fit.run.status === 'error' && showSample ? SAMPLE_MODEL : null;
-  const modelIsSample = preset || (fit.run.status !== 'ok' && modelResult != null);
-  const modelGroups = useMemo(() => (modelResult ? [{ usedBy: preset ? 'Weekend gap model' : modelIsSample ? 'Sample model' : 'Model fit', provenance: modelResult.provenance }] : []), [modelResult, modelIsSample, preset]);
+  const labelOf = useCallback((id: string) => instruments.find((i) => i.id === id)?.name ?? id, [instruments]);
+  // Live fits by default; the example model from contracts/fixtures only when the API cannot be reached.
+  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: preset ? WEEKEND_MODEL : null, labelOf });
+  const offline = fit.run.status === 'error' && fit.run.offline;
+  const yLabel = preset ? WEEKEND_MODEL.yLabel : fit.y ? labelOf(fit.y) : '';
+  const modelResult = useMemo(
+    () => (fit.run.status === 'ok' ? withOutcomeLabel(fit.run.result, yLabel) : offline ? SAMPLE_MODEL : null),
+    [fit.run, offline, yLabel],
+  );
+  const modelIsSample = modelResult === SAMPLE_MODEL;
+  const modelGroups = useMemo(() => (modelResult ? [{ usedBy: modelIsSample ? 'Example model (offline)' : preset ? 'Weekend gap model' : 'Model fit', provenance: modelResult.provenance }] : []), [modelResult, modelIsSample, preset]);
   useReportProvenance('workstation-model', modelGroups);
   const lensTabs = useMemo<LensTab[]>(
     () =>
@@ -381,9 +387,9 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const failed = failureSummary(items.length, failedCount);
   const focusedItem = focus ? items.find((i) => i.key === focus) : undefined;
   const yName = fit.y ? symbol(fit.y) : '—';
-  const modelName = preset ? 'Weekend gap model' : modelIsSample ? 'Sample model' : `Model: ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`;
+  const modelName = modelIsSample ? 'Example model (offline)' : preset ? 'Weekend gap model' : `Model: ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`;
   const yInst = instruments.find((i) => i.id === fit.y);
-  const unit = !modelIsSample && yInst?.assetClass === 'rate' ? 'bp' : 'pct';
+  const unit = !modelIsSample && !preset && yInst?.assetClass === 'rate' ? 'bp' : 'pct';
   const inspectTarget: InspectTarget | null = (() => {
     if (focus === 'model' && modelResult) return { kind: 'study', name: modelName, result: modelResult };
     if (!focusedItem) return null;
@@ -429,9 +435,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         onAnalysis={() => openCatalogue()}
         running={running || fit.run.status === 'loading'}
         fixedModel={
-          preset && SAMPLE_MODEL.payload.kind === 'model'
-            ? { y: SAMPLE_MODEL.payload.spec.y, terms: SAMPLE_MODEL.payload.spec.terms.map((t) => termLabel(t.label)), onLeave: () => dispatch({ type: 'clearModel' }) }
-            : undefined
+          preset ? { y: WEEKEND_MODEL.yLabel, terms: WEEKEND_MODEL.terms.map((t) => t.label ?? t.id), onLeave: () => dispatch({ type: 'clearModel' }) } : undefined
         }
         ranIn={ranIn}
         onRun={() => {
@@ -474,15 +478,18 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             })()}
             provenance={cleaning.flatMap((c) => c.provenance)}
             recorded={
-              preset && SAMPLE_MODEL.payload.kind === 'model'
-                ? {
-                    vars: recordedVars(SAMPLE_MODEL.payload),
-                    rows: SAMPLE_MODEL.payload.fit.n,
-                    unit: ['week', 'weeks'],
-                    from: SAMPLE_MODEL.payload.series[0]?.date ?? SAMPLE_MODEL.range.from,
-                    to: SAMPLE_MODEL.payload.series[SAMPLE_MODEL.payload.series.length - 1]?.date ?? SAMPLE_MODEL.range.to,
-                    provenance: SAMPLE_MODEL.provenance,
-                  }
+              preset
+                ? (() => {
+                    const mp = modelResult?.payload.kind === 'model' ? (modelResult.payload as ModelPayload) : null;
+                    return {
+                      vars: recordedVars(WEEKEND_MODEL),
+                      rows: mp?.fit.n ?? null,
+                      unit: ['week', 'weeks'] as [string, string],
+                      from: mp?.series[0]?.date ?? null,
+                      to: mp?.series[mp.series.length - 1]?.date ?? null,
+                      provenance: modelResult?.provenance ?? [],
+                    };
+                  })()
                 : undefined
             }
             onAdd={(inst) => {
@@ -531,28 +538,26 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
               result={modelResult}
               unit={unit}
               state={
-                preset ? null : fit.run.status === 'idle' ? (
+                fit.run.status === 'idle' ? (
                   <State kind="empty" title="Pick an outcome and a driver to fit a model">
                     Use the model field above: the outcome on the left of ~, the driver on the right.
                   </State>
                 ) : fit.run.status === 'loading' ? (
                   <State kind="loading" title="Fitting the model…" />
-                ) : fit.run.status === 'error' && !showSample ? (
-                  <State kind="error" title="The model could not be fitted" error={fit.run.error} action={[{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }, { label: 'Show the sample model', onClick: () => setShowSample(true) }]} />
+                ) : fit.run.status === 'error' && !offline ? (
+                  <State kind="error" title="The model could not be fitted" error={fit.run.error} action={{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }} />
                 ) : null
               }
               banner={
-                !preset && fit.run.status === 'error' && showSample ? (
+                modelIsSample ? (
                   <div className="mf-banner" role="status">
                     <span>
-                      <b>Sample model.</b> The live fit of {yName} ~ {fit.regressors.map((id) => symbol(id)).join(' + ')} did not run: {plainError(fit.run.error)}. Below is the
-                      example model the API ships ({SAMPLE_MODEL.payload.kind === 'model' ? SAMPLE_MODEL.payload.spec.y : 'sample'}), so the views can be read; its numbers are not about your model.
+                      <b>Offline.</b> The API cannot be reached, so this is the example model recorded with the app (
+                      {SAMPLE_MODEL.payload.kind === 'model' ? SAMPLE_MODEL.payload.spec.y : 'sample'}), not a live fit
+                      {preset ? '' : ` of ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`}.
                     </span>
                     <button type="button" className="wb-link" onClick={() => setModelSeq((n) => n + 1)}>
                       Retry
-                    </button>
-                    <button type="button" className="wb-link" onClick={() => setShowSample(false)}>
-                      Hide sample
                     </button>
                   </div>
                 ) : null

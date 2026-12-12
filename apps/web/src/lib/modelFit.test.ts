@@ -20,6 +20,8 @@ import {
   regimeSpans,
   termLabel,
   termNote,
+  WEEKEND_MODEL,
+  withOutcomeLabel,
   type ModelRow,
 } from './modelFit';
 
@@ -89,5 +91,17 @@ describe('model fit', () => {
     const req = modelRequest('sol', ['btc', 'eth'], { window: 90, lags: 3, range: { from: '2026-01-01T00:00:00Z', to: '2026-12-01T00:00:00Z' } });
     expect(req.params.terms).toBe('[{"id":"btc"},{"id":"eth"}]');
     expect(req.params).toMatchObject({ y: 'sol', estimator: 'HAC', hacLags: 3, rollingWindow: 90 });
+  });
+
+  it('asks for the Weekend gap model exactly and names the outcome for display', () => {
+    const req = modelRequest(WEEKEND_MODEL.y, WEEKEND_MODEL.terms, { lags: 3, window: 30, range: { from: '2025-12-12T00:00:00Z', to: '2026-12-11T00:00:00Z' } });
+    expect(req.params.y).toBe('nvdax_monday_gap');
+    expect(JSON.parse(req.params.terms)).toEqual([
+      { id: 'weekend', source: 'nvdax_weekend_move', label: 'NVDAx weekend move' },
+      { id: 'stress_weekend', role: 'interaction', inputs: ['regime:stressed', 'weekend'], label: 'Stress × weekend' },
+    ]);
+    const live = { ...result, payload: { ...p, spec: { ...p.spec, y: 'nvdax_monday_gap' } } } as StudyResult;
+    expect(modelPayload(withOutcomeLabel(live, 'NVDA Monday gap'))!.spec.y).toBe('NVDA Monday gap');
+    expect(withOutcomeLabel(result, p.spec.y)).toBe(result);
   });
 });
