@@ -1,5 +1,25 @@
 # Weekend-gap hourly context integration
 
+## HL-03: hypothesis execution
+
+Call `run_hypothesis(validated_spec, context)` from `lattice_quant.hypothesis_runner`.
+This returns the frozen `HypothesisResult` directly. The API passes raw aligned
+source Series keyed by cause/effect instrument ID (or x/y); the runner applies
+the spec's level/diff/return transform causally. A prior observation before the
+selected sample may be loaded for return/diff warm-up. If inputs are already
+transformed, set `params.inputs_transformed=True` to avoid transforming twice.
+Weekend claims instead require raw hourly tokenized prices and DA-28 provenance.
+
+The runner adjusts every computed primary p-value in one BH family, preserves
+test roles, applies requested sign and alpha, and does not treat a break as
+support. Unavailable tests are explicit nonnumeric table results; required
+missing/short-history checks leave the overall verdict conditional. Cointegration
+interpretation additionally requires independently checked I(1) levels via
+`params.integration_orders_checked=True`; failure to reject a unit root does not
+establish that assumption. `would_change` reports concrete failed/missing gates.
+The deterministic result ID hashes the spec and computed results. Persistence,
+HTTP endpoints and share/Blink links remain API responsibilities.
+
 ## HL-02: claim-type battery planning
 
 Pass a validated `HypothesisSpec` to `choose_battery(spec)`. This is deterministic
