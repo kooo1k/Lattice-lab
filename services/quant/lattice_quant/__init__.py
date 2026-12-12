@@ -21,3 +21,4 @@ from lattice_quant import hypothesis_battery as hypothesis_battery
 from lattice_quant import move_decomposition as move_decomposition
 from lattice_quant import model_fit as model_fit
 from lattice_quant import compass as compass
+from lattice_quant import execution_cost as execution_cost
