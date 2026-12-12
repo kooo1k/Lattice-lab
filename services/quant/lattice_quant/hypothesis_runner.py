@@ -13,21 +13,21 @@ from lattice_contracts.models import (
 
 from lattice_quant.helpers import aligned_frame
 from lattice_quant.hypothesis_battery import BatteryTest, choose_battery, claim_type, weekend_component
-from lattice_quant.registry import ModelContext, get, verdict_from_q
+from lattice_quant.registry import ModelContext, get, label_result, verdict_from_q
 from lattice_quant.study_helpers import VERSION
 from lattice_quant.verdicts import adjust_fdr
 
 
 def _unavailable(ctx: ModelContext, study_id: str, reason: str) -> StudyResult:
     # TestPayload requires a numeric statistic. A table avoids inventing a statistic/p-value.
-    return StudyResult(study_id=study_id, range=Range(from_=ctx.range_from, to=ctx.range_to),
+    return label_result(StudyResult(study_id=study_id, range=Range(from_=ctx.range_from, to=ctx.range_to),
                        verdict="conditional", stats=[],
                        payload=LensPayload(lens="table", title="Test unavailable", data={
                            "columns": ["study", "status", "reason"],
                            "rows": [[study_id, "not computed", reason]]}),
                        method=MethodInfo(model=study_id, version=VERSION,
                                          assumptions=[Assumption(name="test available", ok=False, detail=reason)]),
-                       provenance=ctx.provenance)
+                       provenance=ctx.provenance))
 
 
 def prepare_pair(spec: HypothesisSpec, ctx: ModelContext) -> ModelContext:
@@ -170,7 +170,7 @@ def run_hypothesis(spec: HypothesisSpec, ctx: ModelContext) -> HypothesisResult:
         try:
             if kind == "weekend" and test.study_id.startswith("weekend_"):
                 values = np.column_stack([pair_ctx.inputs["x"], pair_ctx.inputs["y"]])
-                computed = weekend_component(raw_ctx, test.study_id, source, values)
+                computed = label_result(weekend_component(raw_ctx, test.study_id, source, values))
             else:
                 computed = get(test.study_id).run(pair_ctx)
             tests.append(computed)

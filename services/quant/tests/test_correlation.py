@@ -64,4 +64,5 @@ def test_instrument_mapping_and_no_future_leak(context):
     changed["asset"].iloc[-99:] = 100000
     after = get("rolling_corr_multi").run(replace(ctx, inputs=changed))
     assert before == after
-    assert before.params == params
+    assert {name: before.params[name] for name in params} == params
+    assert before.payload.title == before.params["label"] == "Rolling correlation, 30 observations"

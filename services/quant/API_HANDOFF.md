@@ -1,5 +1,14 @@
 # Quant API handoff
 
+## Study display labels
+
+Registered quant results carry a plain-language `params.label` and a separate
+`params.methodName` for Prove. Use the label for study and test names, with
+`payload.question` on tests and `payload.title` on panes. Keep `studyId` as the
+stable key and retain `method.model`, `method.formula`, and method assumptions
+for provenance and technical detail. Older static fixtures may lack the two
+display fields.
+
 ## Model fit
 
 Call `get("model_fit").run(ctx)` with the target and regressor inputs keyed by

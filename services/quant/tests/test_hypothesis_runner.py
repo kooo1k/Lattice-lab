@@ -112,3 +112,5 @@ def test_weekend_six_test_execution_and_small_sample(context):
     assert sum(bool(test.stats) for test in actual.tests) == 4
     assert HypothesisResult.model_validate_json(actual.model_dump_json(by_alias=True)) == actual
     assert all(test.provenance == context.provenance for test in actual.tests)
+    assert all(test.params["label"] and test.params["methodName"] for test in actual.tests)
+    assert len({test.params["label"] for test in actual.tests}) == 6

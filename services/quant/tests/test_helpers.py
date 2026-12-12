@@ -44,3 +44,19 @@ def test_registry_contract(monkeypatch):
         register(model)
     with pytest.raises(KeyError):
         get("unknown")
+
+
+def test_display_labels_are_independent_of_prove_method(context):
+    from dataclasses import replace
+
+    from lattice_contracts.models import StudyResult
+    from lattice_quant.registry import get
+
+    granger = get("granger").run(context)
+    assert granger.params["label"] == granger.payload.question == "Does X help forecast Y?"
+    assert granger.params["methodName"] == get("granger").definition.method
+    assert granger.method.model == "granger"
+    assert StudyResult.model_validate_json(granger.model_dump_json(by_alias=True)) == granger
+    pane = get("rolling_corr_multi").run(replace(context, params={"window": "30D"}))
+    assert pane.payload.title == pane.params["label"] == "Rolling correlation, 30 days"
+    assert pane.params["methodName"] != pane.payload.title
