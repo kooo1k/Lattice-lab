@@ -1,7 +1,7 @@
 # API
 
 Base URL: `NEXT_PUBLIC_API_URL`. JSON, camelCase. Types in `contracts/ts/index.ts` and `contracts/python/lattice_contracts/models.py`. Changes need an exception from the lead.
-Errors: `{ error: { code, message } }`. A study that cannot run returns 422 with a plain reason (for example `insufficient_data` with the minimum sample, or a collinearity refusal).
+Domain errors use `{ error: { code, message } }`. Insufficient data returns 422; invalid parameters and collinearity refusals return 400. FastAPI request validation uses its standard 422 response. Public Solana Actions use `{ message }` for missing results.
 
 | Method | Path | Purpose | Status |
 | --- | --- | --- | --- |
@@ -9,9 +9,11 @@ Errors: `{ error: { code, message } }`. A study that cannot run returns 422 with
 | GET | `/instruments` | Instruments | Built |
 | GET | `/series` | Series with provenance (`ids, field, freq, from, to`) | Built |
 | GET | `/studies` | Full study catalogue | Built |
+| GET | `/demo/studies` | Request bodies for the four demo studies warmed at startup | Built |
 | POST | `/studies/run` | Run one study (`studyId, params, range`) | Built |
 | POST | `/studies/run-batch` | Run several | Built |
-| POST | `/studies/share` | Save any result; returns a Blink URL | Built |
+| POST | `/studies/share` | Save the submitted `StudyResult`; returns `id` and `blinkUrl` | Built |
+| GET | `/studies/shared/{id}` | Public JSON for a saved study snapshot | Built |
 | POST | `/studies/rerun` | Re-run from a reproducibility key | Planned |
 | GET | `/ledger` | Research ledger | Planned |
 | POST | `/hypothesis/parse` | Claim to editable spec | Built |
@@ -19,10 +21,12 @@ Errors: `{ error: { code, message } }`. A study that cannot run returns 422 with
 | GET | `/hypothesis/{id}` | Saved hypothesis result | Built |
 | GET | `/portfolio/{wallet}` | Holdings priced via CoinGecko onchain | Built |
 | GET | `/onchain/screen` | Pool screen | Built |
-| GET | `/sources` | Source health | Built (verify) |
-| GET | `/sources/calls` | Recent CoinGecko and FRED calls | Built |
+| GET | `/sources` | Checked-in source-status fixture in live and fixture modes; snapshot age and capture time in snapshot mode | Built |
+| GET | `/sources/calls` | Recent CoinGecko and FRED requests and their consumers, optionally filtered by `screen`; snapshot replay is labelled | Built |
 | POST | `/auth/solana` | Verify an ed25519-signed message; session token | Built |
-| GET, POST | Solana Actions routes (see `services/api/app/actions.py`) | Blink metadata and action | Built (verify exact paths) |
+| GET, POST | `/actions/hypothesis/{id}`, `/actions/study/{id}` | GET returns the Blink metadata; POST returns an `external-link` to the saved result page | Built |
+| GET | `/actions/icon.svg` | Blink icon | Built |
 | GET | `/actions.json` | Solana Actions rules file | Built |
+| GET | `/results/{id}`, `/study-results/{id}` | Public read-only HTML pages for a saved hypothesis and study, respectively | Built |
 
 Study ids: the catalogue from `GET /studies` is the source of truth.
