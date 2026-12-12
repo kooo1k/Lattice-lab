@@ -7,7 +7,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, get_args
 
 from lattice_contracts.models import (
-    AssetClass,
     FieldName,
     Freq,
     Instrument,
@@ -19,6 +18,17 @@ from lattice_contracts.models import (
 )
 
 from lattice_data.adapters.base import Adapter
+from lattice_data.categories import (
+    RWA_CATEGORY_IDS,
+    TOKENIZED_ASSET_REGISTRY,
+    TOKENIZED_GOLD_CATEGORY,
+    TOKENIZED_STOCK_CATEGORY,
+    WSOL_MINT,
+    XSTOCKS_CATEGORY,
+    classify_coin_category,
+    infer_underlying_ticker,
+    resolve_tokenized_asset,
+)
 from lattice_data.coingecko_client import (
     CoinGeckoAPIError,
     CoinGeckoClient,
@@ -55,31 +65,16 @@ MAJOR_COINS: tuple[Instrument, ...] = tuple(
         name=name,
         asset_class="crypto",
         calendar="24x7",
-        ids=InstrumentIds(coingecko=cg_id),
+        ids=InstrumentIds(
+            coingecko=cg_id,
+            solana_mint=WSOL_MINT if inst_id == "sol" else None,
+        ),
     )
     for inst_id, symbol, name, cg_id in _MAJOR_COIN_SPECS
 )
 
-_RWA_SPECS: tuple[tuple[str, str, str, AssetClass, str, str], ...] = (
-    ("nvdax", "NVDAx", "Tokenized NVIDIA", "tokenized_stock", "nvidia", "NVDA"),
-    ("tslax", "TSLAx", "Tokenized Tesla", "tokenized_stock", "tesla", "TSLA"),
-    ("aaplx", "AAPLx", "Tokenized Apple", "tokenized_stock", "apple", "AAPL"),
-    ("msftx", "MSFTx", "Tokenized Microsoft", "tokenized_stock", "microsoft", "MSFT"),
-    ("spyx", "SPYx", "Tokenized S&P 500 ETF", "tokenized_stock", "spdr-s-p-500-etf-trust", "SPY"),
-    ("qqqx", "QQQx", "Tokenized Nasdaq-100 ETF", "tokenized_stock", "invesco-qqq-etf", "QQQ"),
-    ("gold", "XAU", "Tokenized Gold", "tokenized_commodity", "gold", "XAU"),
-)
-
 RWA_INSTRUMENTS: tuple[Instrument, ...] = tuple(
-    Instrument(
-        id=inst_id,
-        symbol=symbol,
-        name=name,
-        asset_class=asset_class,
-        calendar="24x7",
-        ids=InstrumentIds(coingecko=rwa_id, underlying=underlying),
-    )
-    for inst_id, symbol, name, asset_class, rwa_id, underlying in _RWA_SPECS
+    entry.to_instrument() for entry in TOKENIZED_ASSET_REGISTRY
 )
 
 _COIN_ID_BY_INSTRUMENT: dict[str, str] = {
@@ -192,6 +187,89 @@ class CoinGeckoAdapter(Adapter):
             params["page"] = page
         data = self._client.get("/rwas/markets", params=params, endpoint_template="/rwas/markets")
         return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+
+    def list_categories(self, *, rwa_only: bool = False) -> list[dict[str, Any]]:
+        """List CoinGecko coin categories via GET /coins/categories/list (DA-04)."""
+        data = self._client.get(
+            "/coins/categories/list",
+            endpoint_template="/coins/categories/list",
+        )
+        rows = [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+        if not rwa_only:
+            return rows
+        return [
+            row
+            for row in rows
+            if str(row.get("category_id", "")) in RWA_CATEGORY_IDS
+            or classify_coin_category([str(row.get("category_id", ""))]) is not None
+        ]
+
+    def fetch_category_coins(
+        self,
+        category_id: str,
+        *,
+        per_page: int = 50,
+        page: int = 1,
+    ) -> list[dict[str, Any]]:
+        """Fetch market coins belonging to a CoinGecko category via GET /coins/markets (DA-04)."""
+        data = self._client.get(
+            "/coins/markets",
+            params={
+                "vs_currency": "usd",
+                "category": category_id,
+                "per_page": per_page,
+                "page": page,
+            },
+            endpoint_template="/coins/markets",
+        )
+        return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+
+    def map_tokenized_universe(self) -> list[dict[str, Any]]:
+        """Discover and map tokenized stocks and tokenized gold across categories and RWAs (DA-04)."""
+        rwa_by_symbol: dict[str, str] = {}
+        for row in self.list_rwas():
+            sym = str(row.get("symbol", "")).strip().upper()
+            rid = str(row.get("id", "")).strip()
+            if sym and rid:
+                rwa_by_symbol.setdefault(sym, rid)
+
+        mapped: dict[str, dict[str, Any]] = {}
+        for cat_id in (TOKENIZED_STOCK_CATEGORY, XSTOCKS_CATEGORY, TOKENIZED_GOLD_CATEGORY):
+            asset_cls = classify_coin_category([cat_id]) or "tokenized_stock"
+            for coin in self.fetch_category_coins(cat_id):
+                coin_id = str(coin.get("id", "")).strip()
+                if not coin_id or coin_id in mapped:
+                    continue
+                symbol = str(coin.get("symbol", "")).strip()
+                known = resolve_tokenized_asset(
+                    coingecko_coin_id=coin_id,
+                    symbol=symbol,
+                )
+                underlying = (
+                    known.underlying
+                    if known is not None
+                    else infer_underlying_ticker(symbol, category_id=cat_id)
+                )
+                rwa_id = (
+                    known.rwa_id
+                    if known is not None
+                    else ("gold" if underlying == "XAU" else rwa_by_symbol.get(underlying))
+                )
+                mapped[coin_id] = {
+                    "coingeckoCoinId": coin_id,
+                    "symbol": known.symbol if known is not None else symbol.upper(),
+                    "name": str(coin.get("name", "")),
+                    "categoryId": cat_id,
+                    "assetClass": known.asset_class if known is not None else asset_cls,
+                    "underlying": underlying,
+                    "rwaId": rwa_id,
+                    "instrumentId": known.instrument_id if known is not None else None,
+                    "solanaMint": known.solana_mint if known is not None else None,
+                    "priceUsd": coin.get("current_price"),
+                    "marketCapUsd": coin.get("market_cap"),
+                    "volume24hUsd": coin.get("total_volume"),
+                }
+        return list(mapped.values())
 
     def fetch_coin_2y_daily(
         self,
@@ -342,6 +420,15 @@ class CoinGeckoAdapter(Adapter):
         raise ValueError(f"Missing CoinGecko coin id for instrument {instrument.id!r}")
 
     def _resolve_rwa_id(self, instrument: Instrument) -> str:
+        known = resolve_tokenized_asset(
+            instrument_id=instrument.id,
+            solana_mint=instrument.ids.solana_mint,
+            coingecko_coin_id=instrument.ids.coingecko,
+            underlying=instrument.ids.underlying,
+            symbol=instrument.symbol,
+        )
+        if known is not None:
+            return known.rwa_id
         if instrument.ids.coingecko:
             return instrument.ids.coingecko
         by_inst = _RWA_ID_BY_INSTRUMENT.get(instrument.id)

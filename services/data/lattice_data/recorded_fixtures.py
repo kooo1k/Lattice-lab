@@ -49,6 +49,17 @@ def make_recorded_coingecko_transport(
             if target.is_file():
                 return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
 
+        if path.endswith("/coins/categories/list"):
+            target = cg_dir / "coins_categories_list.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        if path.endswith("/coins/markets"):
+            category = (request.url.params.get("category") or "").replace("-", "_")
+            target = cg_dir / f"coins_markets_{category}.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
         marker_coins = "/coins/"
         suffix_range = "/market_chart/range"
         if marker_coins in path and path.endswith(suffix_range):
