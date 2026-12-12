@@ -35,7 +35,7 @@ export function useWorkspace(id: string, reg: Registry | null) {
       setStorageError(`Could not read saved workspace: ${(e as Error).message}`);
     }
     setRestored(stored != null);
-    setDoc(reconcile(stored ?? defaultWorkspace(reg, id), reg));
+    setDoc(reconcile(stored ?? defaultWorkspace(reg, id)));
   }, [reg, key, id]);
 
   const flush = useCallback(() => {

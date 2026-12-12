@@ -8,6 +8,7 @@ import type {
   StudyResult,
   TestPayload,
 } from '@contracts';
+import { fmtNum, fmtP } from './format';
 
 export const PLACEMENTS: readonly Placement[] = ['pane', 'overlay', 'lens', 'test'];
 
@@ -134,7 +135,7 @@ export function describePayload(r: StudyResult): string {
     case 'lens':
       return `${p.lens} · ${describeLens(p)}`;
     case 'test':
-      return `${p.statistic.name} ${p.statistic.value}`;
+      return `${p.statistic.name} ${fmtNum(p.statistic.value)}${p.p != null ? ` · p ${fmtP(p.p)}` : ''}`;
     default:
       return 'unknown payload';
   }

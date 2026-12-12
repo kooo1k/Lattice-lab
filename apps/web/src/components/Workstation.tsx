@@ -9,7 +9,7 @@ import { buildChartModel, seriesToPane, unionTimes, type ChartPane, type Overlay
 import { buildRegistry, describePayload, PLACEMENT_HINT, PLACEMENT_LABEL, PLACEMENTS, splitResults, type Registry } from '@/lib/registry';
 import { formatDay, lastDays, secToIso } from '@/lib/time';
 import { countByCategory, type CategoryFilter } from '@/lib/catalogue';
-import type { ItemRef, StudyRef } from '@/lib/workspace';
+import { studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
 import { AnalysisCatalogue } from './AnalysisCatalogue';
 import { LensPanel, type LensTab } from './LensPanel';
 import { useReportProvenance } from './ProvenanceProvider';
@@ -151,8 +151,17 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const onSelect = useCallback((sel: SelectedRange | null) => dispatch({ type: 'select', range: sel }), [dispatch]);
   const [hover] = useState(createHoverStore);
   const nameOf = useCallback(
-    (i: ItemRef) => (i.source === 'series' ? `${symbol(i.instrumentId)} ${i.field}` : (reg?.byId.get(i.studyId)?.name ?? i.studyId)),
-    [symbol, reg],
+    (i: ItemRef) => {
+      if (i.source === 'series') return `${symbol(i.instrumentId)} ${i.field}`;
+      // Not in the catalogue: the result's own title reads better than a name made from the id.
+      if (!reg?.byId.has(i.studyId)) {
+        const run = runs[i.key];
+        const p = run?.status === 'ok' && run.value.kind === 'study' ? run.value.result.payload : null;
+        if (p && (p.kind === 'pane' || p.kind === 'lens')) return p.title;
+      }
+      return studyName(reg, i.studyId);
+    },
+    [symbol, reg, runs],
   );
   const cleaning = useMemo(
     () =>
@@ -177,12 +186,12 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         .filter((i) => i.placement === 'lens')
         .map((i) => {
           const run = runs[i.key];
-          const name = i.source === 'study' ? (reg?.byId.get(i.studyId)?.name ?? i.studyId) : i.key;
+          const name = nameOf(i);
           if (run?.status === 'ok' && run.value.kind === 'study') return { key: i.key, name, run: { status: 'ok', result: run.value.result } };
           if (run?.status === 'error') return { key: i.key, name, run: { status: 'error', error: run.error } };
           return { key: i.key, name, run: { status: 'loading' } };
         }),
-    [items, runs, reg],
+    [items, runs, nameOf],
   );
   const onStretch = useCallback((stretch: Record<string, number>) => dispatch({ type: 'paneStretch', stretch }), [dispatch]);
 
@@ -199,7 +208,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const r = registry.value;
   const pairItem = items.find((i): i is Extract<ItemRef, { source: 'study' }> => i.source === 'study' && 'y' in i.params && 'x' in i.params);
   const days = selection ? Math.round((selection.to - selection.from) / 86400) : null;
-  const subOf = (i: ItemRef) => (i.source === 'series' ? `GET /series · ${i.field} ${i.freq}` : (r.byId.get(i.studyId)?.method ?? ''));
+  const subOf = (i: ItemRef) => (i.source === 'series' ? `GET /series · ${i.field} ${i.freq}` : (r.byId.get(i.studyId)?.method ?? 'not in the catalogue · run by id'));
   const testErrors = items.flatMap((i) => {
     const run = runs[i.key];
     return i.placement === 'test' && run?.status === 'error' ? [{ key: i.key, id: i.source === 'study' ? i.studyId : 'series', error: run.error }] : [];
