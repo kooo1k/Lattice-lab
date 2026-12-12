@@ -42,29 +42,29 @@ Add `--recorded` to package the checked-in upstream recordings offline with thei
 
 These are the REST endpoints called by the application and its data adapters. [CoinGecko API reference](https://docs.coingecko.com/)
 
-| Endpoint | What it feeds |
-| --- | --- |
-| `/key` | CoinGecko plan and usage checks in the API client. |
-| `/coins/categories/list` | Category names and IDs for instrument discovery. |
-| `/coins/markets` | Market snapshots and coin IDs for tokenized-stock, tokenized-gold, and ecosystem categories. |
-| `/coins/{id}/market_chart/range` | Hourly and daily USD prices and volumes for BTC, SOL, and other coin series. |
-| `/rwas/list` | The CoinGecko catalogue of real-world assets. |
-| `/rwas/markets` | Tokenized-asset market snapshots, including prices and volume. |
-| `/rwas/{id}/market_chart` | Tokenized price and volume history, including NVDAx hourly data for the weekend-gap study. |
-| `/onchain/pools/megafilter` | Solana pool screening, including the tokenized-stock quote preset. |
-| `/onchain/networks/solana/pools` | The adapter's ranked Solana pool list. |
-| `/onchain/networks/solana/new_pools` | The adapter's list of newly created pools. |
-| `/onchain/networks/solana/pools/{address}` | Pool prices, liquidity, and available fee metadata for depth and exit estimates. |
-| `/onchain/networks/solana/pools/{address}/trades` | Trade sizes and observed prices for concentrated-pool impact estimates. |
-| `/onchain/networks/solana/pools/{address}/ohlcv/{timeframe}` | Pool candles for the adapter's price and volume history. |
-| `/onchain/networks/solana/tokens/{address}/pools` | Pools for a given token mint, used for pool discovery. |
-| `/onchain/networks/solana/tokens/{address}` | Token identity, decimals, and market metadata. |
-| `/onchain/networks/solana/tokens/{address}/info` | Token security and holder information for pool checks. |
-| `/onchain/networks/{network}/tokens/multi/{addresses}` | Batch USD marks for wallet holdings. |
-| `/onchain/wallets/{address}/balances` | Token balances for the connected wallet's portfolio. |
-| `/onchain/wallets/{address}/pnl` | The wallet adapter's realized and unrealized P&L data. |
-| `/onchain/networks/{network}/wallets/{address}/trades` | The wallet adapter's recent DEX trades. |
-| `/onchain/networks/{network}/wallets/{address}/transfers` | The wallet adapter's recent token transfers. |
+| Endpoint | What it feeds | Where |
+| --- | --- | --- |
+| `GET /key` | Plan quota and usage percentage for source health checks (`GET /sources`). | `services/data/lattice_data/coingecko_client.py` |
+| `GET /coins/categories/list` | Category names and IDs for tokenized-stock and tokenized-gold discovery. | `services/data/lattice_data/adapters/coingecko.py` |
+| `GET /coins/markets` | Market snapshots and coin IDs for `tokenized-stock`, `xstocks-ecosystem`, and `tokenized-gold` categories. | `services/data/lattice_data/adapters/coingecko.py` |
+| `GET /coins/{id}/market_chart/range` | Two-year daily and 90-day-chunked hourly USD prices and volumes for crypto majors and xStocks (`GET /series`, Regime map, macro and weekend studies, `model_fit`). | `services/data/lattice_data/adapters/coingecko.py` |
+| `GET /rwas/list` | CoinGecko catalogue of real-world assets and underlying ticker resolution. | `services/data/lattice_data/adapters/coingecko.py` |
+| `GET /rwas/markets` | Live market snapshots for tokenized stocks, ETFs, and gold. | `services/data/lattice_data/adapters/coingecko.py` |
+| `GET /rwas/{id}/market_chart` | Tokenized-asset daily, hourly, and 5-minute price and volume history (DA-28 Monday-open proxy and ≤100-day `weekend_gap` window). | `services/data/lattice_data/adapters/coingecko.py` |
+| `GET /onchain/pools/megafilter` | Solana DEX pool screening (`GET /onchain/screen` and `onchain_screen` study), including `quote_token_preset=rwa_stock` and honeypot checks. | `services/data/lattice_data/onchain.py` |
+| `GET /onchain/networks/solana/pools` | Ranked Solana DEX liquidity pool list. | `services/data/lattice_data/onchain.py` |
+| `GET /onchain/networks/solana/new_pools` | Newly created Solana DEX pools with honeypot screening. | `services/data/lattice_data/onchain.py` |
+| `GET /onchain/networks/solana/pools/{address}` | Pool prices, liquidity, and fee metadata for `pool_depth`, `exit_liquidity`, and `execution_cost`. | `services/data/lattice_data/onchain.py`, `services/api/app/pool_inputs.py` |
+| `GET /onchain/networks/solana/pools/{address}/trades` | Observed trade sizes, sides, and prices for concentrated-pool `execution_cost` estimates. | `services/api/app/pool_inputs.py` |
+| `GET /onchain/networks/solana/pools/{address}/ohlcv/{timeframe}` | Historical pool OHLCV candles for Solana pool price and volume series. | `services/data/lattice_data/onchain.py` |
+| `GET /onchain/networks/solana/tokens/{address}/pools` | Solana DEX pools trading a given SPL token mint (pool discovery and long-tail SPL price series). | `services/data/lattice_data/onchain.py` |
+| `GET /onchain/networks/solana/tokens/{address}` | SPL token identity, decimals, reserves, volume, FDV, and market cap. | `services/data/lattice_data/onchain.py` |
+| `GET /onchain/networks/solana/tokens/{address}/info` | SPL token security, honeypot status, GeckoTerminal score, and top-10 holder share for pool checks. | `services/data/lattice_data/onchain.py` |
+| `GET /onchain/networks/{network}/tokens/multi/{addresses}` | Batched on-chain USD fallback marks for unquoted SPL wallet holdings in `GET /portfolio/{wallet}`. | `services/data/lattice_data/wallets.py` |
+| `GET /onchain/wallets/{address}/balances` | Solana wallet token holdings and USD valuations for `GET /portfolio/{wallet}`. | `services/data/lattice_data/wallets.py` |
+| `GET /onchain/wallets/{address}/pnl` | Per-token and aggregate realized and unrealized wallet P&L. | `services/data/lattice_data/wallets.py` |
+| `GET /onchain/networks/{network}/wallets/{address}/trades` | Recent on-chain DEX swap history for a Solana wallet. | `services/data/lattice_data/wallets.py` |
+| `GET /onchain/networks/{network}/wallets/{address}/transfers` | Recent on-chain SPL and native SOL transfer history for a wallet. | `services/data/lattice_data/wallets.py` |
 
 ## How Solana is used
 
