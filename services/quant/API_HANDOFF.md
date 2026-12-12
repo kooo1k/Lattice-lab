@@ -1,5 +1,18 @@
 # Weekend-gap hourly context integration
 
+## HL-02: claim-type battery planning
+
+Pass a validated `HypothesisSpec` to `choose_battery(spec)`. This is deterministic
+test selection, not claim parsing. Explicit weekend transforms select six
+same-week proxy checks, not a past-week Granger test. Predictive claims require
+explicit stationary transforms; raw-level claims must explicitly request
+cointegration rather than receive a spurious-correlation test. Battery entries
+label `support`, `stability` and `diagnostic` roles: a small stability-test p-value
+means instability, not support. Correlation claims use contemporaneous bootstrap
+and circular-placebo adapters. Cointegration requires raw levels and documented
+I(1) assumptions. The runner in HL-03 is responsible for family adjustment and
+overall interpretation, rather than counting every small p-value as a win.
+
 ## PF-03: exposure X-ray
 
 `exposure_xray` requires `params.weights={asset_key: signed_weight}` summing to
