@@ -6,11 +6,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError, type Range } from '@/lib/api';
 import { createHoverStore } from '@/lib/bottomTabs';
 import { buildChartModel, seriesToPane, unionTimes, type ChartPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
-import { buildRegistry, describePayload, PLACEMENT_HINT, PLACEMENT_LABEL, PLACEMENTS, splitResults, type Registry } from '@/lib/registry';
+import type { Addable, Command, CommandContext } from '@/lib/command';
+import { buildRegistry, defaultParams, describePayload, PLACEMENT_HINT, PLACEMENT_LABEL, PLACEMENTS, splitResults, type Registry } from '@/lib/registry';
 import { formatDay, lastDays, secToIso } from '@/lib/time';
 import { countByCategory, type CategoryFilter } from '@/lib/catalogue';
-import { studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
+import { DEFAULT_ITEMS, studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
 import { AnalysisCatalogue } from './AnalysisCatalogue';
+import { AppShell } from './AppShell';
+import { CommandBar } from './CommandBar';
 import { LensPanel, type LensTab } from './LensPanel';
 import { useReportProvenance } from './ProvenanceProvider';
 import type { SelectedRange } from './StackedChart';
@@ -195,15 +198,53 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   );
   const onStretch = useCallback((stretch: Record<string, number>) => dispatch({ type: 'paneStretch', stretch }), [dispatch]);
 
-  if (registry.status === 'loading') return <div className="state">Loading the study catalogue…</div>;
+  // Command bar (BL-06): what it can add, and how its commands change the workspace.
+  const addable = useMemo<Addable[]>(() => {
+    if (!reg) return [];
+    const out: Addable[] = reg.defs.map((d) => ({ studyId: d.id, name: d.name, placement: d.placement, params: defaultParams(d), inputs: d.inputs }));
+    for (const d of DEFAULT_ITEMS)
+      if (d.source === 'study' && !reg.byId.has(d.studyId) && !out.some((a) => a.studyId === d.studyId))
+        out.push({ studyId: d.studyId, name: studyName(reg, d.studyId), placement: d.placement, params: d.params ?? {}, inputs: [] });
+    return out;
+  }, [reg]);
+  const cmdCtx = useMemo<CommandContext>(
+    () => ({ addable, instruments, items, nameOf, now: Math.floor(Date.now() / 1000) }),
+    [addable, instruments, items, nameOf],
+  );
+  const runCommands = useCallback(
+    (cmds: Command[]): string => {
+      const done: string[] = [];
+      for (const c of cmds) {
+        if (c.kind === 'add') dispatch({ type: 'add', ref: c.ref });
+        else if (c.kind === 'instrument') dispatch({ type: 'instrument', y: c.y, x: c.x });
+        else if (c.kind === 'remove') dispatch({ type: 'remove', key: c.key });
+        else if (c.kind === 'range') dispatch({ type: 'select', range: c.range });
+        else if (c.kind === 'watch') {
+          done.push('The watchlist is not built yet.');
+          continue;
+        } else continue;
+        done.push(c.label);
+      }
+      return done.join(' · ');
+    },
+    [dispatch],
+  );
+  const commandBar = registry.status === 'ok' && doc ? <CommandBar ctx={cmdCtx} onRun={runCommands} /> : undefined;
+  const shell = (body: React.ReactNode) => (
+    <AppShell workspace={workspaceId} commandBar={commandBar}>
+      {body}
+    </AppShell>
+  );
+
+  if (registry.status === 'loading') return shell(<div className="state">Loading the study catalogue…</div>);
   if (registry.status === 'error')
-    return (
+    return shell(
       <div className="state error">
         Could not load the study catalogue. {registry.error}
         <div className="muted small">Is the API running on {process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'}?</div>
-      </div>
+      </div>,
     );
-  if (!doc) return <div className="state">Opening the workspace…</div>;
+  if (!doc) return shell(<div className="state">Opening the workspace…</div>);
 
   const r = registry.value;
   const pairItem = items.find((i): i is Extract<ItemRef, { source: 'study' }> => i.source === 'study' && 'y' in i.params && 'x' in i.params);
@@ -214,7 +255,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
     return i.placement === 'test' && run?.status === 'error' ? [{ key: i.key, id: i.source === 'study' ? i.studyId : 'series', error: run.error }] : [];
   });
 
-  return (
+  return shell(
     <div className="ws">
       <div className="toolbar">
         {pairItem && (
@@ -322,7 +363,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         onAdd={onAdd}
         onClose={closeCatalogue}
       />
-    </div>
+    </div>,
   );
 }
 

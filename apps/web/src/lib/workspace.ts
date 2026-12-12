@@ -222,6 +222,8 @@ export type WorkspaceAction =
   | { type: 'lensTab'; key: string }
   | { type: 'bottomTab'; tab: BottomTab }
   | { type: 'paneStretch'; stretch: Record<string, number> }
+  /** Change the instrument: Y (the studied series, and its price pane) and/or X (the driver). */
+  | { type: 'instrument'; y?: string; x?: string }
   | { type: 'reset'; doc: WorkspaceDoc };
 
 export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): WorkspaceDoc {
@@ -255,9 +257,51 @@ export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): Workspa
       return { ...doc, layout: { ...doc.layout, bottomTab: a.tab } };
     case 'paneStretch':
       return { ...doc, layout: { ...doc.layout, paneStretch: { ...doc.layout.paneStretch, ...a.stretch } } };
+    case 'instrument':
+      return changeInstrument(doc, a.y, a.x);
     case 'reset':
       return a.doc;
   }
+}
+
+/** The workspace's current Y and X: from the first study that has them. */
+export function currentPair(doc: Pick<WorkspaceDoc, 'items'>): { y: string | null; x: string | null } {
+  let y: string | null = null;
+  let x: string | null = null;
+  for (const i of doc.items) {
+    if (i.source !== 'study') continue;
+    if (y == null && i.params.y != null) y = String(i.params.y);
+    if (x == null && i.params.x != null) x = String(i.params.x);
+  }
+  return { y, x };
+}
+
+function changeInstrument(doc: WorkspaceDoc, y?: string, x?: string): WorkspaceDoc {
+  const cur = currentPair(doc);
+  const renamed = new Map<string, string>();
+  const items: ItemRef[] = [];
+  for (const i of doc.items) {
+    let next: ItemRef = i;
+    if (i.source === 'study') {
+      const params = { ...i.params };
+      if (y && params.y != null) params.y = y;
+      if (x && params.x != null) params.x = x;
+      next = { ...i, params, key: studyKey(i.studyId, params) };
+    } else if (y && cur.y && i.instrumentId === cur.y) {
+      next = { ...i, instrumentId: y, key: seriesKey(y, i.field, i.freq) };
+    }
+    renamed.set(i.key, next.key);
+    if (!items.some((k) => k.key === next.key)) items.push(next);
+  }
+  const fixed = items.map((i) => (i.source === 'study' && i.target ? { ...i, target: renamed.get(i.target) ?? i.target } : i));
+  const paneStretch: Record<string, number> = {};
+  for (const [k, v] of Object.entries(doc.layout.paneStretch)) paneStretch[renamed.get(k) ?? k] = v;
+  return {
+    ...doc,
+    items: fixed,
+    lensTab: doc.lensTab ? (renamed.get(doc.lensTab) ?? doc.lensTab) : null,
+    layout: { ...doc.layout, paneStretch },
+  };
 }
 
 export function storageKey(id: string): string {
