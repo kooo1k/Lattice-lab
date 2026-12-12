@@ -351,7 +351,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   );
   const commandBar = registry.status === 'ok' && doc ? <CommandBar ctx={cmdCtx} onRun={runCommands} /> : undefined;
   const shell = (body: React.ReactNode) => (
-    <AppShell workspace={workspaceId} commandBar={commandBar}>
+    <AppShell workspace={workspaceId} commandBar={commandBar} scroll>
       {body}
     </AppShell>
   );
@@ -618,6 +618,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             {chartState ?? (
             <StackedChart
               panes={model}
+              height={Math.max(320, model.length * 190 + 30)}
               selection={selection}
               onSelect={onSelect}
               onHover={hover.set}

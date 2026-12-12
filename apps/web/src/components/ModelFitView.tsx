@@ -146,18 +146,19 @@ export function ModelCentre({
   );
 }
 
+/** Plot heights in px, as in the v2 design: regressor, actual vs fitted, residuals, rolling β. */
 const PANES = [
-  { id: 'x', weight: 0.9 },
-  { id: 'fit', weight: 1.35 },
-  { id: 'resid', weight: 0.9 },
-  { id: 'beta', weight: 0.9 },
+  { id: 'x', height: 140 },
+  { id: 'fit', height: 240 },
+  { id: 'resid', height: 150 },
+  { id: 'beta', height: 170 },
 ] as const;
 
 type Units = ReturnType<typeof modelUnits>;
 
 function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boolean; title: string }) {
   const unit = u.y;
-  const [ref, { w, h }] = useSize<HTMLDivElement>();
+  const [ref, { w }] = useSize<HTMLDivElement>();
   const [hover, setHover] = useState<{ i: number; pane: number } | null>(null);
   const rows = p.series;
   const reg = firstRegressor(p);
@@ -167,16 +168,15 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
 
   const M = { l: 12, r: 46, t: 4, b: 22 };
   const titleH = 20;
-  const gap = 10;
-  const total = PANES.reduce((s, x) => s + x.weight, 0);
-  const avail = Math.max(0, h - M.t - M.b - PANES.length * (titleH + gap));
+  const gap = 12;
   let y = M.t;
   const boxes = PANES.map((pane) => {
     const top = y + titleH;
-    const height = (avail * pane.weight) / total;
-    y = top + height + gap;
-    return { ...pane, top, height };
+    y = top + pane.height + gap;
+    return { ...pane, top };
   });
+  // The panes have fixed heights; the page scrolls rather than squeezing them.
+  const h = y - gap + M.b;
   const t = rows.map((r) => Date.parse(r.date));
   const span = t[t.length - 1] - t[0] || 86_400_000;
   const t0 = t[0] - span * 0.02;
@@ -253,8 +253,8 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
   })();
 
   return (
-    <div className="mf-panes" ref={ref}>
-      {w > 0 && h > 0 && (
+    <div className="mf-panes" ref={ref} style={{ height: h + 6 }}>
+      {w > 0 && (
         <svg
           width={w}
           height={h}

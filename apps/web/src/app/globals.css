@@ -1085,3 +1085,20 @@ th { color: var(--dim); font-weight: 400; }
 .lab-blink { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .sb-failed, .calls-failed { color: var(--orange); }
 .cmp-none { margin: 0 0 6px; font-size: 12.5px; color: var(--text); }
+
+/* ---------- Workstation scrolls as one page (v2 design, item 1) ---------- */
+.shell-scroll { height: auto; min-height: 100vh; overflow: visible; }
+.shell-scroll > .header { position: sticky; top: 0; z-index: 30; background: var(--bg); }
+.shell-scroll > .statusbar { position: sticky; bottom: 0; z-index: 30; background: var(--bg); }
+.shell-scroll .shell-body, .shell-scroll .ws, .shell-scroll .ws-body { flex: none; min-height: 0; }
+.shell-scroll .toolbar, .shell-scroll .wb { position: sticky; top: 44px; z-index: 25; background: var(--bg); }
+.shell-scroll .ws-body { align-items: stretch; min-height: calc(100vh - 44px - 52px - 24px); }
+/* The rails grow with their content and scroll with the page. */
+.shell-scroll .side, .shell-scroll .mr, .shell-scroll .lens, .shell-scroll .inspector, .shell-scroll .lens-body-wrap { overflow: visible; min-height: 0; }
+.shell-scroll .center { min-height: 0; }
+.shell-scroll .mf { flex: none; min-height: 0; }
+.shell-scroll .mf-panes { flex: none; min-height: 0; }
+.shell-scroll .mf-diag .mf-card { height: 200px; display: flex; flex-direction: column; }
+.shell-scroll .mf-diag .mf-card svg { flex: 1; min-height: 0; width: 100%; }
+.shell-scroll .chart-area { flex: none; min-height: 0; }
+.shell-scroll .center-pools { overflow: visible; }

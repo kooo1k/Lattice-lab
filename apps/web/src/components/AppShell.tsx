@@ -215,14 +215,17 @@ function StaleSummary() {
 export function AppShell({
   workspace,
   commandBar,
+  scroll = false,
   children,
 }: {
   workspace?: string;
   commandBar?: ReactNode;
+  /** The page scrolls as one (the workstation); otherwise the shell fits the window and panels scroll inside. */
+  scroll?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className="shell">
+    <div className={scroll ? 'shell shell-scroll' : 'shell'}>
       <header className="header">
         <Logo />
         <div className="header-tabs">
