@@ -23,6 +23,7 @@ import {
   WEEKEND_MODEL,
   withOutcomeLabel,
   type ModelRow,
+  inputPanes,
 } from './modelFit';
 
 const result = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../contracts/fixtures/study_model_fit.json', import.meta.url)), 'utf8')) as StudyResult;
@@ -101,5 +102,18 @@ describe('model fit', () => {
     const live = { ...result, payload: { ...p, spec: { ...p.spec, y: 'nvdax_monday_gap' } } } as StudyResult;
     expect(modelPayload(withOutcomeLabel(live, 'NVDA Monday gap'))!.spec.y).toBe('NVDA Monday gap');
     expect(withOutcomeLabel(result, p.spec.y)).toBe(result);
+  });
+
+  it('groups the inputs by unit: same unit one pane, the outcome paired with its unit, never a second axis', () => {
+    const p = { spec: { y: 'gap', terms: [{ id: 'a', label: 'A (%)' }, { id: 'b', label: 'B (bp)' }, { id: 'c', label: 'C (%)' }] } } as unknown as Parameters<typeof inputPanes>[0];
+    const units = { y: 'pct' as const, x: (t: string) => (t === 'b' ? ('bp' as const) : ('pct' as const)) };
+    const panes = inputPanes(p, units, 'Monday gap');
+    expect(panes.map((g) => [g.unit, g.series.map((s) => s.label)])).toEqual([
+      ['pct', ['Monday gap', 'A', 'C']],
+      ['bp', ['B']],
+    ]);
+    expect(panes[0].series.map((s) => s.color)).toEqual(['#ffb547', '#5aa9ff', '#34d399']);
+    expect(panes[1].series[0].color).toBe('#b794f6');
+    expect(inputPanes(p, { y: 'raw', x: units.x }, 'Y').flatMap((g) => g.series.map((s) => s.key))).toEqual(['a', 'c', 'b']);
   });
 });

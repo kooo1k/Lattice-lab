@@ -46,6 +46,12 @@ export interface ChartPane {
   markers: ChartMarker[];
   /** Study ids drawn in this pane, pane first then overlays. */
   studyIds: string[];
+  /** What the pane's one axis measures; panes of the same unit are merged into one. */
+  unit: string;
+  /** Prices of different assets: each line is drawn rebased to 100 at the start of the visible range. */
+  rebase?: boolean;
+  /** Ids of the panes merged into this one (overlays may target any of them). */
+  memberIds: string[];
 }
 
 export interface PaneSource {
@@ -54,6 +60,8 @@ export interface PaneSource {
   payload: PanePayload;
   provenance?: Provenance[];
   cadence?: Cadence;
+  /** The unit of the pane's values. Same unit → one pane and one axis; omitted → a pane of its own. */
+  unit?: string;
 }
 
 export interface OverlaySource {
@@ -96,23 +104,61 @@ function toLine(l: PaneLine, key: string, color: string, role: ChartLine['role']
   return line;
 }
 
+/** Correlations are unitless and comparable across pairs and windows: they share one pane. */
+const UNITLESS_STUDY: Record<string, string> = { rolling_corr: 'ρ', rolling_corr_multi: 'ρ' };
+
+/** The unit a raw series is measured in, as far as the field tells it. Levels of different instruments are not comparable. */
+export function seriesUnit(s: Pick<Series, 'instrumentId' | 'field'>): string {
+  if (s.field === 'price') return 'price';
+  if (s.field === 'return' || s.field === 'yield') return '%';
+  return `${s.field}:${s.instrumentId}`;
+}
+
+/**
+ * One pane per unit, one axis per pane (v2): sources of the same unit share a pane, in the order they first
+ * appear; different units get separate panes; no second y-axis ever. Prices of different assets are marked to be
+ * rebased to 100. Each line keeps its colour by its position among the lines, which does not change with merging.
+ */
 export function buildChartModel(panes: readonly PaneSource[], overlays: readonly OverlaySource[] = []): ChartPane[] {
-  const model: ChartPane[] = panes.map((src) => ({
-    id: src.id,
-    title: src.payload.title,
-    lines: src.payload.lines.map((l, i) => ({
-      ...toLine(l, `${src.id}:${i}`, PRIMARY_COLORS[i % PRIMARY_COLORS.length], 'primary', l.axis === 'left' ? 'left' : 'right'),
-      provenance: src.provenance ?? [],
-      cadence: src.cadence,
-    })),
-    refLines: (src.payload.refLines ?? []).filter((r) => Number.isFinite(r.value)),
-    shading: [],
-    markers: [],
-    studyIds: [src.studyId],
-  }));
+  const model: ChartPane[] = [];
+  const byUnit = new Map<string, ChartPane>();
+  for (const src of panes) {
+    const unit = src.unit ?? UNITLESS_STUDY[src.studyId] ?? `pane:${src.id}`;
+    const own = src.payload.lines.filter((l) => l.axis !== 'left');
+    // A payload that asks for a second axis is a second unit: its left-axis lines get a pane of their own.
+    const left = src.payload.lines.filter((l) => l.axis === 'left');
+    const groups: { unit: string; id: string; title: string; lines: PaneLine[] }[] = [{ unit, id: src.id, title: src.payload.title, lines: own }];
+    if (left.length) groups.push({ unit: `${unit}:left`, id: `${src.id}:left`, title: left.map((l) => l.name).join(', '), lines: left });
+    for (const g of groups) {
+      if (!g.lines.length) continue;
+      let pane = byUnit.get(g.unit);
+      if (!pane) {
+        pane = { id: g.id, title: g.title, lines: [], refLines: [], shading: [], markers: [], studyIds: [], unit: g.unit, memberIds: [] };
+        byUnit.set(g.unit, pane);
+        model.push(pane);
+      } else if (!pane.title.split(' · ').includes(g.title)) pane.title = `${pane.title} · ${g.title}`;
+      pane.memberIds.push(g.id);
+      if (!pane.studyIds.includes(src.studyId)) pane.studyIds.push(src.studyId);
+      for (const l of g.lines) {
+        const i = pane.lines.length;
+        pane.lines.push({
+          ...toLine(l, `${g.id}:${i}`, PRIMARY_COLORS[i % PRIMARY_COLORS.length], 'primary', 'right'),
+          provenance: src.provenance ?? [],
+          cadence: src.cadence,
+        });
+      }
+      for (const r of src.payload.refLines ?? [])
+        if (g.id === src.id && Number.isFinite(r.value) && !pane.refLines.some((x) => x.value === r.value)) pane.refLines.push(r);
+    }
+  }
+  for (const pane of model)
+    if (pane.unit === 'price' && pane.lines.length > 1) {
+      pane.rebase = true;
+      pane.title = `Prices, rebased to 100 at the start of the view: ${pane.lines.map((l) => l.name).join(', ')}`;
+    }
 
   for (const ov of overlays) {
-    const pane = (ov.target && model.find((p) => p.id === ov.target)) || model[0];
+    const pane = (ov.target && model.find((p) => p.memberIds.includes(ov.target!))) || model[0];
     if (!pane) continue;
     pane.studyIds.push(ov.studyId);
     const p = ov.payload;
@@ -134,10 +180,18 @@ export function buildChartModel(panes: readonly PaneSource[], overlays: readonly
     }
     const compare = p.lines ?? [];
     if (compare.length) {
-      // Compared series go on the right axis; the pane's own lines move to the left one so both keep their scale.
-      for (const l of pane.lines) if (l.role === 'primary') l.scale = 'left';
-      compare.forEach((l, i) => {
-        pane.lines.push({ ...toLine(l, `${pane.id}:cmp:${ov.studyId}:${i}`, COMPARE_COLOR, 'compare', 'right'), provenance: ov.provenance ?? [] });
+      // Compared series have no stated unit: a pane of their own under the target, never a second axis on it.
+      const id = `${pane.id}:cmp:${ov.studyId}`;
+      model.splice(model.indexOf(pane) + 1, 0, {
+        id,
+        title: compare.map((l) => l.name).join(', '),
+        lines: compare.map((l, i) => ({ ...toLine(l, `${id}:${i}`, COMPARE_COLOR, 'compare', 'right'), provenance: ov.provenance ?? [] })),
+        refLines: [],
+        shading: [],
+        markers: [],
+        studyIds: [ov.studyId],
+        unit: `cmp:${id}`,
+        memberIds: [id],
       });
     }
   }
@@ -200,6 +254,7 @@ export function seriesToPane(s: Series, symbol?: string): PaneSource {
   return {
     id: `series:${s.instrumentId}:${s.field}:${s.freq}`,
     studyId: 'level',
+    unit: seriesUnit(s),
     payload: {
       kind: 'pane',
       title: `${symbol ?? s.instrumentId} · ${s.field} · ${s.freq}`,

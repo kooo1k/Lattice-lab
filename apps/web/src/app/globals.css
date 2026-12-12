@@ -1121,3 +1121,4 @@ th { color: var(--dim); font-weight: 400; }
 .shell-scroll .bottom { flex: none; min-height: 0; }
 .shell-scroll .bottom-body { overflow: visible; }
 .test-row { grid-template-columns: 150px minmax(0, 1fr) 150px 120px 196px; }
+.mf-key { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }

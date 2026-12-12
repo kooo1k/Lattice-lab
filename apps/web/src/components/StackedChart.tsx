@@ -270,6 +270,8 @@ export function StackedChart({
 
   const [hoverT, setHoverT] = useState<Sec | null>(null);
   const [legends, setLegends] = useState<Legend[]>([]);
+  /** Rebased panes: each line's value at the start of the visible range, which is drawn as 100. */
+  const [bases, setBases] = useState<Record<string, number>>({});
   const [dragging, setDragging] = useState(false);
 
   const times = useMemo(() => unionTimes(panes), [panes]);
@@ -308,11 +310,12 @@ export function StackedChart({
 
     const breaks = allBreaks(panes);
     const prims: TimeBandsPrimitive[] = [];
+    const rebased: { line: ChartLine; series: ISeriesApi<'Line'>; base: number | null }[] = [];
 
     panes.forEach((pane, paneIndex) => {
       let first: ISeriesApi<'Line'> | null = null;
       for (const line of pane.lines) {
-        const precision = precisionFor(line);
+        const precision = pane.rebase ? 1 : precisionFor(line);
         const priceFormat = { type: 'price' as const, precision, minMove: 1 / 10 ** precision };
         if (line.band) {
           const bandColor = hexToRgba(line.color, 0.35);
@@ -351,7 +354,7 @@ export function StackedChart({
         );
         series.setData(line.points.map((p) => ({ time: ts(p.time), value: p.value })));
         if (line.band) series.attachPrimitive(new BandFillPrimitive(line.band.lo, line.band.hi, hexToRgba(line.color, 0.16)));
-        if (line.scale === 'left') chart.priceScale('left', paneIndex).applyOptions({ visible: true });
+        if (pane.rebase) rebased.push({ line, series, base: null });
         if (!first) {
           first = series;
           for (const r of pane.refLines) {
@@ -400,6 +403,34 @@ export function StackedChart({
     });
     primitivesRef.current = prims;
     chart.timeScale().fitContent();
+
+    // Rebase to 100 at the first value in view, again whenever the visible range moves (one frame at most).
+    let rebaseFrame = 0;
+    const rebase = () => {
+      rebaseFrame = 0;
+      if (!rebased.length || !times.length) return;
+      const range = chart.timeScale().getVisibleLogicalRange();
+      const start = times[Math.min(times.length - 1, Math.max(0, Math.ceil(range?.from ?? 0)))];
+      const next: Record<string, number> = {};
+      for (const r of rebased) {
+        const first = r.line.points.find((p) => p.time >= start) ?? r.line.points[r.line.points.length - 1];
+        const base = first && first.value !== 0 ? first.value : null;
+        if (base == null) continue;
+        next[r.line.key] = base;
+        if (base !== r.base) {
+          r.base = base;
+          r.series.setData(r.line.points.map((p) => ({ time: ts(p.time), value: (p.value / base) * 100 })));
+        }
+      }
+      setBases((prev) => (Object.keys(next).every((k) => prev[k] === next[k]) && Object.keys(prev).length === Object.keys(next).length ? prev : next));
+    };
+    const onRange = () => {
+      if (!rebaseFrame) rebaseFrame = requestAnimationFrame(rebase);
+    };
+    if (rebased.length) {
+      rebase();
+      chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
+    }
 
     // Pane legends, positioned from each pane's element.
     const placeLegends = () => {
@@ -510,6 +541,8 @@ export function StackedChart({
       el.removeEventListener('dblclick', onDbl);
       primitivesRef.current = [];
       chartRef.current = null;
+      if (rebaseFrame) cancelAnimationFrame(rebaseFrame);
+      if (rebased.length) chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
       chart.remove();
     };
   }, [panes, times]);
@@ -546,7 +579,14 @@ export function StackedChart({
               return (
                 <span key={l.key} className="mono legend-val" title={provenanceTitle(l.provenance, l.cadence)}>
                   <span className="legend-swatch" style={{ background: l.color }} aria-hidden="true" />
-                  {l.name} <b style={{ color: l.color }}>{v ? fmtNum(v.value) : '—'}</b>
+                  {l.name}{' '}
+                  {pane.rebase && v && bases[l.key] ? (
+                    <>
+                      <b style={{ color: l.color }}>{fmtNum((v.value / bases[l.key]) * 100, 1)}</b> <span className="muted">({fmtNum(v.value)})</span>
+                    </>
+                  ) : (
+                    <b style={{ color: l.color }}>{v ? fmtNum(v.value) : '—'}</b>
+                  )}
                   {lo && hi && (
                     <span className="muted">
                       {' '}

@@ -3,6 +3,7 @@
 // go to the inspector's Prove layer; the visible side says what each check asks in plain words.
 import type { Iso, ModelPayload, StudyResult } from '@contracts';
 import type { Unit } from './units';
+import { termColor, Y_COLOR } from './model';
 
 export type ModelRow = ModelPayload['series'][number];
 export type Coefficient = ModelPayload['coefficients'][number];
@@ -224,4 +225,33 @@ export function recordedVars(m: { yLabel: string; terms: readonly ModelTermSpec[
     { name: m.yLabel, def: RECORDED_DEFS.y, role: 'y' },
     ...m.terms.map((t) => ({ name: t.label ?? t.id, def: RECORDED_DEFS[t.id] ?? ('role' in t && t.role === 'interaction' ? 'interaction term' : 'regressor'), role: 'x' as const })),
   ];
+}
+
+export interface InputSeries {
+  key: string;
+  label: string;
+  color: string;
+  /** 'y' for the outcome, otherwise the term id. */
+  term: string;
+}
+
+/**
+ * One pane per unit for the model's inputs (v2): terms of the same unit share a pane and its one axis; the outcome
+ * joins the pane of its own unit (weekend move and Monday gap as paired bars per weekend). Each series keeps the
+ * colour the workbench gives it. Order: the panes in the order their first term appears.
+ */
+export function inputPanes(p: ModelPayload, units: { y: Unit; x: (term: string) => Unit }, yLabel: string): { unit: Unit; series: InputSeries[] }[] {
+  const panes: { unit: Unit; series: InputSeries[] }[] = [];
+  p.spec.terms.forEach((t, i) => {
+    const unit = units.x(t.id);
+    let pane = panes.find((g) => g.unit === unit);
+    if (!pane) {
+      pane = { unit, series: [] };
+      panes.push(pane);
+    }
+    pane.series.push({ key: t.id, label: termLabel(t.label), color: termColor(i), term: t.id });
+  });
+  const same = panes.find((g) => g.unit === units.y);
+  if (same) same.series.unshift({ key: 'y', label: yLabel, color: Y_COLOR, term: 'y' });
+  return panes;
 }
