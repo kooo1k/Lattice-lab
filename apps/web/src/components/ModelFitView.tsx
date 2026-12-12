@@ -29,6 +29,7 @@ import {
   type ModelRow,
   type Unit,
 } from '@/lib/modelFit';
+import { barWidth, largestOutliers, marks, placeLabels, textWidth } from '@/lib/density';
 import { modelUnits, UNIT_SUFFIX } from '@/lib/units';
 import { formatDay } from '@/lib/time';
 import type { CenterView } from '@/lib/workspace';
@@ -183,7 +184,8 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
   const t1 = t[t.length - 1] + span * 0.02;
   const sx = (v: number) => M.l + ((v - t0) / (t1 - t0)) * (w - M.l - M.r);
   const scale = (box: (typeof boxes)[number], [lo, hi]: [number, number]) => (v: number) => box.top + box.height - ((v - lo) / (hi - lo)) * box.height;
-  const barW = Math.max(2, Math.min(14, ((w - M.l - M.r) / rows.length) * 0.55));
+  const mk = marks(rows.length);
+  const barW = barWidth((w - M.l - M.r) / rows.length, rows.length);
 
   const xs = rows.map((r) => (reg ? r.x[reg.id] : NaN));
   const dom = {
@@ -296,7 +298,7 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
                 {rows.map((r, i) => {
                   const v = reg ? r.x[reg.id] : NaN;
                   if (!Number.isFinite(v)) return null;
-                  return <rect key={i} x={sx(t[i]) - barW / 2} y={Math.min(s(0), s(v))} width={barW} height={Math.max(1, Math.abs(s(v) - s(0)))} rx={1.5} fill={C.x} opacity={i === idx && hover ? 1 : 0.8} />;
+                  return <rect key={i} x={sx(t[i]) - barW / 2} y={Math.min(s(0), s(v))} width={barW} height={Math.max(1, Math.abs(s(v) - s(0)))} rx={mk.dense ? 0 : 1.5} fill={C.x} opacity={i === idx && hover ? 1 : 0.85} />;
                 })}
               </g>
             );
@@ -318,7 +320,16 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
                 <path d={band((r) => r.piLow, (r) => r.piHigh, s)} className="mf-pi" />
                 <path d={path(rows.map((r, i) => [sx(t[i]), s(r.fitted)]))} className="mf-fit" />
                 {rows.map((r, i) => (
-                  <circle key={i} cx={sx(t[i])} cy={s(r.y)} r={i === idx && hover ? 4.5 : 3.2} fill={outsidePI(r) ? C.out : C.y} stroke="var(--panel)" strokeWidth={1.5} />
+                  <circle
+                    key={i}
+                    cx={sx(t[i])}
+                    cy={s(r.y)}
+                    r={i === idx && hover ? mk.dotR + 1.5 : mk.dotR}
+                    fill={outsidePI(r) ? C.out : C.y}
+                    opacity={mk.dotOpacity}
+                    stroke={mk.dense ? 'none' : 'var(--panel)'}
+                    strokeWidth={mk.dense ? 0 : 1.2}
+                  />
                 ))}
               </g>
             );
@@ -342,16 +353,29 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
                   const out = outsideBand(r);
                   return (
                     <g key={i}>
-                      <line x1={sx(t[i])} x2={sx(t[i])} y1={s(0)} y2={s(r.stdResid)} stroke={out ? C.out : C.resid} strokeWidth={1.5} />
-                      <circle cx={sx(t[i])} cy={s(r.stdResid)} r={2.6} fill={out ? C.out : C.resid} />
-                      {out && (
-                        <text x={sx(t[i]) + 4} y={s(r.stdResid) + (r.stdResid < 0 ? 12 : -4)} className="mf-out-label">
-                          {formatDay(r.date, false)}
-                        </text>
-                      )}
+                      <line x1={sx(t[i])} x2={sx(t[i])} y1={s(0)} y2={s(r.stdResid)} stroke={out ? C.out : C.resid} strokeWidth={mk.dense ? 1 : 1.5} opacity={mk.dense ? 0.8 : 1} />
+                      {mk.stemDots && <circle cx={sx(t[i])} cy={s(r.stdResid)} r={2.6} fill={out ? C.out : C.resid} />}
                     </g>
                   );
                 })}
+                {/* At most the three largest misses outside ±2σ get a date, and no two labels overlap. */}
+                {placeLabels(
+                  largestOutliers(rows, (r) => r.stdResid, outsideBand).map((i) => {
+                    const r = rows[i];
+                    const text = formatDay(r.date, false);
+                    const tw = textWidth(text, 10);
+                    const right = sx(t[i]) + 4 + tw <= w - M.r;
+                    // Above a high point or below a low one, but always inside the plot, clear of the pane title.
+                    const rb = boxes[2];
+                    const py = s(r.stdResid!);
+                    const yy = Math.min(rb.top + rb.height - 2, Math.max(rb.top + 11, py + (r.stdResid! < 0 ? 12 : -4)));
+                    return { key: i, x: right ? sx(t[i]) + 4 : sx(t[i]) - 4 - tw, y: yy - 10, w: tw, h: 12, text, anchor: (right ? 'start' : 'end') as 'start' | 'end', tx: right ? sx(t[i]) + 4 : sx(t[i]) - 4, ty: yy };
+                  }),
+                ).map((l) => (
+                  <text key={l.key} x={l.tx} y={l.ty} className="mf-out-label" textAnchor={l.anchor}>
+                    {l.text}
+                  </text>
+                ))}
               </g>
             );
           })()}
@@ -422,6 +446,9 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
 
 // ---------- diagnostic row ----------
 
+/** Dots in the small cards: the design's sparse size scaled to the card, smaller when dense. */
+const cardDot = (n: number) => (marks(n).dense ? 1.2 : 2.4);
+
 function MiniCard({ title, stat, pass, children, label }: { title: string; stat: string; pass: boolean | null; children: ReactNode; label: string }) {
   return (
     <figure className="mf-card">
@@ -479,7 +506,7 @@ function DiagnosticRow({ p, unit }: { p: ModelPayload; unit: Unit }) {
       <MiniCard title="Normal shape" stat={pTxt('jarque_bera').text} pass={pTxt('jarque_bera').pass} label="Standardized misses against normal quantiles">
         <line x1={qx(qd[0])} y1={qy(qd[0])} x2={qx(qd[1])} y2={qy(qd[1])} className="mf-ref" />
         {qq.map((q, i) => (
-          <circle key={i} cx={qx(q.theoretical)} cy={qy(q.sample)} r={2.4} fill={C.resid} />
+          <circle key={i} cx={qx(q.theoretical)} cy={qy(q.sample)} r={cardDot(qq.length)} opacity={marks(qq.length).dotOpacity} fill={C.resid} />
         ))}
         <text x={W / 2} y={H - 4} className="mf-tick" textAnchor="middle">
           expected under normal
@@ -513,7 +540,7 @@ function DiagnosticRow({ p, unit }: { p: ModelPayload; unit: Unit }) {
         ))}
         <line x1={m.l} x2={W - m.r} y1={fy(0)} y2={fy(0)} className="mf-zero" />
         {rv.map((r, i) => (
-          <circle key={i} cx={fx(r.fitted)} cy={fy(r.stdResid!)} r={2.4} fill={outsideBand(r) ? C.out : r.regime === 'stressed' ? C.y : C.x} />
+          <circle key={i} cx={fx(r.fitted)} cy={fy(r.stdResid!)} r={cardDot(rv.length)} opacity={marks(rv.length).dotOpacity} fill={outsideBand(r) ? C.out : r.regime === 'stressed' ? C.y : C.x} />
         ))}
         <text x={W / 2} y={H - 4} className="mf-tick" textAnchor="middle">
           fitted{UNIT_SUFFIX[unit] ? `, ${UNIT_SUFFIX[unit]}` : ''}

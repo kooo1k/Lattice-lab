@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { LensPayload, StudyResult } from '@contracts';
 import { CATEGORICAL, groupStyles, lensFigure, lensTable } from './lensFigures';
+import { densityBars } from './lensFigures';
 
 const lensOf = (name: string) =>
   (JSON.parse(readFileSync(fileURLToPath(new URL(`../../../../contracts/fixtures/${name}.json`, import.meta.url)), 'utf8')) as StudyResult)
@@ -110,5 +111,19 @@ describe('lens figures (BL-07)', () => {
     expect(t.rows).toHaveLength(8);
     expect(t.rows[0]).toHaveLength(26);
     expect(lensFigure(lens('table', { columns: ['a'], rows: [[1]] }))).toEqual({ kind: 'table', columns: ['a'], rows: [[1]] });
+  });
+
+  it('draws bars at 70% of their slot up to 80, and 1px stems from zero above', () => {
+    const few = densityBars({ name: 'b', x: [0, 1, 2], y: [1, -1, 2], color: '#5aa9ff', hovertemplate: '' });
+    expect(few).toHaveLength(1);
+    expect((few[0] as { type: string; width: number[] }).type).toBe('bar');
+    expect((few[0] as { width: number[] }).width).toEqual([0.7, 0.7, 0.7]);
+    const xs = Array.from({ length: 100 }, (_, i) => i);
+    const many = densityBars({ name: 'b', x: xs, y: xs.map((v) => v - 50), color: xs.map((v) => (v > 90 ? 'red' : 'blue')), hovertemplate: '' });
+    expect(many.map((t) => (t as { mode: string }).mode)).toEqual(['lines', 'lines']);
+    const t0 = many[0] as { x: (number | null)[]; y: (number | null)[]; line: { width: number } };
+    expect(t0.line.width).toBe(1);
+    expect(t0.x.slice(0, 3)).toEqual([0, 0, null]);
+    expect(t0.y.slice(0, 3)).toEqual([0, -50, null]);
   });
 });

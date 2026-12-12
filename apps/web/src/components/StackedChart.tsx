@@ -4,6 +4,7 @@
 // panes on one shared time axis, one crosshair across all panes, drag to select a range (double-click clears).
 // Overlays: regime shading, break and event markers, compared series on a right axis, CI bands.
 import { provenanceTitle, worstFreshness } from '@/lib/freshness';
+import { marks } from '@/lib/density';
 import {
   ColorType,
   createChart,
@@ -341,6 +342,9 @@ export function StackedChart({
             priceLineVisible: false,
             lastValueVisible: true,
             priceFormat,
+            // Density-aware (v2): up to 80 points each value is a dot of radius 3.5 on the line; above, the line alone.
+            pointMarkersVisible: !marks(line.points.length).dense && line.role !== 'compare',
+            pointMarkersRadius: 3.5,
           },
           paneIndex,
         );
