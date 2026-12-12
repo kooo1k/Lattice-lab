@@ -20,6 +20,7 @@ export function BottomPanel({
   testErrors,
   hasTests,
   selected,
+  onInspect,
   model,
   hover,
   fallbackT,
@@ -31,6 +32,7 @@ export function BottomPanel({
   testErrors: { key: string; id: string; error: string }[];
   hasTests: boolean;
   selected: boolean;
+  onInspect?: (r: StudyResult) => void;
   model: ChartPane[];
   hover: HoverStore;
   /** Time the Data window shows when the pointer is off the chart. */
@@ -66,7 +68,7 @@ export function BottomPanel({
         </span>
       </div>
       <div id="bottom-tabpanel" role="tabpanel" aria-labelledby={`bottom-tab-${tab}`} className="bottom-body">
-        {tab === 'tests' && <TestsTab tests={tests} errors={testErrors} hasTests={hasTests} />}
+        {tab === 'tests' && <TestsTab tests={tests} errors={testErrors} hasTests={hasTests} onInspect={onInspect} />}
         {tab === 'data' && <DataWindow model={model} hover={hover} fallbackT={fallbackT} />}
         {tab === 'cleaning' && <CleaningLog log={log} />}
       </div>
@@ -78,10 +80,12 @@ function TestsTab({
   tests,
   errors,
   hasTests,
+  onInspect,
 }: {
   tests: (StudyResult & { payload: TestPayload })[];
   errors: { key: string; id: string; error: string }[];
   hasTests: boolean;
+  onInspect?: (r: StudyResult) => void;
 }) {
   if (!hasTests) return <div className="muted small pad">No tests in this workspace. Add one from ＋ Analysis › Statistical tests.</div>;
   return (
@@ -96,7 +100,7 @@ function TestsTab({
         </span>
       </div>
       {tests.map((t, i) => (
-        <TestRow key={`${t.studyId}-${i}`} result={t} />
+        <TestRow key={`${t.studyId}-${i}`} result={t} onInspect={onInspect ? () => onInspect(t) : undefined} />
       ))}
       {errors.map((e) => (
         <div key={e.key} className="test-row mono error" role="row">

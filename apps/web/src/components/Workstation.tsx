@@ -17,6 +17,7 @@ import { AnalysisCatalogue } from './AnalysisCatalogue';
 import { AppShell } from './AppShell';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 import { CommandBar } from './CommandBar';
+import { Inspector, type InspectTarget, type Layer } from './Inspector';
 import { StudyTree, Watchlist, type TreeRow } from './Sidebar';
 import { LensPanel, type LensTab } from './LensPanel';
 import { useReportProvenance } from './ProvenanceProvider';
@@ -207,6 +208,8 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   );
   // The study the inspector shows (UI-03); a lens also becomes the active lens tab.
   const [focus, setFocus] = useState<string | null>(null);
+  const [layer, setLayer] = useState<Layer>('glance');
+  const closeInspector = useCallback(() => setFocus(null), []);
   const focusItem = useCallback(
     (key: string) => {
       setFocus(key);
@@ -273,6 +276,15 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
 
   const r = registry.value;
   const pair = currentPair(doc);
+  const focusedItem = focus ? items.find((i) => i.key === focus) : undefined;
+  const inspectTarget: InspectTarget | null = (() => {
+    if (!focusedItem) return null;
+    const name = nameOf(focusedItem);
+    const run = runs[focusedItem.key];
+    if (!run || run.status === 'loading') return { kind: 'loading', name };
+    if (run.status === 'error') return { kind: 'error', name, error: run.error, studyId: focusedItem.source === 'study' ? focusedItem.studyId : undefined };
+    return run.value.kind === 'study' ? { kind: 'study', name, result: run.value.result } : { kind: 'series', name, series: run.value.series };
+  })();
   const days = selection ? Math.round((selection.to - selection.from) / 86400) : null;
   const subOf = (i: ItemRef) => (i.source === 'series' ? `GET /series · ${i.field} ${i.freq}` : (r.byId.get(i.studyId)?.method ?? 'not in the catalogue · run by id'));
   const testErrors = items.flatMap((i) => {
@@ -368,16 +380,28 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             hover={hover}
             fallbackT={selection?.to ?? lastT}
             cleaning={cleaning}
+            onInspect={(res) => {
+              const hit = items.find((i) => {
+                const run = runs[i.key];
+                return run?.status === 'ok' && run.value.kind === 'study' && run.value.result === res;
+              });
+              if (hit) focusItem(hit.key);
+            }}
           />
         </main>
 
-        <LensPanel
-          tabs={lensTabs}
-          active={doc.lensTab}
-          onTab={(key) => dispatch({ type: 'lensTab', key })}
-          onAdd={() => openCatalogue('lens')}
-          selected={selection != null}
-        />
+        {inspectTarget ? (
+          <Inspector target={inspectTarget} layer={layer} onLayer={setLayer} onClose={closeInspector} symbol={(id) => symbol(id)} />
+        ) : (
+          <LensPanel
+            tabs={lensTabs}
+            active={doc.lensTab}
+            onTab={(key) => dispatch({ type: 'lensTab', key })}
+            onAdd={() => openCatalogue('lens')}
+            onInspect={focusItem}
+            selected={selection != null}
+          />
+        )}
       </div>
       <AnalysisCatalogue
         open={catalogue.open}

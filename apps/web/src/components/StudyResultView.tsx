@@ -87,7 +87,7 @@ function LensBody({ payload }: { payload: LensPayload }) {
 }
 
 /** One row of the Tests table. */
-export function TestRow({ result }: { result: StudyResult & { payload: TestPayload } }) {
+export function TestRow({ result, onInspect }: { result: StudyResult & { payload: TestPayload }; onInspect?: () => void }) {
   const p = result.payload;
   return (
     <div className="test-row mono" role="row">
@@ -107,6 +107,11 @@ export function TestRow({ result }: { result: StudyResult & { payload: TestPaylo
       </span>
       <span role="cell" className="right">
         <VerdictBadge verdict={p.verdict} />
+        {onInspect && (
+          <button type="button" className="btn-mini insp-open" onClick={onInspect} aria-label={`Inspect ${result.studyId}`} title="Inspect: Glance, Explain, Prove">
+            Inspect
+          </button>
+        )}
       </span>
     </div>
   );

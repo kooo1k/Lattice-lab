@@ -19,12 +19,14 @@ export function LensPanel({
   active,
   onTab,
   onAdd,
+  onInspect,
   selected,
 }: {
   tabs: LensTab[];
   active: string | null;
   onTab: (key: string) => void;
   onAdd: () => void;
+  onInspect?: (key: string) => void;
   /** True when a range is selected on the chart. */
   selected: boolean;
 }) {
@@ -63,7 +65,7 @@ export function LensPanel({
         )}
         {tab?.run.status === 'loading' && <div className="lens-empty muted">Computing {tab.name} {selected ? 'on the selected range' : ''}…</div>}
         {tab?.run.status === 'error' && <LensError message={tab.run.error} />}
-        {tab?.run.status === 'ok' && <LensResult result={tab.run.result} selected={selected} />}
+        {tab?.run.status === 'ok' && <LensResult result={tab.run.result} selected={selected} onInspect={onInspect ? () => onInspect(tab.key) : undefined} />}
       </div>
     </aside>
   );
@@ -79,7 +81,7 @@ function LensError({ message }: { message: string }) {
   );
 }
 
-function LensResult({ result, selected }: { result: StudyResult; selected: boolean }) {
+function LensResult({ result, selected, onInspect }: { result: StudyResult; selected: boolean; onInspect?: () => void }) {
   if (result.payload.kind !== 'lens') return <div className="lens-error">This study returned a {result.payload.kind}, not a lens.</div>;
   const p = result.payload;
   return (
@@ -87,6 +89,11 @@ function LensResult({ result, selected }: { result: StudyResult; selected: boole
       <div className="lens-title">
         <h3>{p.title}</h3>
         <VerdictBadge verdict={result.verdict} />
+        {onInspect && (
+          <button type="button" className="btn-mini insp-open" onClick={onInspect} title="Inspect: Glance, Explain, Prove">
+            Inspect
+          </button>
+        )}
       </div>
       <div className="mono muted small">
         {selected ? 'selected range' : 'full window'} · computed on {formatDay(result.range.from, false)} → {formatDay(result.range.to)}
