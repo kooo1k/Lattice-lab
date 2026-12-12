@@ -30,6 +30,7 @@ import {
   type Unit,
 } from '@/lib/modelFit';
 import { formatDay } from '@/lib/time';
+import type { CenterView } from '@/lib/workspace';
 
 const C = { x: '#5aa9ff', y: '#ffb547', fit: '#5aa9ff', resid: '#8fa3bf', beta: '#b794f6', out: '#f87171' };
 
@@ -68,7 +69,7 @@ function niceTicks(lo: number, hi: number, n = 3): number[] {
 
 // ---------- centre ----------
 
-export type CenterView = 'series' | 'table' | 'charts';
+export type { CenterView };
 const VIEWS: [CenterView, string][] = [
   ['series', 'Time series'],
   ['table', 'Data table'],
@@ -379,7 +380,7 @@ function Panes({ p, unit, linked, title }: { p: ModelPayload; unit: Unit; linked
                 {slope && (
                   <>
                     <line x1={M.l} x2={w - M.r} y1={s(slope.estimate)} y2={s(slope.estimate)} className="mf-ref" />
-                    <text x={M.l + 6} y={s(slope.estimate) - 4} className="mf-tick">
+                    <text x={M.l + 6} y={s(slope.estimate) - b.top < 14 ? s(slope.estimate) + 12 : s(slope.estimate) - 4} className="mf-tick">
                       full sample {signed(slope.estimate, 2)}
                     </text>
                   </>

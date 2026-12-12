@@ -186,3 +186,16 @@ export function modelRequest(y: string, terms: readonly string[], opts: { window
     range: opts.range,
   };
 }
+
+/** What each variable of the recorded weekend-gap model measures, for the left panel. */
+const RECORDED_DEFS: Record<string, string> = {
+  y: 'Tokenized NVIDIA at 09:35 ET Monday vs Friday close, %',
+  weekend: 'Tokenized NVIDIA over the weekend, %',
+  stress_weekend: 'The weekend move when BTC is in its high-volatility state',
+};
+export function recordedVars(p: ModelPayload): { name: string; def: string; role: 'y' | 'x' }[] {
+  return [
+    { name: p.spec.y, def: RECORDED_DEFS.y, role: 'y' },
+    ...p.spec.terms.map((t) => ({ name: termLabel(t.label), def: RECORDED_DEFS[t.id] ?? (t.role === 'interaction' ? 'interaction term' : 'regressor'), role: 'x' as const })),
+  ];
+}

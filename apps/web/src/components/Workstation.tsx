@@ -5,6 +5,7 @@ import { plainError } from '@/lib/provenance';
 import { estimationOf, regimesOf } from '@/lib/model';
 import { Workbench } from './Workbench';
 import { CenterTabs, ModelCentre, ModelRail, type CenterView } from './ModelFitView';
+import { recordedVars, termLabel } from '@/lib/modelFit';
 import { SAMPLE_MODEL, useModelFit } from './useModelFit';
 import { OnchainScreen } from './OnchainScreen';
 import { observedFreq } from '@/lib/freshness';
@@ -251,13 +252,17 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const catalogueIds = useMemo(() => new Set(reg ? reg.byId.keys() : []), [reg]);
   // Regression workbench (item 6): the live fit of the model in the toolbar, with the sample model as a labelled
   // fallback when it fails. The centre shows the model by default; "Charts and tests" keeps the panes and tests.
-  const [centerView, setCenterView] = useState<CenterView>('series');
+  // The view is saved with the workspace; a starter workspace says which it opens on (BL-11).
+  const centerView: CenterView = doc?.layout.centerView ?? 'series';
+  const setCenterView = useCallback((view: CenterView) => dispatch({ type: 'centerView', view }), [dispatch]);
+  // A recorded model (the Weekend gap starter) is shown as is; nothing is fitted until you leave it.
+  const preset = doc?.model === 'weekend_gap';
   const [modelSeq, setModelSeq] = useState(0);
   const [showSample, setShowSample] = useState(true);
-  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq);
-  const modelResult = fit.run.status === 'ok' ? fit.run.result : fit.run.status === 'error' && showSample ? SAMPLE_MODEL : null;
-  const modelIsSample = fit.run.status !== 'ok' && modelResult != null;
-  const modelGroups = useMemo(() => (modelResult ? [{ usedBy: modelIsSample ? 'Sample model' : 'Model fit', provenance: modelResult.provenance }] : []), [modelResult, modelIsSample]);
+  const fit = useModelFit(doc && !preset ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq);
+  const modelResult = preset ? SAMPLE_MODEL : fit.run.status === 'ok' ? fit.run.result : fit.run.status === 'error' && showSample ? SAMPLE_MODEL : null;
+  const modelIsSample = preset || (fit.run.status !== 'ok' && modelResult != null);
+  const modelGroups = useMemo(() => (modelResult ? [{ usedBy: preset ? 'Weekend gap model' : modelIsSample ? 'Sample model' : 'Model fit', provenance: modelResult.provenance }] : []), [modelResult, modelIsSample, preset]);
   useReportProvenance('workstation-model', modelGroups);
   const lensTabs = useMemo<LensTab[]>(
     () =>
@@ -376,7 +381,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const failed = failureSummary(items.length, failedCount);
   const focusedItem = focus ? items.find((i) => i.key === focus) : undefined;
   const yName = fit.y ? symbol(fit.y) : '—';
-  const modelName = modelIsSample ? 'Sample model' : `Model: ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`;
+  const modelName = preset ? 'Weekend gap model' : modelIsSample ? 'Sample model' : `Model: ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`;
   const yInst = instruments.find((i) => i.id === fit.y);
   const unit = !modelIsSample && yInst?.assetClass === 'rate' ? 'bp' : 'pct';
   const inspectTarget: InspectTarget | null = (() => {
@@ -423,6 +428,11 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         }}
         onAnalysis={() => openCatalogue()}
         running={running || fit.run.status === 'loading'}
+        fixedModel={
+          preset && SAMPLE_MODEL.payload.kind === 'model'
+            ? { y: SAMPLE_MODEL.payload.spec.y, terms: SAMPLE_MODEL.payload.spec.terms.map((t) => termLabel(t.label)), onLeave: () => dispatch({ type: 'clearModel' }) }
+            : undefined
+        }
         ranIn={ranIn}
         onRun={() => {
           retry();
@@ -463,7 +473,20 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
               return null;
             })()}
             provenance={cleaning.flatMap((c) => c.provenance)}
+            recorded={
+              preset && SAMPLE_MODEL.payload.kind === 'model'
+                ? {
+                    vars: recordedVars(SAMPLE_MODEL.payload),
+                    rows: SAMPLE_MODEL.payload.fit.n,
+                    unit: ['week', 'weeks'],
+                    from: SAMPLE_MODEL.payload.series[0]?.date ?? SAMPLE_MODEL.range.from,
+                    to: SAMPLE_MODEL.payload.series[SAMPLE_MODEL.payload.series.length - 1]?.date ?? SAMPLE_MODEL.range.to,
+                    provenance: SAMPLE_MODEL.provenance,
+                  }
+                : undefined
+            }
             onAdd={(inst) => {
+              if (preset) dispatch({ type: 'clearModel' });
               if (!pair.x) return dispatch({ type: 'instrument', x: inst.id });
               const field = watchField(inst);
               dispatch({
@@ -508,7 +531,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
               result={modelResult}
               unit={unit}
               state={
-                fit.run.status === 'idle' ? (
+                preset ? null : fit.run.status === 'idle' ? (
                   <State kind="empty" title="Pick an outcome and a driver to fit a model">
                     Use the model field above: the outcome on the left of ~, the driver on the right.
                   </State>
@@ -519,7 +542,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
                 ) : null
               }
               banner={
-                fit.run.status === 'error' && showSample ? (
+                !preset && fit.run.status === 'error' && showSample ? (
                   <div className="mf-banner" role="status">
                     <span>
                       <b>Sample model.</b> The live fit of {yName} ~ {fit.regressors.map((id) => symbol(id)).join(' + ')} did not run: {plainError(fit.run.error)}. Below is the

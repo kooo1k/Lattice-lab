@@ -10,12 +10,13 @@ const reg = buildRegistry(defs);
 
 describe('workspace switcher (BL-10)', () => {
   it('always lists the built-ins first, then your own; junk entries are skipped', () => {
-    expect(parseIndex(null).map((e) => e.id)).toEqual(['macro', 'onchain']);
-    expect(parseIndex('not json').map((e) => e.id)).toEqual(['macro', 'onchain']);
+    expect(parseIndex(null).map((e) => e.id)).toEqual(['macro', 'weekend', 'onchain']);
+    expect(parseIndex('not json').map((e) => e.id)).toEqual(['macro', 'weekend', 'onchain']);
     const raw = JSON.stringify([{ id: 'eth-desk', name: ' ETH desk ' }, { id: 'macro', name: 'Rates' }, { id: 'BAD ID' }, { id: 'eth-desk', name: 'dup' }, 7]);
     const list = parseIndex(raw);
     expect(list.map((e) => [e.id, e.name, e.builtin])).toEqual([
       ['macro', 'Rates', true],
+      ['weekend', 'Weekend gap', true],
       ['onchain', 'On-chain Solana', true],
       ['eth-desk', 'ETH desk', false],
     ]);
@@ -34,9 +35,22 @@ describe('workspace switcher (BL-10)', () => {
     expect(workspaceHref('eth-desk')).toBe('/app/eth-desk');
   });
 
-  it('seeds each workspace: the macro demo, the SOL starter, one price pane for a new one', () => {
+  it('seeds each workspace: the macro demo, the weekend-gap model, the SOL starter, one price pane for a new one', () => {
+    // Macro liquidity: BTC against the US 10Y real yield (the studies' X) plus bank reserves, opening on its panes.
     const macro = initialWorkspace(reg, { id: 'macro', name: 'Macro liquidity' });
-    expect(macro.items.some((i) => i.source === 'study' && i.studyId === 'weekend_gap')).toBe(true);
+    expect(macro.items[0].key).toBe('series:btc:price:1d');
+    expect(macro.items.some((i) => i.key === 'series:reserves:level:1w')).toBe(true);
+    expect(macro.terms).toEqual(['reserves']);
+    expect(macro.layout.centerView).toBe('charts');
+    expect(macro.model).toBeUndefined();
+    expect(macro.items.some((i) => i.source === 'study' && i.studyId === 'weekend_gap')).toBe(false);
+    // Weekend gap: the recorded NVDA model in the workbench, with the weekend-gap lens.
+    const weekend = initialWorkspace(reg, { id: 'weekend', name: 'Weekend gap' });
+    expect(weekend.model).toBe('weekend_gap');
+    expect(weekend.layout.centerView).toBe('series');
+    expect(weekend.items[0].key).toBe('series:nvdax:price:1d');
+    expect(weekend.lensTab).toBe(weekend.items.find((i) => i.source === 'study' && i.studyId === 'weekend_gap')?.key);
+    expect(weekend.watchlist[0]).toBe('nvdax');
     const onchain = initialWorkspace(reg, { id: 'onchain', name: 'On-chain Solana' });
     expect(onchain.items[0].key).toBe('series:sol:price:1d');
     expect(onchain.watchlist[0]).toBe('sol');

@@ -658,7 +658,7 @@ th { color: var(--dim); font-weight: 400; }
 .sb-right { gap: 18px; }
 .sb-btn { height: auto; padding: 0; border: 0; background: transparent; color: var(--dim); font: 11px var(--sans); }
 .sb-btn:hover, .sb-btn[aria-expanded='true'] { color: var(--text); }
-@media (max-width: 1360px) { .tick { display: none; } .header { gap: 12px; } }
+@media (max-width: 1500px) { .tick { display: none; } .header { gap: 12px; } }
 
 /* ---------- v2 workbench toolbar ---------- */
 .wb { height: 48px; flex: 0 0 48px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; }
@@ -1006,3 +1006,7 @@ th { color: var(--dim); font-weight: 400; }
   .lp-hero { grid-template-columns: 1fr; }
   .lp-features, .lp-strip, .lp-strip.lp-strip-3 { grid-template-columns: 1fr; }
 }
+.wb-model > .wb-add { margin-left: auto; flex: none; }
+.wb-term-static { cursor: default; }
+.wb-term-static:hover { background: transparent; }
+.mp-note { margin: 0 14px 6px; color: var(--dim); font-size: 11px; line-height: 1.4; }
