@@ -184,6 +184,30 @@ def make_recorded_coingecko_transport(
         suffix_range = "/market_chart/range"
         if marker_coins in path and path.endswith(suffix_range):
             coin_id = path.split(marker_coins, 1)[1][: -len(suffix_range)]
+            interval = request.url.params.get("interval")
+            if interval == "hourly":
+                target = cg_dir / f"coins_{coin_id}_hourly_full.json"
+                if target.is_file():
+                    body = json.loads(target.read_text(encoding="utf-8"))
+                    from_raw = request.url.params.get("from")
+                    to_raw = request.url.params.get("to")
+                    if isinstance(body, dict) and from_raw is not None and to_raw is not None:
+                        lo_ms = int(from_raw) * 1000
+                        hi_ms = int(to_raw) * 1000
+                        sliced: dict[str, object] = {}
+                        for k, rows in body.items():
+                            if isinstance(rows, list):
+                                sliced[k] = [
+                                    pair
+                                    for pair in rows
+                                    if isinstance(pair, list)
+                                    and len(pair) >= 2
+                                    and lo_ms <= int(pair[0]) <= hi_ms
+                                ]
+                            else:
+                                sliced[k] = rows
+                        return httpx.Response(200, json=sliced)
+                    return httpx.Response(200, json=body)
             target = cg_dir / f"coins_{coin_id}_daily_2y.json"
             if target.is_file():
                 return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))

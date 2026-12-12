@@ -121,3 +121,31 @@ def test_backfill_populates_parquet_and_serves_provider_without_refetching(tmp_p
     assert btc.provenance.sample is True
     assert fresh_cg.calls() == []
     assert fresh_fred.calls() == []
+
+
+def test_backfill_xstocks_hourly_stores_full_launch_history_in_90d_chunks(tmp_path: Path) -> None:
+    from lattice_data.adapters.coingecko import XSTOCKS_LAUNCH_START
+    from lattice_data.monday_open import extract_monday_open_windows
+
+    store = SeriesStore(data_dir=tmp_path, prefix="xstock_test__")
+    cg = make_recorded_coingecko_adapter()
+
+    report = store.backfill_xstocks_hourly(
+        cg,
+        start=XSTOCKS_LAUNCH_START,
+        end=RECORDED_AS_OF,
+        instrument_ids=["nvdax"],
+        mark_sample=True,
+    )
+    assert report.stored_series == 1
+    assert report.total_points > 12_000
+    assert store.covers_range("nvdax", "price", "1h", XSTOCKS_LAUNCH_START, RECORDED_AS_OF)
+
+    # Requested multiple 90-day chunks from /coins/{id}/market_chart/range
+    calls = {c["endpoint"]: c["count"] for c in cg.calls()}
+    assert calls.get("/coins/{id}/market_chart/range", 0) >= 6
+
+    loaded = store.load_series("nvdax", "price", "1h", XSTOCKS_LAUNCH_START, RECORDED_AS_OF)
+    assert loaded is not None
+    windows = extract_monday_open_windows(loaded)
+    assert len(windows) >= 70

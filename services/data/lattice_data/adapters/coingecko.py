@@ -70,6 +70,7 @@ from lattice_data.wallets import (
 DEFAULT_DAILY_LOOKBACK_DAYS = 730
 RWA_MAX_HOURLY_DAYS = 100
 _HOURLY_RANGE_CHUNK_DAYS = 90
+XSTOCKS_LAUNCH_START = datetime(2025, 6, 1, 0, 0, tzinfo=UTC)
 
 _MAJOR_COIN_SPECS: tuple[tuple[str, str, str, str], ...] = (
     ("btc", "BTC", "Bitcoin", "bitcoin"),
@@ -179,6 +180,19 @@ class CoinGeckoAdapter(Adapter):
     def instruments(self) -> list[Instrument]:
         """Return all crypto and RWA instruments served by this adapter."""
         return [inst.model_copy(deep=True) for inst in (*MAJOR_COINS, *RWA_INSTRUMENTS)]
+
+    def xstock_instruments(self) -> list[Instrument]:
+        """Return all xStock tokenized stock, ETF, and commodity instruments."""
+        xstock_ids = {
+            entry.instrument_id
+            for entry in TOKENIZED_ASSET_REGISTRY
+            if entry.coingecko_coin_id.endswith("-xstock")
+        }
+        return [
+            inst.model_copy(deep=True)
+            for inst in RWA_INSTRUMENTS
+            if inst.id in xstock_ids
+        ]
 
     def get_instrument(self, instrument_id: str) -> Instrument:
         """Look up a configured CoinGecko instrument by internal id."""
@@ -705,6 +719,82 @@ class CoinGeckoAdapter(Adapter):
 
         raise ValueError(f"Unable to resolve CoinGecko RWA id for instrument {instrument.id!r}")
 
+    def _resolve_tokenized_coin_id(self, instrument: Instrument) -> str | None:
+        known = resolve_tokenized_asset(
+            instrument_id=instrument.id,
+            solana_mint=instrument.ids.solana_mint,
+            coingecko_coin_id=instrument.ids.coingecko,
+            underlying=instrument.ids.underlying,
+            symbol=instrument.symbol,
+        )
+        if known is not None and known.coingecko_coin_id:
+            return known.coingecko_coin_id
+        return None
+
+    def _fetch_rwa_hourly_chunked(
+        self,
+        instrument: Instrument,
+        *,
+        coin_id: str,
+        field: FieldName,
+        start: datetime,
+        end: datetime,
+    ) -> Series:
+        """Fetch multi-month hourly tokenized asset history in 90-day chunks."""
+        path = f"/coins/{coin_id}/market_chart/range"
+        template = "/coins/{id}/market_chart/range"
+        payload_key = "total_volumes" if field == "volume" else "prices"
+
+        pad = timedelta(hours=1) if field == "return" else timedelta(0)
+        q_start = max(XSTOCKS_LAUNCH_START, _floor_hour(start) - pad)
+        q_end = _ceil_hour(end)
+        if q_end <= q_start:
+            q_end = q_start + timedelta(hours=1)
+
+        raw_pairs: list[list[float]] = []
+        fetched_at = format_iso_utc(self._now_fn())
+        cursor = q_start
+        chunk = timedelta(days=_HOURLY_RANGE_CHUNK_DAYS)
+        while cursor < q_end:
+            window_end = min(q_end, cursor + chunk)
+            resp = self._client.get_with_meta(
+                path,
+                params={
+                    "vs_currency": "usd",
+                    "from": int(cursor.timestamp()),
+                    "to": int(window_end.timestamp()),
+                    "interval": "hourly",
+                },
+                endpoint_template=template,
+            )
+            fetched_at = resp.fetched_at
+            if isinstance(resp.data, dict):
+                raw_pairs.extend(resp.data.get(payload_key, []) or [])
+            cursor = window_end
+
+        points = self._transform_raw_points(
+            raw_pairs,
+            field=field,
+            freq="1h",
+            start=start,
+            end=end,
+        )
+        as_of = points[-1][0] if points else fetched_at
+        return Series(
+            instrument_id=instrument.id,
+            field=field,
+            freq="1h",
+            points=points,
+            provenance=Provenance(
+                source="coingecko",
+                endpoint=template,
+                fetched_at=fetched_at,
+                as_of=as_of,
+                cleaning=[],
+                sample=False,
+            ),
+        )
+
     def _fetch_rwa_series(
         self,
         instrument: Instrument,
@@ -714,6 +804,26 @@ class CoinGeckoAdapter(Adapter):
         start: datetime,
         end: datetime,
     ) -> Series:
+        if freq == "1h":
+            pad = timedelta(hours=1) if field == "return" else timedelta(0)
+            q_start = _floor_hour(start) - pad
+            ref_now = max(_ceil_hour(end), _floor_hour(self._now_fn()))
+            coin_id = self._resolve_tokenized_coin_id(instrument)
+            if coin_id is not None and (ref_now - q_start) > timedelta(days=RWA_MAX_HOURLY_DAYS + 1):
+                try:
+                    chunked = self._fetch_rwa_hourly_chunked(
+                        instrument,
+                        coin_id=coin_id,
+                        field=field,
+                        start=start,
+                        end=end,
+                    )
+                    if chunked.points:
+                        return chunked
+                except CoinGeckoAPIError as exc:
+                    if exc.status_code != 404:
+                        raise
+
         rwa_id = self._resolve_rwa_id(instrument)
         path = f"/rwas/{rwa_id}/market_chart"
         template = "/rwas/{id}/market_chart"

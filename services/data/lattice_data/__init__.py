@@ -3,6 +3,7 @@ from lattice_data.adapters.coingecko import (
     MAJOR_COINS,
     RWA_INSTRUMENTS,
     RWA_MAX_HOURLY_DAYS,
+    XSTOCKS_LAUNCH_START,
     CoinGeckoAdapter,
 )
 from lattice_data.adapters.fred import (
@@ -110,6 +111,7 @@ __all__ = [
     "TOKENIZED_GOLD_CATEGORY",
     "TOKENIZED_STOCK_CATEGORY",
     "TOKENIZED_STOCK_SOLANA_MINTS",
+    "XSTOCKS_LAUNCH_START",
     "BackfillReport",
     "CleaningConfig",
     "CoinGeckoAPIError",

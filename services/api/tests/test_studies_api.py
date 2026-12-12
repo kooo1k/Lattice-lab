@@ -226,29 +226,49 @@ def test_weekend_gap_runs_on_recorded_hourly_prices(
     _configure_isolated_fixture_provider(tmp_path)
     api_client = TestClient(app)
     try:
+        # Recent 100-day range uses /rwas/{id}/market_chart (14 complete weekends)
+        res_100d = api_client.post(
+            "/studies/run",
+            json={
+                "studyId": "weekend_gap",
+                "params": {"asset": "nvdax"},
+                "range": {"from": "2026-09-02T00:00:00Z", "to": "2026-12-11T23:59:59Z"},
+            },
+        )
+        assert res_100d.status_code == 200
+        wg_100d = StudyResult.model_validate(res_100d.json())
+        assert wg_100d.study_id == "weekend_gap"
+        assert wg_100d.verdict == "conditional"
+        stats_100d = {s.name: s for s in wg_100d.stats}
+        assert stats_100d["Complete weekends"].value == 14.0
+        assert stats_100d["Held-out weekends"].value == 6.0
+        assert stats_100d["Exact 09:35 observations"].value == 0.0
+        assert wg_100d.provenance[0].endpoint == "/rwas/{id}/market_chart"
+        assert wg_100d.provenance[0].sample is True
+
+        # Multi-month range backfills 90-day chunks from /coins/{id}/market_chart/range
         res_wg = api_client.post(
             "/studies/run",
             json={
                 "studyId": "weekend_gap",
                 "params": {"asset": "nvdax"},
-                "range": {"from": "2025-12-12T00:00:00Z", "to": "2026-12-11T23:59:59Z"},
+                "range": {"from": "2025-06-01T00:00:00Z", "to": "2026-12-11T23:59:59Z"},
             },
         )
         assert res_wg.status_code == 200
         wg = StudyResult.model_validate(res_wg.json())
         assert wg.study_id == "weekend_gap"
-        assert wg.verdict == "conditional"
         assert wg.payload.kind == "lens"
         assert wg.payload.lens == "scatter"
         stats_by_name = {s.name: s for s in wg.stats}
-        assert stats_by_name["Complete weekends"].value == 14.0
-        assert stats_by_name["Held-out weekends"].value == 6.0
+        assert stats_by_name["Complete weekends"].value >= 70.0
+        assert stats_by_name["Held-out weekends"].value >= 60.0
         assert stats_by_name["Exact 09:35 observations"].value == 0.0
         assert stats_by_name["Monday-gap beta"].ci is not None
         assert stats_by_name["Walk-forward MSE gain over pre-open persistence"].ci is not None
-        assert len(wg.payload.data["points"]) == 14
+        assert len(wg.payload.data["points"]) == int(stats_by_name["Complete weekends"].value)
         assert wg.provenance[0].source == "coingecko"
-        assert wg.provenance[0].endpoint == "/rwas/{id}/market_chart"
+        assert wg.provenance[0].endpoint == "/coins/{id}/market_chart/range"
         assert wg.provenance[0].sample is True
     finally:
         set_provider_for_tests(None, fixture_mode=True)

@@ -413,6 +413,67 @@ class SeriesStore:
             parquet_files=files,
         )
 
+    def backfill_xstocks_hourly(
+        self,
+        adapter: Adapter,
+        *,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        instrument_ids: Sequence[str] | None = None,
+        mark_sample: bool = False,
+    ) -> BackfillReport:
+        """Backfill full hourly xStocks price history from launch to `end` in 90-day chunks."""
+        from lattice_data.adapters.coingecko import XSTOCKS_LAUNCH_START, CoinGeckoAdapter
+
+        start_utc = _to_utc(start) if start is not None else XSTOCKS_LAUNCH_START
+        end_utc = _to_utc(end) if end is not None else datetime.now(UTC)
+        wanted = set(instrument_ids) if instrument_ids is not None else None
+
+        if isinstance(adapter, CoinGeckoAdapter):
+            candidates = adapter.xstock_instruments()
+        else:
+            candidates = [
+                inst
+                for inst in adapter.instruments()
+                if inst.asset_class in ("tokenized_stock", "tokenized_commodity")
+            ]
+
+        stored_count = 0
+        point_count = 0
+        files: list[Path] = []
+        for inst in candidates:
+            if wanted is not None and inst.id not in wanted:
+                continue
+            raw_series = adapter.fetch(
+                inst,
+                field="price",
+                freq="1h",
+                start=start_utc,
+                end=end_utc,
+            )
+            cleaned = clean_series(
+                raw_series,
+                instrument=inst,
+                config=CleaningConfig(fill_gaps=False),
+            )
+            if mark_sample:
+                cleaned = cleaned.model_copy(deep=True)
+                cleaned.provenance.sample = True
+            pq_file = self.put_series(
+                cleaned,
+                requested_start=start_utc,
+                requested_end=end_utc,
+            )
+            stored_count += 1
+            point_count += len(cleaned.points)
+            files.append(pq_file)
+
+        return BackfillReport(
+            stored_series=stored_count,
+            total_points=point_count,
+            parquet_files=files,
+        )
+
     def _init_schema(self) -> None:
         with self._lock, duckdb.connect(str(self._db_path)) as con:
             con.execute(
@@ -463,22 +524,40 @@ def _main() -> None:
 
     parser = argparse.ArgumentParser(description="Backfill Lattice series into DuckDB + Parquet.")
     parser.add_argument("--fixtures", action="store_true", help="Backfill from recorded fixtures.")
+    parser.add_argument(
+        "--xstocks-hourly",
+        action="store_true",
+        help="Backfill full launch-to-today hourly history for all xStocks in 90-day chunks.",
+    )
     parser.add_argument("--ids", default="", help="Optional comma-separated instrument ids.")
     args = parser.parse_args()
 
     ids = [s.strip() for s in args.ids.split(",") if s.strip()] or None
     if args.fixtures:
         store = SeriesStore(prefix="fixture__")
-        report = store.backfill(
-            [make_recorded_coingecko_adapter(), make_recorded_fred_adapter()],
-            end=RECORDED_AS_OF,
-            instrument_ids=ids,
-            mark_sample=True,
-        )
+        cg_fix = make_recorded_coingecko_adapter()
+        if args.xstocks_hourly:
+            report = store.backfill_xstocks_hourly(
+                cg_fix,
+                end=RECORDED_AS_OF,
+                instrument_ids=ids,
+                mark_sample=True,
+            )
+        else:
+            report = store.backfill(
+                [cg_fix, make_recorded_fred_adapter()],
+                end=RECORDED_AS_OF,
+                instrument_ids=ids,
+                mark_sample=True,
+            )
     else:
         load_dotenv()
         store = SeriesStore()
-        report = store.backfill([CoinGeckoAdapter(), FredAdapter()], instrument_ids=ids)
+        cg_live = CoinGeckoAdapter()
+        if args.xstocks_hourly:
+            report = store.backfill_xstocks_hourly(cg_live, instrument_ids=ids)
+        else:
+            report = store.backfill([cg_live, FredAdapter()], instrument_ids=ids)
     print(
         f"Backfilled {report.stored_series} series ({report.total_points} points) "
         f"into {store.data_dir}"
