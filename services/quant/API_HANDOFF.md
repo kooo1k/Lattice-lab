@@ -1,4 +1,18 @@
-# Weekend-gap hourly context integration
+# Quant API handoff
+
+## QE-19: move decomposition
+
+`move_decomposition` takes the same portfolio/target and explicit factor return
+or change inputs as QE-28. Pass `event_from` and `event_to` as timezone-aware
+timestamps within the full selected history. Training observations must be
+strictly before `event_from`; supply at least max(30, factors+10) such observations.
+An optional integer `training_window` limits the historical fit. The event itself
+must contain observations. Source provenance covers both training and event data.
+Contributions are **arithmetic sums**, not compounded returns: alpha + factor
+contributions + unexplained equals the observed arithmetic move. The explained
+component's interval uses the full HAC coefficient covariance, including cross-
+factor terms. These are conditional attribution intervals, not causal effects or
+prediction bands. QE-24 scenario propagation is not part of this implementation.
 
 ## HL-03: hypothesis execution
 

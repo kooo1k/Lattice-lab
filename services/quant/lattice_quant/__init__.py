@@ -18,3 +18,4 @@ from lattice_quant import exit_liquidity as exit_liquidity
 from lattice_quant import exposure as exposure
 from lattice_quant import exposure_xray as exposure_xray
 from lattice_quant import hypothesis_battery as hypothesis_battery
+from lattice_quant import move_decomposition as move_decomposition
