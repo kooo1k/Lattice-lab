@@ -440,6 +440,7 @@ def clean_onchain_pools(
     pools: Sequence[Mapping[str, Any]],
     *,
     min_liquidity_usd: float = 10_000.0,
+    max_plausible_liquidity_usd: float = 1_000_000_000.0,
     exclude_honeypots: bool = True,
     max_volume_to_liquidity: float = 50.0,
     max_cross_pool_gap_pct: float = 5.0,
@@ -447,6 +448,29 @@ def clean_onchain_pools(
     """Filter and audit raw DEX pool records, emitting CleaningSteps for every rule."""
     steps: list[CleaningStep] = []
     current = [dict(p) for p in pools]
+
+    if max_plausible_liquidity_usd > 0.0:
+        kept_plausible: list[dict[str, Any]] = []
+        implausible_names: list[str] = []
+        for p in current:
+            liq = float(p.get("reserve_in_usd") or p.get("liquidity_usd") or 0.0)
+            if liq > max_plausible_liquidity_usd:
+                implausible_names.append(str(p.get("name") or p.get("address") or "unknown"))
+            else:
+                kept_plausible.append(p)
+        current = kept_plausible
+        if implausible_names:
+            sample_names = ", ".join(implausible_names[:3])
+            steps.append(
+                CleaningStep(
+                    kind="outlier_cap",
+                    count=len(implausible_names),
+                    detail=(
+                        f"Excluded {len(implausible_names)} pool(s) with implausible reported "
+                        f"liquidity exceeding ${max_plausible_liquidity_usd:,.0f} ({sample_names})."
+                    ),
+                )
+            )
 
     if exclude_honeypots:
         kept_hp: list[dict[str, Any]] = []

@@ -24,11 +24,36 @@ from lattice_contracts.models import (
     StudyResult,
 )
 
-from lattice_data.categories import resolve_tokenized_asset
+from lattice_data.categories import (
+    USDC_SOLANA_MINT,
+    WSOL_MINT,
+    infer_underlying_ticker,
+    resolve_tokenized_asset,
+)
 from lattice_data.cleaning import CleaningConfig, clean_onchain_pools, clean_series
 from lattice_data.coingecko_client import CoinGeckoAPIError, CoinGeckoClient, format_iso_utc
 
 RWA_STOCK_QUOTE_PRESET = "rwa_stock"
+_SKIP_TOKEN_INFO_MINTS: frozenset[str] = frozenset(
+    {
+        WSOL_MINT,
+        USDC_SOLANA_MINT,
+        "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",  # USDT
+    }
+)
+_MISSING_TOKEN_INFO_CACHE: set[tuple[int, str]] = set()
+
+
+def _is_rwa_stock_quote(pool: dict[str, Any]) -> bool:
+    """Return True when the pool's quote token is a tokenized stock/ETF RWA (e.g. NVDAx, SPCXx)."""
+    if pool.get("quote_rwa_instrument_id") is not None:
+        return True
+    q_cid = str(pool.get("quote_coingecko_id") or "").strip().lower()
+    if q_cid.endswith(("-xstock", "-xstocks", "-tokenized-stock", "-ondo-tokenized-stock")):
+        return True
+    q_addr = str(pool.get("quote_token_address") or "").strip()
+    q_sym = str(pool.get("quote_symbol") or "").strip()
+    return q_addr.startswith("Xs") and len(q_sym) >= 3 and q_sym.endswith("x")
 
 
 @dataclass(frozen=True)
@@ -167,6 +192,17 @@ def parse_jsonapi_pools(
             coingecko_coin_id=quote_meta.get("coingecko_coin_id"),
             symbol=quote_symbol,
         )
+        quote_cid = str(quote_meta.get("coingecko_coin_id") or "").strip().lower()
+        quote_underlying = (
+            quote_rwa.underlying
+            if quote_rwa is not None
+            else (
+                infer_underlying_ticker(quote_symbol)
+                if quote_cid.endswith(("-xstock", "-xstocks", "-tokenized-stock"))
+                or (quote_addr.startswith("Xs") and len(quote_symbol) >= 3 and quote_symbol.endswith("x"))
+                else None
+            )
+        )
 
         vol_obj = attrs.get("volume_usd") if isinstance(attrs.get("volume_usd"), dict) else {}
         tx_obj = attrs.get("transactions") if isinstance(attrs.get("transactions"), dict) else {}
@@ -200,7 +236,7 @@ def parse_jsonapi_pools(
                 "quote_name": str(quote_meta.get("name") or quote_symbol),
                 "quote_coingecko_id": quote_meta.get("coingecko_coin_id"),
                 "quote_rwa_instrument_id": quote_rwa.instrument_id if quote_rwa else None,
-                "quote_underlying": quote_rwa.underlying if quote_rwa else None,
+                "quote_underlying": quote_underlying,
                 "base_token_price_usd": _parse_float(
                     attrs.get("base_token_price_usd") or attrs.get("coin_price_usd")
                 ),
@@ -234,11 +270,12 @@ def _enrich_solana_token_security(
     if max_tokens <= 0:
         return
     seen_addrs: dict[str, dict[str, Any]] = {}
+    client_key = id(client)
     for pool in pools:
         if pool.get("network") != "solana":
             continue
         addr = str(pool.get("base_token_address") or "").strip()
-        if not addr:
+        if not addr or addr in _SKIP_TOKEN_INFO_MINTS or (client_key, addr) in _MISSING_TOKEN_INFO_CACHE:
             continue
         if addr not in seen_addrs:
             if len(seen_addrs) >= max_tokens:
@@ -248,7 +285,9 @@ def _enrich_solana_token_security(
                     f"/onchain/networks/solana/tokens/{addr}/info",
                     endpoint_template="/onchain/networks/solana/tokens/{address}/info",
                 )
-            except CoinGeckoAPIError:
+            except CoinGeckoAPIError as exc:
+                if exc.status_code == 404:
+                    _MISSING_TOKEN_INFO_CACHE.add((client_key, addr))
                 seen_addrs[addr] = {}
             else:
                 data_obj = info.get("data") if isinstance(info, dict) else {}
@@ -329,8 +368,10 @@ def megafilter_pools(
 
     if quote_token_preset:
         params["quote_token_preset"] = quote_token_preset
-    if min_liquidity_usd is not None and min_liquidity_usd > 0 and not quote_token_preset:
-        params["reserve_in_usd_min"] = int(min_liquidity_usd) if float(min_liquidity_usd).is_integer() else min_liquidity_usd
+    if min_liquidity_usd is not None and min_liquidity_usd > 0:
+        params["reserve_in_usd_min"] = (
+            int(min_liquidity_usd) if float(min_liquidity_usd).is_integer() else min_liquidity_usd
+        )
     if min_age_hours is not None and min_age_hours > 0:
         params["pool_created_hour_min"] = min_age_hours
     if max_age_hours is not None and max_age_hours > 0:
@@ -343,8 +384,22 @@ def megafilter_pools(
     )
 
     pools = parse_jsonapi_pools(resp.data, now_utc=ref_now, default_network=networks.split(",")[0])
-    if enrich_token_limit > 0 and (exclude_honeypots or max_top10_pct is not None):
-        _enrich_solana_token_security(client, pools, max_tokens=enrich_token_limit)
+    extra_steps: list[CleaningStep] = []
+    if quote_token_preset == RWA_STOCK_QUOTE_PRESET:
+        rwa_kept = [p for p in pools if _is_rwa_stock_quote(p)]
+        dropped_non_rwa = len(pools) - len(rwa_kept)
+        pools = rwa_kept
+        if dropped_non_rwa > 0:
+            extra_steps.append(
+                CleaningStep(
+                    kind="thin_pool_filter",
+                    count=dropped_non_rwa,
+                    detail=(
+                        f"Excluded {dropped_non_rwa} pool(s) not quoted in a tokenized "
+                        f"stock/ETF RWA token (preset={quote_token_preset})."
+                    ),
+                )
+            )
 
     effective_min_liq = float(min_liquidity_usd) if min_liquidity_usd is not None else 0.0
     cleaned, steps = clean_onchain_pools(
@@ -352,6 +407,39 @@ def megafilter_pools(
         min_liquidity_usd=effective_min_liq,
         exclude_honeypots=exclude_honeypots,
     )
+    steps = [*extra_steps, *steps]
+
+    # Enrich SPL security/holder metadata only for pools surviving liquidity/wash/preset filters
+    if enrich_token_limit > 0 and (exclude_honeypots or max_top10_pct is not None):
+        _enrich_solana_token_security(client, cleaned, max_tokens=enrich_token_limit)
+        if exclude_honeypots:
+            post_kept: list[dict[str, Any]] = []
+            post_hp = 0
+            for p in cleaned:
+                if p.get("is_honeypot") is True or str(p.get("honeypot_status", "")).lower() == "honeypot":
+                    post_hp += 1
+                else:
+                    post_kept.append(p)
+            cleaned = post_kept
+            if post_hp > 0:
+                existing_hp = next((s for s in steps if s.kind == "honeypot_exclude"), None)
+                if existing_hp is not None:
+                    existing_hp.count += post_hp
+                    existing_hp.detail = (
+                        f"Excluded {existing_hp.count} pool(s) flagged as honeypots "
+                        "by security scanners."
+                    )
+                else:
+                    steps.append(
+                        CleaningStep(
+                            kind="honeypot_exclude",
+                            count=post_hp,
+                            detail=(
+                                f"Excluded {post_hp} pool(s) flagged as honeypots "
+                                "by security scanners."
+                            ),
+                        )
+                    )
 
     if min_age_hours is not None and min_age_hours > 0:
         age_kept: list[dict[str, Any]] = []

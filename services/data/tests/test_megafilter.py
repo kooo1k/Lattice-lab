@@ -64,7 +64,7 @@ def test_megafilter_sends_honeypot_check_and_excludes_flagged_pools() -> None:
                             "type": "pool",
                             "attributes": {
                                 "address": "pool_scanner_hp",
-                                "name": "TRAP1 / SOL",
+                                "name": "TRAP1 / NVDAx",
                                 "base_token_price_usd": "0.02",
                                 "reserve_in_usd": "30000",
                                 "pool_created_at": "2026-12-11T00:00:00Z",
@@ -75,7 +75,7 @@ def test_megafilter_sends_honeypot_check_and_excludes_flagged_pools() -> None:
                                 "base_token": {"data": {"id": "solana_mint_hp", "type": "token"}},
                                 "quote_token": {
                                     "data": {
-                                        "id": "solana_So11111111111111111111111111111111111111112",
+                                        "id": "solana_Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
                                         "type": "token",
                                     }
                                 },
@@ -87,7 +87,7 @@ def test_megafilter_sends_honeypot_check_and_excludes_flagged_pools() -> None:
                             "type": "pool",
                             "attributes": {
                                 "address": "pool_zero_sell_trap",
-                                "name": "TRAP2 / SOL",
+                                "name": "TRAP2 / NVDAx",
                                 "base_token_price_usd": "0.05",
                                 "reserve_in_usd": "28000",
                                 "pool_created_at": "2026-12-11T02:00:00Z",
@@ -98,11 +98,57 @@ def test_megafilter_sends_honeypot_check_and_excludes_flagged_pools() -> None:
                                 "base_token": {"data": {"id": "solana_mint_trap2", "type": "token"}},
                                 "quote_token": {
                                     "data": {
-                                        "id": "solana_So11111111111111111111111111111111111111112",
+                                        "id": "solana_Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
                                         "type": "token",
                                     }
                                 },
                                 "dex": {"data": {"id": "meteora", "type": "dex"}},
+                            },
+                        },
+                        {
+                            "id": "solana_pool_non_rwa",
+                            "type": "pool",
+                            "attributes": {
+                                "address": "pool_non_rwa",
+                                "name": "MEME / SOL",
+                                "base_token_price_usd": "0.10",
+                                "reserve_in_usd": "50000",
+                                "pool_created_at": "2026-12-10T00:00:00Z",
+                                "volume_usd": {"h24": "40000"},
+                                "transactions": {"h24": {"buys": 60, "sells": 50}},
+                            },
+                            "relationships": {
+                                "base_token": {"data": {"id": "solana_mint_meme", "type": "token"}},
+                                "quote_token": {
+                                    "data": {
+                                        "id": "solana_So11111111111111111111111111111111111111112",
+                                        "type": "token",
+                                    }
+                                },
+                                "dex": {"data": {"id": "raydium", "type": "dex"}},
+                            },
+                        },
+                        {
+                            "id": "solana_pool_implausible",
+                            "type": "pool",
+                            "attributes": {
+                                "address": "pool_implausible",
+                                "name": "SLUSD / NVDAx",
+                                "base_token_price_usd": "1.0",
+                                "reserve_in_usd": "551759826297.13",
+                                "pool_created_at": "2026-12-01T00:00:00Z",
+                                "volume_usd": {"h24": "5000000"},
+                                "transactions": {"h24": {"buys": 50, "sells": 50}},
+                            },
+                            "relationships": {
+                                "base_token": {"data": {"id": "solana_mint_slusd", "type": "token"}},
+                                "quote_token": {
+                                    "data": {
+                                        "id": "solana_Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+                                        "type": "token",
+                                    }
+                                },
+                                "dex": {"data": {"id": "raydium", "type": "dex"}},
                             },
                         },
                     ],
@@ -156,6 +202,9 @@ def test_megafilter_sends_honeypot_check_and_excludes_flagged_pools() -> None:
     assert pools[0]["top_10_holder_pct"] == 22.4
     hp_steps = [s for s in prov.cleaning if s.kind == "honeypot_exclude"]
     assert len(hp_steps) == 1 and hp_steps[0].count == 2
+    outlier_steps = [s for s in prov.cleaning if s.kind == "outlier_cap"]
+    assert len(outlier_steps) == 1 and outlier_steps[0].count == 1
+    assert "SLUSD / NVDAx" in outlier_steps[0].detail
 
 
 def test_get_onchain_screen_endpoint_contract(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -175,12 +224,28 @@ def test_get_onchain_screen_endpoint_contract(monkeypatch: pytest.MonkeyPatch) -
     assert len(sr.payload.data["rows"]) > 0
     assert sr.provenance[0].endpoint == "/onchain/pools/megafilter"
     assert sr.provenance[0].sample is True
+    # Implausible liquidity pool (SLUSD / 92C at $551.76B) is excluded and logged as outlier_cap
+    pool_names = [row[0] for row in sr.payload.data["rows"]]
+    assert not any("SLUSD" in str(name) for name in pool_names)
+    assert all(float(row[2]) <= 1_000_000_000.0 for row in sr.payload.data["rows"])
+    assert any(
+        step.kind == "outlier_cap" and "SLUSD" in step.detail
+        for step in sr.provenance[0].cleaning
+    )
 
     res_rwa = api_client.get("/onchain/screen?quoteTokenPreset=rwa_stock&excludeHoneypots=true")
     assert res_rwa.status_code == 200
     sr_rwa = StudyResult.model_validate(res_rwa.json())
     assert sr_rwa.params["quoteTokenPreset"] == "rwa_stock"
     assert len(sr_rwa.payload.data["rows"]) > 0
+    assert all(row[7] is not None for row in sr_rwa.payload.data["rows"])
+
+    # No 404 token-info errors recorded in /sources/calls across both screen queries
+    calls_res = api_client.get("/sources/calls")
+    assert calls_res.status_code == 200
+    for entry in calls_res.json():
+        for call in entry.get("calls", []):
+            assert call.get("status") != 404, f"Unexpected 404 in source_calls: {entry}"
 
     # Also listed in GET /studies and executable via POST /studies/run
     cat_res = api_client.get("/studies")
