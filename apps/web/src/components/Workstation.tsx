@@ -3,14 +3,23 @@
 import type { Instrument, Placement, Provenance, Series, StudyResult } from '@contracts';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, describeError, type Range } from '@/lib/api';
+import { API_URL, api, describeError, type Range } from '@/lib/api';
+import { failureSummary } from '@/lib/states';
 import { createHoverStore } from '@/lib/bottomTabs';
 import { buildChartModel, seriesToPane, unionTimes, type ChartPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
-import { buildRegistry, describePayload, PLACEMENT_HINT, PLACEMENT_LABEL, PLACEMENTS, splitResults, type Registry } from '@/lib/registry';
+import type { Addable, Command, CommandContext } from '@/lib/command';
+import { buildRegistry, defaultParams, describePayload, splitResults, type Registry } from '@/lib/registry';
 import { formatDay, lastDays, secToIso } from '@/lib/time';
 import { countByCategory, type CategoryFilter } from '@/lib/catalogue';
-import type { ItemRef, StudyRef } from '@/lib/workspace';
+import { watchField } from '@/lib/sidebar';
+import { currentPair, DEFAULT_ITEMS, seriesKey, studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
 import { AnalysisCatalogue } from './AnalysisCatalogue';
+import { AppShell } from './AppShell';
+import { useWorkspaceList } from './WorkspaceSwitcher';
+import { CommandBar } from './CommandBar';
+import { RetryButton, State } from './State';
+import { Inspector, type InspectTarget, type Layer } from './Inspector';
+import { StudyTree, Watchlist, type TreeRow } from './Sidebar';
 import { LensPanel, type LensTab } from './LensPanel';
 import { useReportProvenance } from './ProvenanceProvider';
 import type { SelectedRange } from './StackedChart';
@@ -39,27 +48,52 @@ function itemRange(item: ItemRef, selection: SelectedRange | null): Range {
 export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string }) {
   const [registry, setRegistry] = useState<Load<Registry>>({ status: 'loading' });
   const [instruments, setInstruments] = useState<Instrument[]>([]);
+  const [instrumentsError, setInstrumentsError] = useState<string | null>(null);
+  // UI-05: bumping these reloads the catalogue / instruments, or reruns items whose wanted range was cleared.
+  const [reloadMeta, setReloadMeta] = useState(0);
+  const [rerun, setRerun] = useState(0);
   const [runs, setRuns] = useState<Record<string, Run>>({});
   const wanted = useRef<Record<string, string>>({});
   const [catalogue, setCatalogue] = useState<{ open: boolean; category: CategoryFilter }>({ open: false, category: 'all' });
 
   useEffect(() => {
     let alive = true;
+    setRegistry((r) => (r.status === 'ok' ? r : { status: 'loading' }));
+    setInstrumentsError(null);
     api
       .studies()
       .then((defs) => alive && setRegistry({ status: 'ok', value: buildRegistry(defs) }))
       .catch((e) => alive && setRegistry({ status: 'error', error: describeError(e) }));
     api
       .instruments()
-      .then((xs) => alive && setInstruments(xs))
-      .catch(() => {});
+      .then((xs) => {
+        if (!alive) return;
+        setInstruments(xs);
+        if (!xs.length) setInstrumentsError('GET /instruments returned an empty list.');
+      })
+      .catch((e) => alive && setInstrumentsError(describeError(e)));
     return () => {
       alive = false;
     };
+  }, [reloadMeta]);
+  const reloadCatalogue = useCallback(() => setReloadMeta((n) => n + 1), []);
+  /** Run these items again (all failed ones when no keys are given). */
+  const retry = useCallback((keys?: string[]) => {
+    setRuns((r) => {
+      const list = keys ?? Object.keys(r).filter((k) => r[k]?.status === 'error');
+      for (const k of list) delete wanted.current[k];
+      return r;
+    });
+    setRerun((n) => n + 1);
   }, []);
 
   const reg = registry.status === 'ok' ? registry.value : null;
-  const { doc, dispatch, reset, restored, storageError } = useWorkspace(workspaceId, reg);
+  // BL-10: which workspace this is. The list lives in localStorage, so a workspace of your own is known after mount.
+  const list = useWorkspaceList();
+  const entry = list.find((w) => w.id === workspaceId) ?? null;
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const { doc, dispatch, reset, restored, storageError } = useWorkspace(workspaceId, entry?.name ?? workspaceId, entry ? reg : null);
   const selection = doc?.selection ?? null;
 
   const symbol = useCallback((id: unknown) => instruments.find((i) => i.id === id)?.symbol ?? String(id ?? '—'), [instruments]);
@@ -87,7 +121,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         if (wanted.current[item.key] === rk) setRuns((r) => ({ ...r, [item.key]: { status: 'error', error: describeError(e), rangeKey: rk } }));
       });
     }
-  }, [doc]);
+  }, [doc, rerun]);
 
   const items = useMemo(() => doc?.items ?? [], [doc]);
 
@@ -151,8 +185,17 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const onSelect = useCallback((sel: SelectedRange | null) => dispatch({ type: 'select', range: sel }), [dispatch]);
   const [hover] = useState(createHoverStore);
   const nameOf = useCallback(
-    (i: ItemRef) => (i.source === 'series' ? `${symbol(i.instrumentId)} ${i.field}` : (reg?.byId.get(i.studyId)?.name ?? i.studyId)),
-    [symbol, reg],
+    (i: ItemRef) => {
+      if (i.source === 'series') return `${symbol(i.instrumentId)} ${i.field}`;
+      // Not in the catalogue: the result's own title reads better than a name made from the id.
+      if (!reg?.byId.has(i.studyId)) {
+        const run = runs[i.key];
+        const p = run?.status === 'ok' && run.value.kind === 'study' ? run.value.result.payload : null;
+        if (p && (p.kind === 'pane' || p.kind === 'lens')) return p.title;
+      }
+      return studyName(reg, i.studyId);
+    },
+    [symbol, reg, runs],
   );
   const cleaning = useMemo(
     () =>
@@ -177,42 +220,143 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         .filter((i) => i.placement === 'lens')
         .map((i) => {
           const run = runs[i.key];
-          const name = i.source === 'study' ? (reg?.byId.get(i.studyId)?.name ?? i.studyId) : i.key;
+          const name = nameOf(i);
           if (run?.status === 'ok' && run.value.kind === 'study') return { key: i.key, name, run: { status: 'ok', result: run.value.result } };
           if (run?.status === 'error') return { key: i.key, name, run: { status: 'error', error: run.error } };
           return { key: i.key, name, run: { status: 'loading' } };
         }),
-    [items, runs, reg],
+    [items, runs, nameOf],
+  );
+  // The study the inspector shows (UI-03); a lens also becomes the active lens tab.
+  const [focus, setFocus] = useState<string | null>(null);
+  const [layer, setLayer] = useState<Layer>('glance');
+  const closeInspector = useCallback(() => setFocus(null), []);
+  const focusItem = useCallback(
+    (key: string) => {
+      setFocus(key);
+      if (items.find((i) => i.key === key)?.placement === 'lens') dispatch({ type: 'lensTab', key });
+    },
+    [items, dispatch],
   );
   const onStretch = useCallback((stretch: Record<string, number>) => dispatch({ type: 'paneStretch', stretch }), [dispatch]);
 
-  if (registry.status === 'loading') return <div className="state">Loading the study catalogue…</div>;
+  // Command bar (BL-06): what it can add, and how its commands change the workspace.
+  const addable = useMemo<Addable[]>(() => {
+    if (!reg) return [];
+    const out: Addable[] = reg.defs.map((d) => ({ studyId: d.id, name: d.name, placement: d.placement, params: defaultParams(d), inputs: d.inputs }));
+    for (const d of DEFAULT_ITEMS)
+      if (d.source === 'study' && !reg.byId.has(d.studyId) && !out.some((a) => a.studyId === d.studyId))
+        out.push({ studyId: d.studyId, name: studyName(reg, d.studyId), placement: d.placement, params: d.params ?? {}, inputs: [] });
+    return out;
+  }, [reg]);
+  const cmdCtx = useMemo<CommandContext>(
+    () => ({ addable, instruments, items, nameOf, now: Math.floor(Date.now() / 1000) }),
+    [addable, instruments, items, nameOf],
+  );
+  const runCommands = useCallback(
+    (cmds: Command[]): string => {
+      const done: string[] = [];
+      for (const c of cmds) {
+        if (c.kind === 'add') dispatch({ type: 'add', ref: c.ref });
+        else if (c.kind === 'instrument') dispatch({ type: 'instrument', y: c.y, x: c.x });
+        else if (c.kind === 'remove') dispatch({ type: 'remove', key: c.key });
+        else if (c.kind === 'range') dispatch({ type: 'select', range: c.range });
+        else if (c.kind === 'watch') dispatch({ type: 'watch', instrumentId: c.instrumentId, on: c.on });
+        else continue;
+        done.push(c.label);
+      }
+      return done.join(' · ');
+    },
+    [dispatch],
+  );
+  const commandBar = registry.status === 'ok' && doc ? <CommandBar ctx={cmdCtx} onRun={runCommands} /> : undefined;
+  const shell = (body: React.ReactNode) => (
+    <AppShell workspace={workspaceId} commandBar={commandBar}>
+      {body}
+    </AppShell>
+  );
+
+  if (registry.status === 'loading') return shell(<State kind="loading" title="Loading the study catalogue…" />);
   if (registry.status === 'error')
-    return (
-      <div className="state error">
-        Could not load the study catalogue. {registry.error}
-        <div className="muted small">Is the API running on {process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'}?</div>
-      </div>
+    return shell(
+      <State kind="error" title="Could not load the study catalogue" error={registry.error} action={{ label: 'Retry', onClick: reloadCatalogue }}>
+        The workstation needs GET /studies from the API at {API_URL}.
+      </State>,
     );
-  if (!doc) return <div className="state">Opening the workspace…</div>;
+  if (!entry && mounted)
+    return shell(
+      <State
+        kind="empty"
+        title={`There is no workspace called “${workspaceId}” in this browser`}
+        action={[{ label: 'Open Macro liquidity', href: '/app' }]}
+      >
+        Workspaces are saved in the browser they were made in. Make a new one with ＋ in the header.
+      </State>,
+    );
+  if (!doc) return shell(<State kind="loading" title="Opening the workspace…" />);
 
   const r = registry.value;
-  const pairItem = items.find((i): i is Extract<ItemRef, { source: 'study' }> => i.source === 'study' && 'y' in i.params && 'x' in i.params);
+  const pair = currentPair(doc);
+  const chartItems = items.filter((i) => i.placement === 'pane' || i.placement === 'overlay');
+  const paneItems = items.filter((i) => i.placement === 'pane');
+  const paneFailures = chartItems.filter((i) => runs[i.key]?.status === 'error');
+  const panesLoading = paneItems.filter((i) => (runs[i.key]?.status ?? 'loading') === 'loading');
+  const chartState =
+    model.length > 0 ? null : paneItems.length === 0 ? (
+      <State
+        kind="empty"
+        title="No panes on the chart"
+        action={[
+          { label: '＋ Add a pane', onClick: () => openCatalogue('time_series') },
+          { label: 'Reset workspace', onClick: reset },
+        ]}
+      >
+        Panes share one time axis: a price, a rolling beta, a correlation term structure. Add one, or use “pane” on a watchlist row.
+      </State>
+    ) : panesLoading.length > 0 ? (
+      <State kind="loading" title={`Loading ${panesLoading.length === 1 ? nameOf(panesLoading[0]) : `${panesLoading.length} panes`}…`} />
+    ) : paneFailures.length > 0 ? (
+      <State
+        kind="error"
+        title={paneItems.length === 1 ? `${nameOf(paneItems[0])} could not be loaded` : 'None of the panes could be loaded'}
+        error={(runs[paneFailures[0].key] as { error?: string }).error}
+        action={{ label: 'Retry', onClick: () => retry(paneFailures.map((i) => i.key)) }}
+      />
+    ) : (
+      <State kind="empty" title="The panes returned no points in this range">
+        Every pane answered, but with nothing to draw. Try another instrument with “use ETH”.
+      </State>
+    );
+  const failedCount = items.filter((i) => runs[i.key]?.status === 'error').length;
+  const failed = failureSummary(items.length, failedCount);
+  const focusedItem = focus ? items.find((i) => i.key === focus) : undefined;
+  const inspectTarget: InspectTarget | null = (() => {
+    if (!focusedItem) return null;
+    const name = nameOf(focusedItem);
+    const run = runs[focusedItem.key];
+    if (!run || run.status === 'loading') return { kind: 'loading', name };
+    if (run.status === 'error') return { kind: 'error', name, error: run.error, studyId: focusedItem.source === 'study' ? focusedItem.studyId : undefined };
+    return run.value.kind === 'study' ? { kind: 'study', name, result: run.value.result } : { kind: 'series', name, series: run.value.series };
+  })();
   const days = selection ? Math.round((selection.to - selection.from) / 86400) : null;
-  const subOf = (i: ItemRef) => (i.source === 'series' ? `GET /series · ${i.field} ${i.freq}` : (r.byId.get(i.studyId)?.method ?? ''));
+  const subOf = (i: ItemRef) => (i.source === 'series' ? `GET /series · ${i.field} ${i.freq}` : (r.byId.get(i.studyId)?.method ?? 'not in the catalogue · run by id'));
   const testErrors = items.flatMap((i) => {
     const run = runs[i.key];
     return i.placement === 'test' && run?.status === 'error' ? [{ key: i.key, id: i.source === 'study' ? i.studyId : 'series', error: run.error }] : [];
   });
 
-  return (
+  return shell(
     <div className="ws">
       <div className="toolbar">
-        {pairItem && (
+        {pair.y && pair.x && (
           <>
-            <span className="chip mono">{symbol(pairItem.params.y)}</span>
+            <span className="chip mono" title="Y: the studied series. Change it from the watchlist or with “use ETH”.">
+              {symbol(pair.y)}
+            </span>
             <span className="muted">vs</span>
-            <span className="chip mono">{symbol(pairItem.params.x)}</span>
+            <span className="chip mono" title="X: the driver. Change it from the watchlist (vs) or with “vs Reserves”.">
+              {symbol(pair.x)}
+            </span>
             <span className="vsep" />
           </>
         )}
@@ -233,6 +377,17 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
           ) : (
             <span className="muted">Drag across the chart to select a range · double-click clears</span>
           )}
+          {failed && (
+            <>
+              <span className="vsep" />
+              <span className="error" role="status">
+                {failed}
+              </span>
+              <button type="button" className="btn-ghost" onClick={() => retry()}>
+                Retry
+              </button>
+            </>
+          )}
           <span className="vsep" />
           <span className={storageError ? 'error' : 'muted'} title={storageError ?? 'Saved in this browser (localStorage) after every change'}>
             {storageError ? 'Not saved' : restored ? 'Restored' : 'Autosaved'}
@@ -244,35 +399,34 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
       </div>
 
       <div className="ws-body">
-        <aside className="side" aria-label="Active studies">
-          <div className="side-head">Active studies</div>
-          {PLACEMENTS.map((pl) => {
-            const group = items.filter((i) => i.placement === pl);
-            if (!group.length) return null;
-            return (
-              <div key={pl} className="side-group">
-                <div className="side-sub" title={PLACEMENT_HINT[pl]}>
-                  {PLACEMENT_LABEL[pl]}
-                </div>
-                {group.map((i) => (
-                  <StudyStatus
-                    key={i.key}
-                    name={nameOf(i)}
-                    sub={subOf(i)}
-                    run={runs[i.key]}
-                    onRemove={() => dispatch({ type: 'remove', key: i.key })}
-                  />
-                ))}
-              </div>
-            );
-          })}
-          {items.length === 0 && (
-            <div className="muted small pad">Nothing in this workspace yet. Use ＋ Analysis, or Reset for the default studies.</div>
-          )}
+        <aside className="side" aria-label="Watchlist and active studies">
+          <Watchlist
+            ids={doc.watchlist}
+            instruments={instruments}
+            pair={pair}
+            onUse={(id) => dispatch({ type: 'instrument', y: id })}
+            onCompare={(id) => dispatch({ type: 'instrument', x: id })}
+            onPin={(inst) => {
+              const field = watchField(inst);
+              dispatch({ type: 'add', ref: { key: seriesKey(inst.id, field, '1d'), source: 'series', placement: 'pane', instrumentId: inst.id, field, freq: '1d' } });
+            }}
+            pinned={(inst) => items.some((i) => i.source === 'series' && i.instrumentId === inst.id)}
+            onWatch={(id, on) => dispatch({ type: 'watch', instrumentId: id, on })}
+            instrumentsError={instrumentsError}
+            onRetryInstruments={reloadCatalogue}
+          />
+          <StudyTree
+            items={items}
+            row={(i) => ({ ...treeRow(i, nameOf(i), subOf(i), runs[i.key]), onRetry: () => retry([i.key]) })}
+            focused={focus}
+            onFocus={focusItem}
+            onRemove={(key) => dispatch({ type: 'remove', key })}
+          />
         </aside>
 
         <main className="center">
           <div className="chart-area">
+            {chartState ?? (
             <StackedChart
               panes={model}
               selection={selection}
@@ -281,6 +435,13 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
               stretch={doc.layout.paneStretch}
               onStretchChange={onStretch}
             />
+            )}
+            {chartState == null && paneFailures.length > 0 && (
+              <div className="chart-banner" role="alert">
+                {paneFailures.length === 1 ? `${nameOf(paneFailures[0])} failed to load.` : `${paneFailures.length} panes or overlays failed to load.`}{' '}
+                <RetryButton onRetry={() => retry(paneFailures.map((i) => i.key))} />
+              </div>
+            )}
           </div>
           <BottomPanel
             tab={doc.layout.bottomTab}
@@ -293,16 +454,37 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             hover={hover}
             fallbackT={selection?.to ?? lastT}
             cleaning={cleaning}
+            onRetry={(key) => retry([key])}
+            onInspect={(res) => {
+              const hit = items.find((i) => {
+                const run = runs[i.key];
+                return run?.status === 'ok' && run.value.kind === 'study' && run.value.result === res;
+              });
+              if (hit) focusItem(hit.key);
+            }}
           />
         </main>
 
-        <LensPanel
-          tabs={lensTabs}
-          active={doc.lensTab}
-          onTab={(key) => dispatch({ type: 'lensTab', key })}
-          onAdd={() => openCatalogue('lens')}
-          selected={selection != null}
-        />
+        {inspectTarget ? (
+          <Inspector
+            target={inspectTarget}
+            layer={layer}
+            onLayer={setLayer}
+            onClose={closeInspector}
+            symbol={(id) => symbol(id)}
+            onRetry={focus ? () => retry([focus]) : undefined}
+          />
+        ) : (
+          <LensPanel
+            tabs={lensTabs}
+            active={doc.lensTab}
+            onTab={(key) => dispatch({ type: 'lensTab', key })}
+            onAdd={() => openCatalogue('lens')}
+            onInspect={focusItem}
+            onRetry={(key) => retry([key])}
+            selected={selection != null}
+          />
+        )}
       </div>
       <AnalysisCatalogue
         open={catalogue.open}
@@ -313,25 +495,17 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         onAdd={onAdd}
         onClose={closeCatalogue}
       />
-    </div>
+    </div>,
   );
 }
 
-function StudyStatus({ name, sub, run, onRemove }: { name: string; sub: string; run?: Run; onRemove: () => void }) {
+function treeRow(i: ItemRef, name: string, sub: string, run?: Run): TreeRow {
   const status = run?.status ?? 'loading';
   const result = run?.status === 'ok' && run.value.kind === 'study' ? run.value.result : null;
-  return (
-    <div className={`study-item status-${status}`}>
-      <div className="study-line">
-        <span className="study-name">{name}</span>
-        {status === 'loading' && <span className="muted small">running…</span>}
-        {status === 'error' && <span className="tag-error">error</span>}
-        {result?.verdict && <VerdictBadge verdict={result.verdict} />}
-        <button type="button" className="btn-x" onClick={onRemove} aria-label={`Remove ${name}`} title="Remove from workspace">
-          ×
-        </button>
-      </div>
-      <div className="mono muted small">{run?.status === 'error' ? run.error : result ? describePayload(result) : sub}</div>
-    </div>
-  );
+  return {
+    status,
+    name,
+    sub: run?.status === 'error' ? run.error : result ? describePayload(result) : sub,
+    badge: result?.verdict ? <VerdictBadge verdict={result.verdict} /> : undefined,
+  };
 }

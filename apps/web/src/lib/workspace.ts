@@ -39,6 +39,8 @@ export interface WorkspaceDoc {
   /** Key of the active lens tab. */
   lensTab: string | null;
   selection: { from: Sec; to: Sec } | null;
+  /** Instrument ids in the watchlist (BL-09), in display order. */
+  watchlist: string[];
   layout: {
     bottomTab: BottomTab;
     /** Relative pane heights, by pane key (from dragging the pane separators). */
@@ -62,21 +64,47 @@ export function refFromDef(def: StudyDef, params = defaultParams(def)): StudyRef
   return { key: studyKey(def.id, params), source: 'study', studyId: def.id, placement: def.placement, params };
 }
 
-/** Studies the macro-liquidity workspace opens with (DEMO.md 0:15–1:15), where the catalogue has them. */
-export const DEFAULT_STUDY_IDS = ['rolling_beta', 'regime_shading', 'regime_scatter', 'corr_surface', 'granger'];
-export const DEFAULT_SERIES: Omit<SeriesRef, 'key'> = {
-  source: 'series',
-  placement: 'pane',
-  instrumentId: 'btc',
-  field: 'price',
-  freq: '1d',
-};
+/**
+ * What the macro-liquidity workspace opens with (DEMO.md 0:15–1:15). A study GET /studies lists uses the
+ * catalogue's placement and default params, overridden by any params given here; otherwise what is given here. POST /studies/run
+ * also serves studies the catalogue does not list (regime shading and the lenses are fixture-backed for now).
+ */
+export type DefaultItem =
+  | { source: 'study'; studyId: string; placement: Placement; params?: Record<string, string | number> }
+  | Omit<SeriesRef, 'key'>;
 
-export function defaultWorkspace(reg: Registry, id = 'macro', name = 'Macro liquidity'): WorkspaceDoc {
-  const items: ItemRef[] = [{ ...DEFAULT_SERIES, key: seriesKey(DEFAULT_SERIES.instrumentId, DEFAULT_SERIES.field, DEFAULT_SERIES.freq) }];
-  for (const sid of DEFAULT_STUDY_IDS) {
-    const def = reg.byId.get(sid);
-    if (def) items.push(refFromDef(def));
+export const DEFAULT_ITEMS: readonly DefaultItem[] = [
+  { source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' },
+  { source: 'study', studyId: 'rolling_beta', placement: 'pane' },
+  { source: 'study', studyId: 'rolling_corr_multi', placement: 'pane' },
+  { source: 'series', placement: 'pane', instrumentId: 'reserves', field: 'level', freq: '1w' },
+  { source: 'study', studyId: 'regime_shading', placement: 'overlay', params: { series: 'btc,us10y_real,reserves' } },
+  { source: 'study', studyId: 'structural_breaks', placement: 'overlay' },
+  // The demo centrepiece: the question only CoinGecko's tokenized-stock data can answer. First lens, so it opens first.
+  { source: 'study', studyId: 'weekend_gap', placement: 'lens', params: { asset: 'nvdax' } },
+  { source: 'study', studyId: 'regime_scatter', placement: 'lens', params: { x: 'us10y_real', y: 'btc' } },
+  { source: 'study', studyId: 'corr_surface', placement: 'lens', params: { x: 'us10y_real', y: 'btc' } },
+  { source: 'study', studyId: 'granger', placement: 'test' },
+  { source: 'study', studyId: 'structural_break_test', placement: 'test' },
+  { source: 'study', studyId: 'placebo', placement: 'test' },
+];
+
+export const DEFAULT_WATCHLIST: readonly string[] = ['btc', 'eth', 'sol', 'nvdax', 'us10y_real', 'reserves'];
+
+export function defaultItemRef(d: DefaultItem, reg: Registry): ItemRef {
+  if (d.source === 'series') return { ...d, key: seriesKey(d.instrumentId, d.field, d.freq) };
+  const def = reg.byId.get(d.studyId);
+  // The catalogue's placement and default params, with the params given here on top.
+  const params = { ...(def ? defaultParams(def) : {}), ...(d.params ?? {}) };
+  const placement = def?.placement ?? d.placement;
+  return { key: studyKey(d.studyId, params), source: 'study', studyId: d.studyId, placement, params };
+}
+
+export function defaultWorkspace(reg: Registry, id = 'macro', name = 'Macro liquidity', spec: readonly DefaultItem[] = DEFAULT_ITEMS): WorkspaceDoc {
+  const items: ItemRef[] = [];
+  for (const d of spec) {
+    const ref = defaultItemRef(d, reg);
+    if (!items.some((i) => i.key === ref.key)) items.push(ref);
   }
   const firstLens = items.find((i) => i.placement === 'lens');
   return {
@@ -86,8 +114,17 @@ export function defaultWorkspace(reg: Registry, id = 'macro', name = 'Macro liqu
     items,
     lensTab: firstLens?.key ?? null,
     selection: null,
+    watchlist: [...DEFAULT_WATCHLIST],
     layout: { bottomTab: 'tests', paneStretch: {} },
   };
+}
+
+/** Display name: the catalogue's name, else the id in words ("regime_shading" -> "Regime shading"). */
+export function studyName(reg: Registry | null, studyId: string): string {
+  const n = reg?.byId.get(studyId)?.name;
+  if (n) return n;
+  const words = studyId.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 // ---------- parsing (localStorage is untrusted input: an old version, a hand edit, another tab) ----------
@@ -158,6 +195,10 @@ export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
   if (isObj(layout.paneStretch))
     for (const [k, x] of Object.entries(layout.paneStretch)) if (typeof x === 'number' && x > 0 && Number.isFinite(x)) paneStretch[k] = x;
   const lensTab = typeof v.lensTab === 'string' && seen.has(v.lensTab) ? v.lensTab : null;
+  // Saved before the watchlist existed: start with the default one.
+  const watchlist = Array.isArray(v.watchlist)
+    ? [...new Set(v.watchlist.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 64))]
+    : [...DEFAULT_WATCHLIST];
   return {
     version: WORKSPACE_VERSION,
     id: v.id,
@@ -165,13 +206,17 @@ export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
     items,
     lensTab,
     selection,
+    watchlist,
     layout: { bottomTab, paneStretch },
   };
 }
 
-/** Drop studies the catalogue no longer has, and fix a dangling lens tab or overlay target. */
-export function reconcile(doc: WorkspaceDoc, reg: Registry): WorkspaceDoc {
-  const items = doc.items.filter((i) => i.source === 'series' || reg.byId.has(i.studyId));
+/**
+ * Fix a dangling lens tab or overlay target. Studies missing from the catalogue are kept: POST /studies/run may
+ * still serve them, and if it does not, the item shows the API's error instead of silently disappearing.
+ */
+export function reconcile(doc: WorkspaceDoc): WorkspaceDoc {
+  const items = doc.items;
   const paneKeys = new Set(items.filter((i) => i.placement === 'pane').map((i) => i.key));
   const fixed = items.map((i) => (i.source === 'study' && i.target && !paneKeys.has(i.target) ? { ...i, target: undefined } : i));
   const lensKeys = fixed.filter((i) => i.placement === 'lens').map((i) => i.key);
@@ -188,6 +233,9 @@ export type WorkspaceAction =
   | { type: 'lensTab'; key: string }
   | { type: 'bottomTab'; tab: BottomTab }
   | { type: 'paneStretch'; stretch: Record<string, number> }
+  /** Change the instrument: Y (the studied series, and its price pane) and/or X (the driver). */
+  | { type: 'instrument'; y?: string; x?: string }
+  | { type: 'watch'; instrumentId: string; on: boolean }
   | { type: 'reset'; doc: WorkspaceDoc };
 
 export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): WorkspaceDoc {
@@ -221,9 +269,56 @@ export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): Workspa
       return { ...doc, layout: { ...doc.layout, bottomTab: a.tab } };
     case 'paneStretch':
       return { ...doc, layout: { ...doc.layout, paneStretch: { ...doc.layout.paneStretch, ...a.stretch } } };
+    case 'instrument':
+      return changeInstrument(doc, a.y, a.x);
+    case 'watch': {
+      const has = doc.watchlist.includes(a.instrumentId);
+      if (a.on === has) return doc;
+      return { ...doc, watchlist: a.on ? [...doc.watchlist, a.instrumentId] : doc.watchlist.filter((x) => x !== a.instrumentId) };
+    }
     case 'reset':
       return a.doc;
   }
+}
+
+/** The workspace's current Y and X: from the first study that has them. */
+export function currentPair(doc: Pick<WorkspaceDoc, 'items'>): { y: string | null; x: string | null } {
+  let y: string | null = null;
+  let x: string | null = null;
+  for (const i of doc.items) {
+    if (i.source !== 'study') continue;
+    if (y == null && i.params.y != null) y = String(i.params.y);
+    if (x == null && i.params.x != null) x = String(i.params.x);
+  }
+  return { y, x };
+}
+
+function changeInstrument(doc: WorkspaceDoc, y?: string, x?: string): WorkspaceDoc {
+  const cur = currentPair(doc);
+  const renamed = new Map<string, string>();
+  const items: ItemRef[] = [];
+  for (const i of doc.items) {
+    let next: ItemRef = i;
+    if (i.source === 'study') {
+      const params = { ...i.params };
+      if (y && params.y != null) params.y = y;
+      if (x && params.x != null) params.x = x;
+      next = { ...i, params, key: studyKey(i.studyId, params) };
+    } else if (y && cur.y && i.instrumentId === cur.y) {
+      next = { ...i, instrumentId: y, key: seriesKey(y, i.field, i.freq) };
+    }
+    renamed.set(i.key, next.key);
+    if (!items.some((k) => k.key === next.key)) items.push(next);
+  }
+  const fixed = items.map((i) => (i.source === 'study' && i.target ? { ...i, target: renamed.get(i.target) ?? i.target } : i));
+  const paneStretch: Record<string, number> = {};
+  for (const [k, v] of Object.entries(doc.layout.paneStretch)) paneStretch[renamed.get(k) ?? k] = v;
+  return {
+    ...doc,
+    items: fixed,
+    lensTab: doc.lensTab ? (renamed.get(doc.lensTab) ?? doc.lensTab) : null,
+    layout: { ...doc.layout, paneStretch },
+  };
 }
 
 export function storageKey(id: string): string {

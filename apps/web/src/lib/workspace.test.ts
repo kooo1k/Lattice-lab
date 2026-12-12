@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { StudyDef } from '@contracts';
 import { buildRegistry } from './registry';
-import { defaultWorkspace, parseWorkspace, reconcile, refFromDef, studyKey, workspaceReducer, type WorkspaceDoc } from './workspace';
+import { defaultWorkspace, parseWorkspace, reconcile, refFromDef, studyKey, studyName, workspaceReducer, type WorkspaceDoc } from './workspace';
 
 const defs = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../../../contracts/fixtures/studies.json', import.meta.url)), 'utf8'),
@@ -11,17 +11,34 @@ const defs = JSON.parse(
 const reg = buildRegistry(defs);
 
 describe('workspace document (BL-02)', () => {
-  it('opens with the demo studies the catalogue has, BTC price first', () => {
+  it('opens with the demo workspace, BTC price first, using the catalogue where it has the study', () => {
     const doc = defaultWorkspace(reg);
     expect(doc.items.map((i) => (i.source === 'series' ? i.key : i.studyId))).toEqual([
       'series:btc:price:1d',
       'rolling_beta',
+      'rolling_corr_multi',
+      'series:reserves:level:1w',
       'regime_shading',
+      'structural_breaks',
+      'weekend_gap',
       'regime_scatter',
       'corr_surface',
       'granger',
+      'structural_break_test',
+      'placebo',
     ]);
+    const beta = doc.items.find((i) => i.source === 'study' && i.studyId === 'rolling_beta');
+    expect(beta && beta.source === 'study' ? beta.params : null).toEqual({ x: 'us10y_real', y: 'btc', window: '60D' }); // from the catalogue
+    const breaks = doc.items.find((i) => i.source === 'study' && i.studyId === 'structural_breaks');
+    expect(breaks?.placement).toBe('overlay'); // not in this catalogue: placement from the default list
     expect(doc.lensTab).toBe(doc.items.find((i) => i.placement === 'lens')?.key);
+    expect(doc.lensTab).toBe(doc.items.find((i) => i.source === 'study' && i.studyId === 'weekend_gap')?.key); // the demo centrepiece opens first
+  });
+
+  it('names studies the catalogue does not list from their id', () => {
+    expect(studyName(reg, 'rolling_beta')).toBe('Rolling beta with HAC errors');
+    expect(studyName(reg, 'structural_break_test')).toBe('Structural break test');
+    expect(studyName(null, 'x')).toBe('X');
   });
 
   it('keys studies by id and sorted params', () => {
@@ -57,21 +74,27 @@ describe('workspace document (BL-02)', () => {
     expect(doc?.layout).toEqual({ bottomTab: 'tests', paneStretch: { q: 2 } });
   });
 
-  it('reconciles with the catalogue', () => {
+  it('keeps studies the catalogue does not list, and fixes a dangling lens tab and overlay target', () => {
     const doc = defaultWorkspace(reg);
     const stale: WorkspaceDoc = {
       ...doc,
-      items: [...doc.items, { key: 'gone', source: 'study', studyId: 'gone', placement: 'lens', params: {} }],
-      lensTab: 'gone',
+      items: [
+        ...doc.items,
+        { key: 'gone', source: 'study', studyId: 'gone', placement: 'lens', params: {} },
+        { key: 'ov', source: 'study', studyId: 'regime_shading', placement: 'overlay', params: {}, target: 'no-such-pane' },
+      ],
+      lensTab: 'missing',
     };
-    const fixed = reconcile(stale, reg);
-    expect(fixed.items.some((i) => i.key === 'gone')).toBe(false);
+    const fixed = reconcile(stale);
+    expect(fixed.items.some((i) => i.key === 'gone')).toBe(true);
+    const ov = fixed.items.find((i) => i.key === 'ov');
+    expect(ov && ov.source === 'study' ? ov.target : 'x').toBeUndefined();
     expect(fixed.lensTab).toBe(doc.lensTab);
   });
 
   it('adds, removes and moves the lens tab to a neighbour', () => {
     let doc = defaultWorkspace(reg);
-    const wg = refFromDef(reg.byId.get('weekend_gap')!);
+    const wg = { ...refFromDef(reg.byId.get('weekend_gap')!), key: 'extra-lens' }; // a second copy, so it is a new item
     doc = workspaceReducer(doc, { type: 'add', ref: wg });
     expect(doc.lensTab).toBe(wg.key);
     expect(workspaceReducer(doc, { type: 'add', ref: wg }).items.length).toBe(doc.items.length); // no duplicates

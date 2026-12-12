@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Registry } from '@/lib/registry';
+import { initialWorkspace } from '@/lib/workspaces';
 import {
-  defaultWorkspace,
   parseWorkspace,
   reconcile,
   storageKey,
@@ -18,7 +18,7 @@ const SAVE_DELAY_MS = 300;
  * The workspace document for `id`, restored from localStorage once the catalogue is known and autosaved after
  * each change (debounced, flushed on page hide). `storageError` is set when the browser refuses storage.
  */
-export function useWorkspace(id: string, reg: Registry | null) {
+export function useWorkspace(id: string, name: string, reg: Registry | null) {
   const [doc, setDoc] = useState<WorkspaceDoc | null>(null);
   const [restored, setRestored] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
@@ -35,7 +35,9 @@ export function useWorkspace(id: string, reg: Registry | null) {
       setStorageError(`Could not read saved workspace: ${(e as Error).message}`);
     }
     setRestored(stored != null);
-    setDoc(reconcile(stored ?? defaultWorkspace(reg, id), reg));
+    setDoc(reconcile(stored ?? initialWorkspace(reg, { id, name })));
+    // The name only seeds a new document; renaming does not reload it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reg, key, id]);
 
   const flush = useCallback(() => {
@@ -68,9 +70,9 @@ export function useWorkspace(id: string, reg: Registry | null) {
 
   const dispatch = useCallback((a: WorkspaceAction) => setDoc((d) => (d ? workspaceReducer(d, a) : d)), []);
   const reset = useCallback(() => {
-    if (reg) setDoc(defaultWorkspace(reg, id));
+    if (reg) setDoc(initialWorkspace(reg, { id, name }));
     setRestored(false);
-  }, [reg, id]);
+  }, [reg, id, name]);
 
   return { doc, dispatch, reset, restored, storageError };
 }
