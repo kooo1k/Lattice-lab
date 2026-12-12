@@ -1,11 +1,14 @@
 // API calls panel (UI-11): each upstream call (CoinGecko, FRED, ...) behind what is on screen, built from the
 // provenance every number carries, and merged with the API's call log (GET /sources/calls) when it has one.
 import type { Provenance, SourceId } from '@contracts';
+import type { Cadence } from './freshness';
 
 /** One on-screen thing and the provenance behind it. */
 export interface Usage {
   usedBy: string;
   provenance: Provenance;
+  /** The rhythm the data should update at, when known (TR-02). */
+  cadence?: Cadence;
 }
 
 export interface CallRow {

@@ -1,6 +1,8 @@
 'use client';
 
 // Bottom tabs (BL-08): Tests, Data window (values at the crosshair), Cleaning log (provenance[].cleaning).
+import { provenanceTitle } from '@/lib/freshness';
+import { StaleTag } from './StudyResultView';
 import type { Provenance, StudyResult, TestPayload } from '@contracts';
 import { useMemo, useSyncExternalStore } from 'react';
 import { CLEANING_LABEL, cleaningLog, dataWindowRows, type HoverStore } from '@/lib/bottomTabs';
@@ -155,7 +157,7 @@ function DataWindow({ model, hover, fallbackT }: { model: ChartPane[]; hover: Ho
               {r.line}
               <span className="dim"> · {r.pane}</span>
             </span>
-            <span role="cell" className="right">
+            <span role="cell" className="right" title={provenanceTitle(r.provenance, r.cadence)}>
               {r.value == null ? '—' : fmtNum(r.value)}
               {r.lo != null && r.hi != null && (
                 <span className="muted">
@@ -164,6 +166,7 @@ function DataWindow({ model, hover, fallbackT }: { model: ChartPane[]; hover: Ho
                 </span>
               )}
               {r.carried && r.at != null && <span className="dim" title="No point at this time; showing the last value before it"> · as of {formatDay(r.at, false)}</span>}
+              <StaleTag provenance={r.provenance} cadence={r.cadence} />
             </span>
           </div>
         ))}

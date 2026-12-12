@@ -1,5 +1,6 @@
 'use client';
 
+import { observedFreq } from '@/lib/freshness';
 import type { Instrument, Placement, Series, StudyResult } from '@contracts';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -150,25 +151,31 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   }, [items, runs]);
   const modelCache = useRef<{ deps: unknown[]; model: ChartPane[] } | null>(null);
   const model = useMemo(() => {
-    const deps: unknown[] = [symbol, ...chartInputs.flatMap(({ item, value }) => [item, value])];
+    const deps: unknown[] = [symbol, instruments, ...chartInputs.flatMap(({ item, value }) => [item, value])];
     const prev = modelCache.current;
     if (prev && prev.deps.length === deps.length && prev.deps.every((d, k) => d === deps[k])) return prev.model;
     const panes: PaneSource[] = [];
     const overlays: OverlaySource[] = [];
     for (const { item: i, value } of chartInputs) {
       if (value.kind === 'series') {
-        panes.push({ ...seriesToPane(value.series, symbol(i.source === 'series' ? i.instrumentId : '')), id: i.key });
+        const inst = instruments.find((x) => x.id === value.series.instrumentId);
+        panes.push({
+          ...seriesToPane(value.series, symbol(i.source === 'series' ? i.instrumentId : '')),
+          id: i.key,
+          provenance: [value.series.provenance],
+          cadence: { freq: observedFreq(value.series.points) ?? value.series.freq, calendar: inst?.calendar },
+        });
         continue;
       }
       const res = value.result;
-      if (res.payload.kind === 'pane') panes.push({ id: i.key, studyId: res.studyId, payload: res.payload });
+      if (res.payload.kind === 'pane') panes.push({ id: i.key, studyId: res.studyId, payload: res.payload, provenance: res.provenance });
       else if (res.payload.kind === 'overlay')
-        overlays.push({ studyId: res.studyId, payload: res.payload, target: i.source === 'study' ? i.target : undefined });
+        overlays.push({ studyId: res.studyId, payload: res.payload, target: i.source === 'study' ? i.target : undefined, provenance: res.provenance });
     }
     const built = buildChartModel(panes, overlays);
     modelCache.current = { deps, model: built };
     return built;
-  }, [chartInputs, symbol]);
+  }, [chartInputs, symbol, instruments]);
 
 
   const onSelect = useCallback((sel: SelectedRange | null) => dispatch({ type: 'select', range: sel }), [dispatch]);
@@ -191,9 +198,14 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
       items.flatMap((i) => {
         const run = runs[i.key];
         if (run?.status !== 'ok') return [];
-        return [{ usedBy: nameOf(i), provenance: run.value.kind === 'series' ? [run.value.series.provenance] : run.value.result.provenance }];
+        if (run.value.kind === 'series') {
+          const s = run.value.series;
+          const calendar = instruments.find((x) => x.id === s.instrumentId)?.calendar;
+          return [{ usedBy: nameOf(i), provenance: [s.provenance], cadence: { freq: observedFreq(s.points) ?? s.freq, calendar } }];
+        }
+        return [{ usedBy: nameOf(i), provenance: run.value.result.provenance }];
       }),
-    [items, runs, nameOf],
+    [items, runs, nameOf, instruments],
   );
   useReportProvenance('workstation', cleaning);
   const lastT = useMemo(() => {

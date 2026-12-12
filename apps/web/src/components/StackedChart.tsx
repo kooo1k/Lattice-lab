@@ -3,6 +3,7 @@
 // Stacked-pane chart engine (BL-04) on TradingView Lightweight Charts v5:
 // panes on one shared time axis, one crosshair across all panes, drag to select a range (double-click clears).
 // Overlays: regime shading, break and event markers, compared series on a right axis, CI bands.
+import { provenanceTitle, worstFreshness } from '@/lib/freshness';
 import {
   ColorType,
   createChart,
@@ -112,6 +113,10 @@ class TimeBandsPrimitive implements IPanePrimitive<Time> {
         const last = this.times[this.times.length - 1];
         const bands = [...this.staticBands];
         if (this.selection) bands.push({ from: this.selection.from, to: this.selection.to, fill: C.select });
+        // A label is drawn only where it fits inside its own span and clear of the previous label, so dozens of
+        // short regimes shade the pane without a pile of overlapping text (every span keeps its fill).
+        let labelEnd = -Infinity;
+        ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
         for (const b of bands) {
           if (b.to < first || b.from > last) continue;
           const x0 = this.x(Math.max(b.from, first), true);
@@ -120,10 +125,14 @@ class TimeBandsPrimitive implements IPanePrimitive<Time> {
           ctx.fillStyle = b.fill;
           ctx.fillRect(Math.min(x0, x1), 0, Math.max(1, Math.abs(x1 - x0)), h);
           if (b.label) {
-            ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
-            ctx.fillStyle = b.labelColor ?? C.text;
-            // Top of the pane, under the legend line; the bottom-left corner holds the TradingView attribution.
-            ctx.fillText(b.label, Math.min(x0, x1) + 4, 32);
+            const left = Math.min(x0, x1) + 4;
+            const w = ctx.measureText(b.label).width;
+            if (left + w <= Math.max(x0, x1) - 2 && left >= labelEnd + 8) {
+              ctx.fillStyle = b.labelColor ?? C.text;
+              // Top of the pane, under the legend line; the bottom-left corner holds the TradingView attribution.
+              ctx.fillText(b.label, left, 32);
+              labelEnd = left + w;
+            }
           }
         }
         const lines = [...this.staticLines];
@@ -524,12 +533,13 @@ export function StackedChart({
         return (
           <div key={lg.id} className="pane-legend" style={{ top: lg.top + 4 }}>
             <span className="pane-title">{pane.title}</span>
+            <StaleChip lines={pane.lines} />
             {pane.lines.map((l) => {
               const v = valueAtOrBefore(l.points, t);
               const lo = l.band ? valueAtOrBefore(l.band.lo, t) : null;
               const hi = l.band ? valueAtOrBefore(l.band.hi, t) : null;
               return (
-                <span key={l.key} className="mono legend-val">
+                <span key={l.key} className="mono legend-val" title={provenanceTitle(l.provenance, l.cadence)}>
                   <span className="legend-swatch" style={{ background: l.color }} aria-hidden="true" />
                   {l.name} {v ? fmtNum(v.value) : '—'}
                   {lo && hi && (
@@ -545,5 +555,16 @@ export function StackedChart({
         );
       })}
     </div>
+  );
+}
+
+/** TR-02: a pane whose data is older than its source's rhythm allows says so next to its title. */
+function StaleChip({ lines }: { lines: readonly ChartLine[] }) {
+  const worst = lines.map((l) => worstFreshness(l.provenance, l.cadence)).find((f) => f?.status === 'stale');
+  if (!worst) return null;
+  return (
+    <span className="stale-tag" title={worst.reason}>
+      stale · {worst.age}
+    </span>
   );
 }

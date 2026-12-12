@@ -3,6 +3,7 @@
 import type { Provenance } from '@contracts';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Usage } from '@/lib/apiCalls';
+import type { Cadence } from '@/lib/freshness';
 
 interface Ctx {
   /** Every Provenance currently on screen. */
@@ -50,6 +51,7 @@ export function useProvenanceUsage(): Usage[] {
 export interface UsageGroup {
   usedBy: string;
   provenance: readonly Provenance[];
+  cadence?: Cadence;
 }
 
 /** Register provenance under a key while the calling component is mounted, labelled with what it is behind. */
@@ -60,7 +62,7 @@ export function useReportProvenance(key: string, groups: readonly UsageGroup[]) 
   useEffect(() => {
     report?.(
       key,
-      groups.flatMap((g) => g.provenance.map((provenance) => ({ usedBy: g.usedBy, provenance }))),
+      groups.flatMap((g) => g.provenance.map((provenance) => ({ usedBy: g.usedBy, provenance, cadence: g.cadence }))),
     );
   }, [key, groups, report]);
   useEffect(() => () => clear?.(key), [key, clear]);

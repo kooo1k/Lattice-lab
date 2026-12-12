@@ -2,6 +2,7 @@
 
 // Hypothesis lab (HL-04, HL-06), after the "Hypothesis" design: claim, parsed spec as editable chips, test battery,
 // lead-lag profile, overall verdict, what would change it, and actions.
+import { provenanceTitle } from '@/lib/freshness';
 import type { HypothesisResult, HypothesisSpec, Instrument, StudyResult } from '@contracts';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -34,7 +35,7 @@ import { Inspector, type Layer } from './Inspector';
 import { LeadLagChart } from './LeadLagChart';
 import { useReportProvenance } from './ProvenanceProvider';
 import { State } from './State';
-import { VerdictBadge } from './StudyResultView';
+import { VerdictBadge, StaleTag } from './StudyResultView';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
 const DEFAULT_CLAIM = 'Weekend trading in tokenized NVDA predicts Monday’s open';
@@ -294,8 +295,9 @@ function TestLine({ t, active, onInspect }: { t: StudyResult; active: boolean; o
       <span role="cell" className="muted">
         {what}
       </span>
-      <span role="cell" className="mono small">
+      <span role="cell" className="mono small" title={provenanceTitle(t.provenance)}>
         {res}
+        <StaleTag provenance={t.provenance} />
       </span>
       <span role="cell" className="right lab-test-verdict">
         <VerdictBadge verdict={t.verdict ?? (t.payload.kind === 'test' ? t.payload.verdict : undefined)} />

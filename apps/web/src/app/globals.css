@@ -565,3 +565,9 @@ th { color: var(--dim); font-weight: 400; }
 .calls-row .cg { color: var(--text); }
 .calls-row .tag-sample { margin-left: 6px; }
 .calls-foot { padding: 8px 14px 12px; line-height: 1.5; }
+
+/* TR-02 freshness */
+.stale-tag { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid #5a4314; border-radius: 3px; color: var(--orange); font-family: var(--mono); font-size: 10px; line-height: 15px; font-weight: 400; vertical-align: 1px; white-space: nowrap; }
+.pane-legend .stale-tag { margin-left: 0; }
+.sb-stale { margin-left: 0; cursor: help; }
+.sb-fresh { color: var(--dim); font-size: 11px; }
