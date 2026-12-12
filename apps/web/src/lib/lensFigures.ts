@@ -3,32 +3,31 @@
 import type { LensPayload } from '@contracts';
 import type { Annotation, Data, Layout, LayoutAxis, Shape } from 'plotly.js-dist-min';
 import { fmtNum } from './format';
-
-/** Categorical slots, fixed order, validated (dataviz validator, dark mode, surface #10151A: all checks pass). */
-export const CATEGORICAL = ['#4C8DFF', '#D9870F', '#33A17F', '#7F8CFF'] as const;
+/** Categorical slots in fixed order. Validated (dark, on #12161c): CVD and normal-vision separation pass; the brand tokens sit above the lightness band. */
+export const CATEGORICAL = ['#5aa9ff', '#ffb547', '#b794f6', '#34d399'] as const;
 /** Secondary encoding so identity is never colour alone. */
 export const SYMBOLS = ['circle', 'diamond', 'square', 'triangle-up'] as const;
 /** Known groups keep their colour whatever else is in the payload (colour follows the entity). */
 const NAMED_SLOT: Record<string, number> = { calm: 2, normal: 0, stressed: 1 };
 
-const SURFACE = '#10151A';
-const GRID = '#1E252D';
-const AXIS = '#2A323C';
-const TEXT = '#A7B0BA';
-const TEXT_STRONG = '#E6E9EC';
-const MUTED_MARK = '#5C6670';
-const WARN = '#D9870F';
+const SURFACE = '#12161c';
+const GRID = '#222933';
+const AXIS = '#2c3440';
+const TEXT = '#a3acba';
+const TEXT_STRONG = '#e6eaf0';
+const MUTED_MARK = '#5c6675';
+const WARN = '#ffb547';
 /** One-hue sequential ramp for magnitude on a dark surface (low = near surface, high = light). */
 export const SEQUENTIAL: [number, string][] = [
-  [0, '#16263A'],
-  [0.5, '#2E5FAA'],
-  [1, '#B5D1FF'],
+  [0, '#16304d'],
+  [0.5, '#3477c4'],
+  [1, '#8cc4ff'],
 ];
 /** Diverging: orange (negative) – neutral gray – blue (positive). */
 export const DIVERGING: [number, string][] = [
-  [0, '#D9870F'],
-  [0.5, '#2A323C'],
-  [1, '#4C8DFF'],
+  [0, '#ffb547'],
+  [0.5, '#2c3440'],
+  [1, '#5aa9ff'],
 ];
 
 export type Figure =
@@ -36,7 +35,8 @@ export type Figure =
   | { kind: 'table'; columns: string[]; rows: (string | number | null)[][] }
   | { kind: 'error'; message: string };
 
-const MONO = 'JetBrains Mono, ui-monospace, monospace';
+// Figures use Inter like the rest of the UI (tabular figures come from the font's defaults in Plotly).
+const MONO = 'Inter, system-ui, sans-serif';
 
 function axis(title?: string): Partial<LayoutAxis> {
   return {
@@ -56,8 +56,8 @@ function baseLayout(extra: Partial<Layout> = {}): Partial<Layout> {
     plot_bgcolor: 'rgba(0,0,0,0)',
     font: { family: MONO, size: 10, color: TEXT },
     margin: { l: 44, r: 12, t: 8, b: 36 },
-    hoverlabel: { bgcolor: '#1E2A36', bordercolor: AXIS, font: { color: TEXT_STRONG, family: MONO, size: 11 } },
-    legend: { orientation: 'h', x: 0, y: -0.18, font: { color: '#C9D0D7', size: 10 } },
+    hoverlabel: { bgcolor: '#20262f', bordercolor: AXIS, font: { color: TEXT_STRONG, family: MONO, size: 11 } },
+    legend: { orientation: 'h', x: 0, y: -0.18, font: { color: '#a3acba', size: 10 } },
     xaxis: axis(),
     yaxis: axis(),
     ...extra,
@@ -373,14 +373,14 @@ function heatmap(d: Record<string, unknown>): Figure {
         y: L,
         z: faint,
         colorscale: [
-          [0, '#1A2028'],
-          [1, '#1A2028'],
+          [0, '#1c222b'],
+          [1, '#1c222b'],
         ],
         showscale: false,
         xgap: 2,
         ygap: 2,
         hovertemplate: '%{y} × %{x}<br>%{z:.2f} (not significant)<extra></extra>',
-        ...(text ? { texttemplate: '%{z:.2f}', textfont: { color: '#6B7580', size: 9 } } : {}),
+        ...(text ? { texttemplate: '%{z:.2f}', textfont: { color: '#7d8798', size: 9 } } : {}),
       } as Data,
       {
         type: 'heatmap',

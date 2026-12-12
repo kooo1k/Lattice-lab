@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, '../..'),
   // Lets a verification build (NEXT_DIST_DIR=.next-build pnpm build) run beside `pnpm dev` without clobbering its .next.
   distDir: process.env.NEXT_DIST_DIR || '.next',
+  devIndicators: false,
 };
 
 export default nextConfig;

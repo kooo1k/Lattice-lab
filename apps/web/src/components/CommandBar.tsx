@@ -13,6 +13,11 @@ export function CommandBar({ ctx, onRun }: { ctx: CommandContext; onRun: (cmds: 
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
+  // The shortcut as this keyboard writes it.
+  const [shortcut, setShortcut] = useState('Ctrl K');
+  useEffect(() => {
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) setShortcut('⌘ K');
+  }, []);
 
   const parsed = useMemo(() => (value.trim() ? parseCommands(value, ctx) : []), [value, ctx]);
   const options = useMemo(() => (value.trim() ? suggestions(value, ctx) : []), [value, ctx]);
@@ -63,9 +68,9 @@ export function CommandBar({ ctx, onRun }: { ctx: CommandContext; onRun: (cmds: 
   return (
     <div className="cmdbar-wrap">
       <label className="cmdbar">
-        <span className="mono accent" aria-hidden="true">
-          λ
-        </span>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="cmd-icon">
+          <path d="M5 12h14M13 6l6 6-6 6" />
+        </svg>
         <input
           ref={inputRef}
           className="mono"
@@ -98,9 +103,7 @@ export function CommandBar({ ctx, onRun }: { ctx: CommandContext; onRun: (cmds: 
             }
           }}
         />
-        <kbd className="mono" aria-hidden="true">
-          ⌘K
-        </kbd>
+        <kbd aria-hidden="true">{shortcut}</kbd>
       </label>
       <div className="sr-only" aria-live="polite">
         {feedback?.text ?? ''}

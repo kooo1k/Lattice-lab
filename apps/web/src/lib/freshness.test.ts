@@ -79,9 +79,9 @@ describe('provenance on a number (TR-01)', () => {
   it('names source, endpoint, as-of, fetch, cleaning and sample, and the stale rule when it applies', () => {
     const t = provenanceTitle([prov('coingecko', '2026-12-09T00:00:00Z', { sample: true, cleaning: [{ kind: 'gap_fill', count: 2, detail: '' }] })], {}, NOW);
     expect(t).toBe(
-      'Data by CoinGecko API /x · as of 09 Dec 2026 (3 d old) · fetched 11 Dec 14:31 UTC · Stale: the latest value is 3 d old; daily 24/7 data is expected within 2 d. · 1 cleaning step · sample data',
+      'Data by CoinGecko API · data feed · as of 09 Dec 2026 (3 d old) · fetched 11 Dec 14:31 UTC · Stale: the latest value is 3 d old; daily 24/7 data is expected within 2 d. · 1 cleaning step · sample data',
     );
-    expect(provenanceTitle([prov('fred', '2026-12-11T13:30:00Z')], {}, NOW)).toMatch(/^FRED \/x · as of 11 Dec 2026 13:30 UTC \(17 h old\)/);
+    expect(provenanceTitle([prov('fred', '2026-12-11T13:30:00Z')], {}, NOW)).toMatch(/^FRED · data feed · as of 11 Dec 2026 13:30 UTC \(17 h old\)/);
     expect(provenanceTitle([], {}, NOW)).toBe('No provenance returned for this value.');
   });
 });

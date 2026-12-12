@@ -2,6 +2,7 @@
 
 // Hypothesis lab (HL-04, HL-06), after the "Hypothesis" design: claim, parsed spec as editable chips, test battery,
 // lead-lag profile, overall verdict, what would change it, and actions.
+import { feedLabel } from '@/lib/provenance';
 import { provenanceTitle } from '@/lib/freshness';
 import type { HypothesisResult, HypothesisSpec, Instrument, StudyResult } from '@contracts';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -254,7 +255,7 @@ export function HypothesisLab() {
               <Actions result={result} spec={run.status === 'ok' ? run.spec : result.spec} onRetest={() => void runSpec(spec ?? result.spec)} busy={busy} />
               <div className="lab-prov dim small">
                 {provenance.length
-                  ? [...new Set(provenance.map((p) => `${sourceName(p)} ${p.endpoint}`))].join(' · ')
+                  ? [...new Set(provenance.map((p) => `${sourceName(p)} · ${feedLabel(p)}`))].join(' · ')
                   : 'No provenance returned for these tests.'}
                 {provenance.some((p) => p.sample) && <span className="tag-sample">sample</span>}
               </div>
