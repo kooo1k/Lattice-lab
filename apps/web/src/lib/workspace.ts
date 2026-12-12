@@ -90,7 +90,8 @@ export const DEFAULT_ITEMS: readonly DefaultItem[] = [
   { source: 'study', studyId: 'rolling_beta', placement: 'pane' },
   { source: 'study', studyId: 'rolling_corr_multi', placement: 'pane', params: { window: '30D,90D' } },
   { source: 'series', placement: 'pane', instrumentId: 'reserves', field: 'level', freq: '1w' },
-  { source: 'study', studyId: 'regime_shading', placement: 'overlay', params: { series: 'btc,us10y_real,reserves' } },
+  // Regimes on BTC's daily volatility: the API needs 90 aligned observations, and weekly reserves give 46.
+  { source: 'study', studyId: 'regime_shading', placement: 'overlay', params: { y: 'btc' } },
   { source: 'study', studyId: 'structural_breaks', placement: 'overlay' },
   { source: 'study', studyId: 'regime_scatter', placement: 'lens', params: { x: 'us10y_real', y: 'btc' } },
   { source: 'study', studyId: 'corr_surface', placement: 'lens', params: { x: 'us10y_real', y: 'btc' } },
@@ -166,6 +167,12 @@ function parseItem(v: unknown): ItemRef | null {
   if (v.source === 'study') {
     const params = parseParams(v.params);
     if (typeof v.studyId !== 'string' || !PLACEMENT_SET.has(v.placement as Placement) || !params) return null;
+    // Saved by the earlier Macro starter: regime shading over BTC, US10Y real and weekly reserves, which the API
+    // refuses (46 aligned observations, 90 needed). Read it as shading on BTC daily volatility.
+    if (v.studyId === 'regime_shading' && typeof params.series === 'string') {
+      const fixed = { y: 'btc' };
+      return { key: studyKey('regime_shading', fixed), source: 'study', studyId: 'regime_shading', placement: v.placement as Placement, params: fixed };
+    }
     const ref: StudyRef = { key: v.key, source: 'study', studyId: v.studyId, placement: v.placement as Placement, params };
     if (typeof v.target === 'string') ref.target = v.target;
     return ref;

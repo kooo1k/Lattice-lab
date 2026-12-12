@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { StudyDef } from '@contracts';
 import { buildRegistry } from './registry';
-import { defaultWorkspace, parseWorkspace, reconcile, refFromDef, studyKey, studyName, workspaceReducer, type WorkspaceDoc } from './workspace';
+import { DEFAULT_ITEMS, defaultWorkspace, parseWorkspace, reconcile, refFromDef, studyKey, studyName, workspaceReducer, type WorkspaceDoc } from './workspace';
 
 const defs = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../../../contracts/fixtures/studies.json', import.meta.url)), 'utf8'),
@@ -123,5 +123,13 @@ describe('workspace document (BL-02)', () => {
     expect(junk.layout.centerView).toBeUndefined();
     expect(workspaceReducer(doc, { type: 'centerView', view: 'charts' }).layout.centerView).toBe('charts');
     expect('model' in workspaceReducer(doc, { type: 'clearModel' })).toBe(false);
+  });
+
+  it('reads the old Macro regime shading (BTC, US10Y real and weekly reserves) as shading on BTC daily volatility', () => {
+    const doc = defaultWorkspace(buildRegistry([]));
+    const old = { ...doc, items: [{ key: 'regime_shading(series=btc,us10y_real,reserves)', source: 'study', studyId: 'regime_shading', placement: 'overlay', params: { series: 'btc,us10y_real,reserves' } }] };
+    const back = parseWorkspace(JSON.stringify(old));
+    expect(back?.items).toEqual([{ key: 'regime_shading(y=btc)', source: 'study', studyId: 'regime_shading', placement: 'overlay', params: { y: 'btc' } }]);
+    expect(DEFAULT_ITEMS.find((i) => i.source === 'study' && i.studyId === 'regime_shading')).toMatchObject({ params: { y: 'btc' } });
   });
 });
