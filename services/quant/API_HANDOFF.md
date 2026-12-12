@@ -1,5 +1,22 @@
 # Weekend-gap hourly context integration
 
+## QE-27: pool depth
+
+`pool_depth` needs raw pool snapshots, not price returns. Pass `ctx.params.pool`
+as `{kind: "constant_product", base_reserve, quote_reserve, fee}` or
+`{kind: "concentrated", sqrt_price, fee, bands: [{sqrt_lower, sqrt_upper, liquidity}]}`.
+Amounts are normalized token units; all prices are quote per base. `fee` is a
+fraction, not basis points. CL bands must be sorted, nonoverlapping **aggregate
+active-liquidity intervals**; combine overlapping LP positions in the data layer.
+Missing intervals stop execution. Only base-token sells are quoted.
+
+Pass explicit snapshot `as_of` within the selected range and source provenance.
+For history, pass `params.snapshots=[{as_of, pool}, ...]` in strictly increasing
+order, plus a current `as_of` for request validation. `impacts="1,5,10"` means
+percent all-in average execution shortfall, including the pool fee. The pane
+reports base-token capacities, not USD. The intervals are conditional exact
+model values, not confidence in future execution. No model fetches tick data.
+
 The quant engine and DA-28 extraction are implemented. The shared API evaluator
 currently fetches every instrument at `freq="1d"` and converts it to daily
 changes. `weekend_gap` needs raw intraday prices, so this generic path cannot
