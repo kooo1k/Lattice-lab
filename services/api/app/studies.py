@@ -32,6 +32,7 @@ from lattice_quant.registry import Model, ModelContext, catalogue
 from lattice_quant.registry import get as get_registered_model
 
 from app.provider import ApiError, DataProvider, parse_query_timestamp
+from app.model_inputs import build_model_context
 
 _DEFAULT_INSTRUMENT_BY_INPUT: dict[str, str] = {
     "x": "us10y_real",
@@ -197,6 +198,9 @@ class StudyEvaluator:
         range_from_iso: str,
         range_to_iso: str,
     ) -> ModelContext:
+        if model.definition.id == "model_fit":
+            return build_model_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
+
         if model.definition.id == "weekend_gap":
             asset = str(params["asset"]).strip()
             instrument, _ = provider.resolve_instrument(asset)
