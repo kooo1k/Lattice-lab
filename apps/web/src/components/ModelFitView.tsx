@@ -25,6 +25,7 @@ import {
   regimeSpans,
   signed,
   symbolOf,
+  termLabel,
   type ModelRow,
   type Unit,
 } from '@/lib/modelFit';
@@ -539,7 +540,7 @@ function DataTable({ p, unit }: { p: ModelPayload; unit: Unit }) {
             </th>
             {p.spec.terms.map((t) => (
               <th key={t.id} scope="col" className="n">
-                {t.label}
+                {termLabel(t.label)}
               </th>
             ))}
             <th scope="col" className="n">
@@ -648,7 +649,7 @@ export function ModelRail({ result, unit, name, sample, onInspect }: { result: S
               return (
                 <tr key={c.term}>
                   <th scope="row" title={c.label}>
-                    <i className="mr-sym">{symbolOf(i)}</i> {c.term === 'intercept' ? 'constant' : c.label}
+                    <i className="mr-sym">{symbolOf(i)}</i> {c.term === 'intercept' ? 'constant' : termLabel(c.label)}
                   </th>
                   <td className="n">{signed(c.estimate)}</td>
                   <td className="n mr-opt">{fmtNum(c.se, 3)}</td>
@@ -768,7 +769,7 @@ export function ModelRail({ result, unit, name, sample, onInspect }: { result: S
           <tbody>
             {p.comparison.map((c) => (
               <tr key={c.model} className={c.deltaAic === 0 ? 'mr-best' : undefined}>
-                <th scope="row" title={c.terms.length ? c.terms.map((id) => p.spec.terms.find((t) => t.id === id)?.label ?? id).join(' + ') : 'No terms'}>
+                <th scope="row" title={c.terms.length ? c.terms.map((id) => termLabel(p.spec.terms.find((t) => t.id === id)?.label ?? id)).join(' + ') : 'No terms'}>
                   {c.model}
                 </th>
                 <td className="n">{c.r2.toFixed(3)}</td>

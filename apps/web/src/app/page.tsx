@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import fixture from '../../../../contracts/fixtures/study_model_fit.json';
 import { fmtP, VERDICT } from '@/lib/format';
-import { fmtMove, signed } from '@/lib/modelFit';
+import { fmtMove, signed, termLabel } from '@/lib/modelFit';
 import { formatDay } from '@/lib/time';
 
 export const metadata = {
@@ -73,7 +73,7 @@ export default function Landing() {
             <h2 id="lp-q">Does weekend trading in tokenized NVIDIA predict Monday&rsquo;s open?</h2>
             <p className="lp-ex-sub">
               {model.spec.y}, explained by the {slope?.label ?? 'weekend move'}
-              {stress ? ` and ${stress.label.replace(/\s*\(.*\)$/, '').toLowerCase()}` : ''}. {rows.length} weeks, {formatDay(rows[0].date)} to {formatDay(rows[rows.length - 1].date)}.
+              {stress ? ` and ${termLabel(stress.label).toLowerCase()}` : ''}. {rows.length} weeks, {formatDay(rows[0].date)} to {formatDay(rows[rows.length - 1].date)}.
             </p>
             <FitChart rows={rows} />
             <div className="lp-legend" aria-hidden="true">
