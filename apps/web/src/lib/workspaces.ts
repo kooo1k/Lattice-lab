@@ -14,7 +14,7 @@ export const MAX_NAME = 40;
 /** On-chain Solana opens with what the API serves for SOL today; its screen, pool depth and exit-liquidity views are BL-16. */
 export const ONCHAIN_ITEMS: readonly DefaultItem[] = [
   { source: 'series', placement: 'pane', instrumentId: 'sol', field: 'price', freq: '1d' },
-  { source: 'study', studyId: 'rolling_corr_multi', placement: 'pane', params: { x: 'btc', y: 'sol', window: '7D,30D,60D' } },
+  { source: 'study', studyId: 'rolling_corr_multi', placement: 'pane', params: { x: 'btc', y: 'sol', window: '30D,90D' } },
   { source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' },
   { source: 'study', studyId: 'structural_breaks', placement: 'overlay', params: { x: 'btc', y: 'sol' } },
 ];

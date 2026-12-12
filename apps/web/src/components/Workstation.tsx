@@ -613,6 +613,14 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             ) : (
               <span className="dim">Drag across the chart to select a range · double-click clears</span>
             )}
+            {chartState == null && paneFailures.length > 0 && (
+              // A load error is a small status in the header, never a banner over the plot.
+              <span className="chart-status" role="status" title={paneFailures.map((i) => nameOf(i)).join(', ')}>
+                <span className="dot dot-down" aria-hidden="true" />
+                {paneFailures.length === 1 ? `${nameOf(paneFailures[0])} did not load` : `${paneFailures.length} panes or overlays did not load`}
+                <RetryButton onRetry={() => retry(paneFailures.map((i) => i.key))} />
+              </span>
+            )}
           </div>
           <div className="chart-area">
             {chartState ?? (
@@ -625,12 +633,6 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
               stretch={doc.layout.paneStretch}
               onStretchChange={onStretch}
             />
-            )}
-            {chartState == null && paneFailures.length > 0 && (
-              <div className="chart-banner" role="alert">
-                {paneFailures.length === 1 ? `${nameOf(paneFailures[0])} failed to load.` : `${paneFailures.length} panes or overlays failed to load.`}{' '}
-                <RetryButton onRetry={() => retry(paneFailures.map((i) => i.key))} />
-              </div>
             )}
           </div>
           <BottomPanel
@@ -645,6 +647,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             fallbackT={selection?.to ?? lastT}
             cleaning={cleaning}
             onRetry={(key) => retry([key])}
+            labelOf={(id) => studyName(reg, id)}
             onInspect={(res) => {
               const hit = items.find((i) => {
                 const run = runs[i.key];

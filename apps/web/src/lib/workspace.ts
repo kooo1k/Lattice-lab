@@ -88,7 +88,7 @@ export type DefaultItem =
 export const DEFAULT_ITEMS: readonly DefaultItem[] = [
   { source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' },
   { source: 'study', studyId: 'rolling_beta', placement: 'pane' },
-  { source: 'study', studyId: 'rolling_corr_multi', placement: 'pane' },
+  { source: 'study', studyId: 'rolling_corr_multi', placement: 'pane', params: { window: '30D,90D' } },
   { source: 'series', placement: 'pane', instrumentId: 'reserves', field: 'level', freq: '1w' },
   { source: 'study', studyId: 'regime_shading', placement: 'overlay', params: { series: 'btc,us10y_real,reserves' } },
   { source: 'study', studyId: 'structural_breaks', placement: 'overlay' },

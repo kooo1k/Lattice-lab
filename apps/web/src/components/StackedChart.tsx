@@ -286,7 +286,8 @@ export function StackedChart({
         textColor: C.text,
         fontFamily: 'Inter, system-ui, sans-serif',
         fontSize: 11,
-        attributionLogo: true,
+        // No logo on the plot; the status bar credits TradingView Lightweight Charts with a link.
+        attributionLogo: false,
         panes: { separatorColor: C.border, separatorHoverColor: '#2c3440', enableResize: true },
       },
       grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
