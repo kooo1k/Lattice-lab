@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
@@ -176,11 +177,12 @@ def test_recorded_fixture_wire_shape_and_reference():
     assert set(wire["diagnostics"][0]) == {"id", "label", "stat", "p", "pass", "detail"}
     assert model.spec.estimator == "HAC" and model.spec.hac_lags == 3
     assert model.fit.n == 14 and result.provenance[0].sample
-    assert any(row.regime == "stressed" for row in model.series)
-    assert any(row.regime != "stressed" for row in model.series)
-    assert all(row.x["stress_weekend"] == (row.x["weekend"] if row.regime == "stressed" else 0)
-               for row in model.series)
-    design = [[1, row.x["weekend"], row.x["stress_weekend"]] for row in model.series]
+    assert [term.label for term in model.spec.terms] == ["NVDAx weekend move (%)"]
+    metadata = json.loads(result.params["seriesMetadata"])
+    assert metadata[model.spec.y] == {"label": "NVDAx Monday gap", "unit": "%"}
+    assert metadata["weekend"] == {"label": "NVDAx weekend move", "unit": "%"}
+    assert all(row.regime is None for row in model.series)
+    design = [[1, row.x["weekend"]] for row in model.series]
     reference = sm.OLS([row.y for row in model.series], design).fit(
         cov_type="HAC", cov_kwds={"maxlags": 3, "use_correction": True}, use_t=False)
     np.testing.assert_allclose([c.estimate for c in model.coefficients], reference.params)
