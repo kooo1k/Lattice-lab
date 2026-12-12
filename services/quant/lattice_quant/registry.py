@@ -53,10 +53,6 @@ def catalogue() -> list[StudyDef]:
 
 def verdict_from_q(q: float, effect_ok: bool = True) -> str:
     """Shared verdict rule (QE-29). q is the false-discovery-adjusted p-value."""
-    if not effect_ok:
-        return "not_significant"
-    if q < 0.05:
-        return "significant"
-    if q < 0.15:
-        return "weak"
-    return "not_significant"
+    from lattice_quant.verdicts import from_q
+
+    return from_q(q, effect_ok)

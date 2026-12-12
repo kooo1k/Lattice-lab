@@ -11,7 +11,8 @@ from scipy.stats import norm
 
 from lattice_quant.bootstrap import stationary_interval
 from lattice_quant.helpers import aligned_frame, positive_integer
-from lattice_quant.registry import Model, ModelContext, register, verdict_from_q
+from lattice_quant.registry import Model, ModelContext, register
+from lattice_quant.verdicts import evidence_verdict
 from lattice_quant.rolling_ols import ols_hac
 from lattice_quant.study_helpers import VERSION
 
@@ -100,11 +101,10 @@ def run(ctx: ModelContext) -> StudyResult:
     train = positive_integer(ctx.params.get("train_size", 8), "train_size", 8)
     evidence = weekend_evidence(values, train)
     ps = [evidence.slope_p, evidence.forecast_p, evidence.placebo_p]
-    q = max(ps)  # intersection-union evidence: every prespecified check must support the claim
     adequate = len(windows) >= 30 and len(evidence.predictions) >= 12
     effect = (evidence.gain > 0 and evidence.gain_ci[0] > 0
               and (evidence.beta_ci[0] > 1 or evidence.beta_ci[1] < 1))
-    verdict = verdict_from_q(q, effect) if adequate else "conditional"
+    verdict = evidence_verdict(ps, effect_ok=effect, adequate=adequate)
     exact = sum(w.exact_0935 for w in windows)
     stats = [Stat(name="Monday-gap beta", value=evidence.beta, ci=evidence.beta_ci,
                   p=evidence.slope_p, q=evidence.slope_p),
