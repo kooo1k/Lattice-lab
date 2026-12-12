@@ -37,6 +37,7 @@ from lattice_quant.registry import get as get_registered_model
 from app.provider import ApiError, DataProvider, parse_query_timestamp
 from app.model_inputs import build_model_context
 from app.compass_inputs import build_compass_context, normalize_compass
+from app.pool_inputs import POOL_STUDIES, build_pool_context
 
 _DEFAULT_INSTRUMENT_BY_INPUT: dict[str, str] = {
     "x": "us10y_real",
@@ -239,6 +240,10 @@ class StudyEvaluator:
                 raise ApiError(422, "insufficient_data", "Compass needs history before the UTC snapshot date")
         range_from_iso = format_iso_utc(start_dt)
         range_to_iso = format_iso_utc(end_dt)
+        if study_id in POOL_STUDIES:
+            context = build_pool_context(provider, study_id, resolved_params, start_dt, end_dt,
+                                         range_from_iso, range_to_iso)
+            return self._run_model(model, context)
 
         cache_key = json.dumps(
             {
