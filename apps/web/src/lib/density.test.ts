@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barWidth, largestOutliers, marks, placeLabels } from './density';
+import { barWidth, collides, largestOutliers, marks, placeLabels } from './density';
 
 describe('density-aware marks', () => {
   it('switches marks above 80 points', () => {
@@ -22,5 +22,14 @@ describe('density-aware marks', () => {
       { key: 'c', x: 80, y: 0, w: 40, h: 12 },
     ]);
     expect(kept.map((k) => k.key)).toEqual(['a', 'c']);
+  });
+
+  it('checks one box against others that may overlap each other', () => {
+    const dots = [
+      { x: 0, y: 0, w: 12, h: 12 },
+      { x: 4, y: 4, w: 12, h: 12 },
+    ];
+    expect(collides({ x: 40, y: 0, w: 20, h: 12 }, dots)).toBe(false);
+    expect(collides({ x: 10, y: 0, w: 20, h: 12 }, dots)).toBe(true);
   });
 });

@@ -5,7 +5,7 @@
   "estimator": "HAC",
   "hacLags": 3.0,
   "regime": "all",
-  "rollingWindow": 30.0,
+  "rollingWindow": 8.0,
   "seriesMetadata": "{\"nvdax_monday_gap\": {\"label\": \"NVDAx Monday gap\", \"unit\": \"%\"}, \"nvdax_weekend_move\": {\"label\": \"NVDAx weekend move\", \"unit\": \"%\"}, \"weekend\": {\"label\": \"NVDAx weekend move\", \"unit\": \"%\"}}",
   "label": "Regression model fit",
   "methodName": "OLS or Newey–West, residual diagnostics and expanding evaluation"
@@ -199,9 +199,9 @@
     "piHigh": 5.398888696449405,
     "stdResid": -0.17673857776842986,
     "regime": null,
-    "rollingBeta": null,
-    "rollingLow": null,
-    "rollingHigh": null
+    "rollingBeta": 1.1625299741282977,
+    "rollingLow": 0.9324762056689673,
+    "rollingHigh": 1.3925837425876282
    },
    {
     "date": "2026-11-02T15:00:00+00:00",
@@ -214,9 +214,9 @@
     "piHigh": 5.758908839266439,
     "stdResid": -0.5913160535575698,
     "regime": null,
-    "rollingBeta": null,
-    "rollingLow": null,
-    "rollingHigh": null
+    "rollingBeta": 1.185349466350738,
+    "rollingLow": 0.9573995182338855,
+    "rollingHigh": 1.4132994144675906
    },
    {
     "date": "2026-11-09T15:00:00+00:00",
@@ -229,9 +229,9 @@
     "piHigh": -3.7373646249032815,
     "stdResid": 1.65552822958376,
     "regime": null,
-    "rollingBeta": null,
-    "rollingLow": null,
-    "rollingHigh": null
+    "rollingBeta": 0.8688825943603272,
+    "rollingLow": 0.7411646743876635,
+    "rollingHigh": 0.9966005143329909
    },
    {
     "date": "2026-11-16T15:00:00+00:00",
@@ -244,9 +244,9 @@
     "piHigh": -0.5512033050993983,
     "stdResid": 1.6683239756013981,
     "regime": null,
-    "rollingBeta": null,
-    "rollingLow": null,
-    "rollingHigh": null
+    "rollingBeta": 0.7935347967214346,
+    "rollingLow": 0.6626587535089083,
+    "rollingHigh": 0.9244108399339608
    },
    {
     "date": "2026-11-23T15:00:00+00:00",
@@ -259,9 +259,9 @@
     "piHigh": 30.412268829111973,
     "stdResid": 2.5898910011921488,
     "regime": null,
-    "rollingBeta": null,
-    "rollingLow": null,
-    "rollingHigh": null
+    "rollingBeta": 1.3409959396392954,
+    "rollingLow": 1.2103783718220238,
+    "rollingHigh": 1.471613507456567
    },
    {
     "date": "2026-11-30T15:00:00+00:00",
@@ -274,9 +274,9 @@
     "piHigh": 1.2311462251890255,
     "stdResid": 0.906472304501648,
     "regime": null,
-    "rollingBeta": null,
-    "rollingLow": null,
-    "rollingHigh": null
+    "rollingBeta": 1.329780572147227,
+    "rollingLow": 1.2189837825228291,
+    "rollingHigh": 1.4405773617716247
    },
    {
     "date": "2026-12-07T15:00:00+00:00",
@@ -289,9 +289,9 @@
     "piHigh": -3.906034601756652,
     "stdResid": 0.10097601687483067,
     "regime": null,
-    "rollingBeta": null,
-    "rollingLow": null,
-    "rollingHigh": null
+    "rollingBeta": 1.3309245452527958,
+    "rollingLow": 1.226984247100045,
+    "rollingHigh": 1.4348648434055467
    }
   ],
   "diagnostics": [
@@ -565,7 +565,7 @@
    {
     "name": "inference and forecast calibration",
     "ok": false,
-    "detail": "Lags count retained rows. HAC uses Bartlett weights, small-sample correction and normal inference. Observation intervals add pooled residual variance to coefficient uncertainty. Diagnostic p-values are nominal and slope q-values use BH. Rolling intervals track NVDAx weekend move (%) over 30 retained rows."
+    "detail": "Lags count retained rows. HAC uses Bartlett weights, small-sample correction and normal inference. Observation intervals add pooled residual variance to coefficient uncertainty. Diagnostic p-values are nominal and slope q-values use BH. Rolling intervals track NVDAx weekend move (%) over 8 retained rows."
    }
   ]
  },

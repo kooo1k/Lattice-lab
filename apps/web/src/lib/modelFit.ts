@@ -204,7 +204,8 @@ export const WEEKEND_MODEL = {
   yLabel: 'NVDA Monday gap',
   terms: [{ id: 'weekend', source: 'nvdax_weekend_move', label: 'NVDAx weekend move' }] as ModelTermSpec[],
   lags: 3,
-  window: 30,
+  // Rolling β over 8 weekends: a 30-row window is longer than the 14 weekends on record and draws nothing.
+  window: 8,
 };
 
 /** The result with a display name for its outcome (the API echoes the key, e.g. nvdax_monday_gap). */

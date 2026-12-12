@@ -43,7 +43,7 @@ export function WeekendVerdict({ c, compact = false, note }: { c: WeekendContras
           <span className="wv-detail" title={[c.names.gain, c.names.hit].filter(Boolean).join(' · ')}>
             {c.gain ? `gain ${gainText(c.gain.value)}` : ''}
             {c.gain?.ci ? `, interval ${gainText(c.gain.ci[0])} to ${gainText(c.gain.ci[1])}` : ''}
-            {c.gain ? ' %²' : ''}
+            {c.gain ? '\u00a0%²' : ''}
             {c.gain?.p != null ? ` · p ${fmtP(c.gain.p)}` : ''}
             {c.hitRate != null && c.heldOut != null ? ` · the move beyond the pre-open price called right on ${Math.round(c.hitRate * 100)}% of ${c.heldOut} held-out weekends` : ''}
           </span>

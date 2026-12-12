@@ -1100,7 +1100,7 @@ th { color: var(--dim); font-weight: 400; }
 .shell-scroll .mf { flex: none; min-height: 0; }
 .shell-scroll .mf-panes { flex: none; min-height: 0; }
 .shell-scroll .mf-diag .mf-card { height: 200px; display: flex; flex-direction: column; }
-.shell-scroll .mf-diag .mf-card svg { flex: 1; min-height: 0; width: 100%; }
+.shell-scroll .mf-diag .mf-card svg { flex: 1; min-height: 0; width: 100%; height: 100%; max-height: none; margin-top: 4px; }
 .shell-scroll .chart-area { flex: none; min-height: 0; }
 .shell-scroll .center-pools { overflow: visible; }
 

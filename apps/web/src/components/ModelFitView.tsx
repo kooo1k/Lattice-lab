@@ -29,7 +29,7 @@ import {
   type ModelRow,
   type Unit,
 } from '@/lib/modelFit';
-import { barWidth, largestOutliers, marks, placeLabels, textWidth } from '@/lib/density';
+import { barWidth, collides, largestOutliers, marks, placeLabels, textWidth } from '@/lib/density';
 import { inputPanes } from '@/lib/modelFit';
 import { modelUnits, UNIT_SUFFIX } from '@/lib/units';
 import { formatDay } from '@/lib/time';
@@ -420,7 +420,7 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
             const warmText = firstBeta < 0 ? `warm-up: the window is longer than the ${rows.length} rows here` : 'warm-up';
             const warmX = (M.l + Math.min(w - M.r, sx(warmEnd))) / 2;
             const warmY = [b.top + b.height / 2 + 4, b.top + 14, b.top + b.height - 6].find(
-              (yy) => placeLabels([...fullBox, { key: 'warm', x: warmX - textWidth(warmText) / 2, y: yy - 10, w: textWidth(warmText), h: 12 }]).length === fullBox.length + 1,
+              (yy) => !collides({ x: warmX - textWidth(warmText) / 2, y: yy - 10, w: textWidth(warmText), h: 12 }, fullBox),
             );
             return (
               <g>
@@ -487,6 +487,9 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
 
 /** Dots in the small cards: the design's sparse size scaled to the card, smaller when dense. */
 const cardDot = (n: number) => (marks(n).dense ? 1.2 : 2.4);
+/** Card plot size in user units, close to its drawn size in the 200px cards so text keeps its 11px. */
+const CARD_W = 180;
+const CARD_H = 162;
 
 function MiniCard({ title, stat, pass, children, label }: { title: string; stat: string; pass: boolean | null; children: ReactNode; label: string }) {
   return (
@@ -495,7 +498,7 @@ function MiniCard({ title, stat, pass, children, label }: { title: string; stat:
         <span>{title}</span>
         <span className={pass == null ? 'dim' : pass ? 'mf-pass' : 'mf-fail'}>{stat}</span>
       </figcaption>
-      <svg viewBox="0 0 210 130" role="img" aria-label={label}>
+      <svg viewBox={`0 0 ${CARD_W} ${CARD_H}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={label}>
         {children}
       </svg>
     </figure>
@@ -503,8 +506,8 @@ function MiniCard({ title, stat, pass, children, label }: { title: string; stat:
 }
 
 function DiagnosticRow({ p, unit }: { p: ModelPayload; unit: Unit }) {
-  const W = 210;
-  const H = 130;
+  const W = CARD_W;
+  const H = CARD_H;
   const m = { l: 22, r: 8, t: 8, b: 22 };
   const sxF = (lo: number, hi: number) => (v: number) => m.l + ((v - lo) / (hi - lo || 1)) * (W - m.l - m.r);
   const syF = (lo: number, hi: number) => (v: number) => H - m.b - ((v - lo) / (hi - lo || 1)) * (H - m.t - m.b);

@@ -33,6 +33,7 @@ import { provenanceTitle } from '@/lib/freshness';
 import { feedLabel, plainError } from '@/lib/provenance';
 import { tickerQuote } from '@/lib/ticker';
 import { formatDay } from '@/lib/time';
+import { collides, textWidth, type LabelBox } from '@/lib/density';
 import { AppShell } from './AppShell';
 import { useReportProvenance } from './ProvenanceProvider';
 import { State } from './State';
@@ -348,6 +349,36 @@ function Scatter({
       .map((s) => s.points.find((p) => p.id === id))
       .filter((p): p is CompassPoint => !!p?.corr && !!p.beta);
 
+  // Labels never overlap: the selected asset first, then the strongest evidence; each takes the first free side
+  // (right, left, above, below) clear of every dot and every label already placed, or is left to the tooltip.
+  const labels = (() => {
+    const dots = placed.map((p) => ({ key: `dot:${p.id}`, x: sx(p.corr!.value) - 6, y: sy(p.beta!.value) - 6, w: 12, h: 12 }));
+    const order = [...placed].sort(
+      (a, b) => Number(b.id === selected) - Number(a.id === selected) || Number(significant(b.beta)) - Number(significant(a.beta)) || (a.beta!.q ?? 1) - (b.beta!.q ?? 1),
+    );
+    const kept: LabelBox[] = [...dots];
+    const out = new Map<string, { x: number; y: number; anchor: 'start' | 'end' | 'middle' }>();
+    for (const p of order) {
+      const x = sx(p.corr!.value);
+      const y = sy(p.beta!.value);
+      const tw = textWidth(p.symbol);
+      const sides = [
+        { x: x + 9, y: y + 4, anchor: 'start' as const, box: { x: x + 9, y: y - 7, w: tw, h: 12 } },
+        { x: x - 9, y: y + 4, anchor: 'end' as const, box: { x: x - 9 - tw, y: y - 7, w: tw, h: 12 } },
+        { x, y: y - 10, anchor: 'middle' as const, box: { x: x - tw / 2, y: y - 21, w: tw, h: 12 } },
+        { x, y: y + 18, anchor: 'middle' as const, box: { x: x - tw / 2, y: y + 7, w: tw, h: 12 } },
+      ];
+      // The selected asset is always labelled: its label may cross a neighbour's dot (it has a halo), never a label.
+      const others = kept.filter((k) => k.key !== `dot:${p.id}` && (p.id !== selected || !String(k.key).startsWith('dot:')));
+      const side = sides.find((s) => s.box.x >= M.l && s.box.x + s.box.w <= W - M.r && !collides(s.box, others));
+      if (side) {
+        out.set(p.id, side);
+        kept.push({ key: p.id, ...side.box });
+      }
+    }
+    return out;
+  })();
+
   return (
     <div className="cmp-plot">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Assets by correlation to BTC and ${driverLabel}, ${window}-day window`}>
@@ -389,6 +420,8 @@ function Scatter({
 
         {/* trails */}
         {placed.map((p) => {
+          // Only the selected or hovered asset's trail, as in the design: every trail at once is a tangle.
+          if (p.id !== selected && p.id !== hover) return null;
           const tr = trailFor(p.id);
           if (!tr.length) return null;
           const pts = [...tr, p].map((q) => `${sx(q.corr!.value)},${sy(q.beta!.value)}`).join(' ');
@@ -408,8 +441,8 @@ function Scatter({
           );
         })}
 
-        {/* whiskers and dots */}
-        {placed.map((p) => {
+        {/* whiskers and dots; the selected asset last, so its ring and label sit on top */}
+        {[...placed.filter((p) => p.id !== selected), ...placed.filter((p) => p.id === selected)].map((p) => {
           const c = CLASS_COLOR[p.assetClass] ?? 'var(--slate)';
           const sig = significant(p.beta);
           const on = p.id === selected;
@@ -433,9 +466,11 @@ function Scatter({
               <circle cx={x} cy={y} r={14} className="cmp-hit" />
               {on && <circle cx={x} cy={y} r={10} className="cmp-ring" />}
               <circle cx={x} cy={y} r={5.5} fill={sig ? c : 'var(--panel)'} stroke={c} strokeWidth={sig ? 2 : 1.6} className="cmp-dot" />
-              <text x={x + 9} y={y + 4} className="cmp-label">
-                {p.symbol}
-              </text>
+              {labels.has(p.id) && (
+                <text x={labels.get(p.id)!.x} y={labels.get(p.id)!.y} className="cmp-label" textAnchor={labels.get(p.id)!.anchor}>
+                  {p.symbol}
+                </text>
+              )}
             </g>
           );
         })}

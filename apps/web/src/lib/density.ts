@@ -43,13 +43,15 @@ export interface LabelBox {
   h: number;
 }
 
+/** Whether a box overlaps any of the others (with a 2px margin). */
+export function collides(b: Omit<LabelBox, 'key'>, others: readonly Omit<LabelBox, 'key'>[], margin = 2): boolean {
+  return others.some((k) => b.x < k.x + k.w + margin && k.x < b.x + b.w + margin && b.y < k.y + k.h + margin && k.y < b.y + b.h + margin);
+}
+
 /** Keeps labels in priority order, dropping any that would overlap one already kept (with a 2px margin). */
 export function placeLabels<T extends LabelBox>(boxes: readonly T[], margin = 2): T[] {
   const kept: T[] = [];
-  for (const b of boxes) {
-    const hit = kept.some((k) => b.x < k.x + k.w + margin && k.x < b.x + b.w + margin && b.y < k.y + k.h + margin && k.y < b.y + b.h + margin);
-    if (!hit) kept.push(b);
-  }
+  for (const b of boxes) if (!collides(b, kept, margin)) kept.push(b);
   return kept;
 }
 
