@@ -27,6 +27,7 @@ from lattice_contracts.models import (
 )
 
 from lattice_data.adapters.base import Adapter
+from lattice_data.cleaning import CleaningConfig, clean_series
 from lattice_data.coingecko_client import format_iso_utc
 
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[3] / "data"
@@ -388,6 +389,11 @@ class SeriesStore:
                         freq=freq,
                         start=start_utc,
                         end=end_utc,
+                    )
+                    series = clean_series(
+                        series,
+                        instrument=inst,
+                        config=CleaningConfig(fill_gaps=False),
                     )
                     if mark_sample:
                         series = series.model_copy(deep=True)

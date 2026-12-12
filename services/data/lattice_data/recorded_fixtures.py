@@ -49,6 +49,71 @@ def make_recorded_coingecko_transport(
             if target.is_file():
                 return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
 
+        if path.endswith("/coins/categories/list"):
+            target = cg_dir / "coins_categories_list.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        if path.endswith("/coins/markets"):
+            category = (request.url.params.get("category") or "").replace("-", "_")
+            target = cg_dir / f"coins_markets_{category}.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        if path.endswith("/onchain/pools/megafilter"):
+            preset = request.url.params.get("quote_token_preset")
+            fname = (
+                "onchain_megafilter_solana_rwa_stock.json"
+                if preset == "rwa_stock"
+                else "onchain_megafilter_solana.json"
+            )
+            target = cg_dir / fname
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        marker_tok_info = "/onchain/networks/solana/tokens/"
+        if marker_tok_info in path and path.endswith("/info"):
+            addr = path.split(marker_tok_info, 1)[1][: -len("/info")]
+            target = cg_dir / f"onchain_solana_token_info_{addr}.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        if marker_tok_info in path and path.endswith("/pools"):
+            addr = path.split(marker_tok_info, 1)[1][: -len("/pools")]
+            target = cg_dir / f"onchain_solana_token_pools_{addr}.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        if marker_tok_info in path:
+            addr = path.split(marker_tok_info, 1)[1]
+            if "/" not in addr:
+                target = cg_dir / f"onchain_solana_token_{addr}.json"
+                if target.is_file():
+                    return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        if path.endswith("/onchain/networks/solana/pools"):
+            target = cg_dir / "onchain_solana_pools.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        if path.endswith("/onchain/networks/solana/new_pools"):
+            target = cg_dir / "onchain_solana_new_pools.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        marker_sol_pools = "/onchain/networks/solana/pools/"
+        if marker_sol_pools in path:
+            rest = path.split(marker_sol_pools, 1)[1]
+            if "/ohlcv/" in rest:
+                pool_addr, timeframe = rest.split("/ohlcv/", 1)
+                target = cg_dir / f"onchain_solana_pool_ohlcv_{timeframe}_{pool_addr}.json"
+                if target.is_file():
+                    return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+            elif "/" not in rest:
+                target = cg_dir / f"onchain_solana_pool_{rest}.json"
+                if target.is_file():
+                    return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
         marker_coins = "/coins/"
         suffix_range = "/market_chart/range"
         if marker_coins in path and path.endswith(suffix_range):

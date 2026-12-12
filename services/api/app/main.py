@@ -124,6 +124,41 @@ def run_hypothesis(body: dict[str, Any]):
     return fixture("hypothesis_result")
 
 
+def _parse_optional_nonneg_float(raw: str | None, name: str) -> float | None:
+    if raw is None or not raw.strip():
+        return None
+    try:
+        val = float(raw.strip())
+    except ValueError as exc:
+        raise ApiError(400, "invalid_params", f"Query parameter {name!r} must be numeric") from exc
+    if val < 0.0:
+        raise ApiError(400, "invalid_params", f"Query parameter {name!r} must be >= 0")
+    return val
+
+
+@app.get("/onchain/screen")
+def onchain_screen(
+    min_liquidity_usd: str | None = Query(default=None, alias="minLiquidityUsd"),
+    min_age_hours: str | None = Query(default=None, alias="minAgeHours"),
+    max_top10_pct: str | None = Query(default=None, alias="maxTop10Pct"),
+    exclude_honeypots: bool = Query(default=True, alias="excludeHoneypots"),
+    quote_token_preset: str | None = Query(default=None, alias="quoteTokenPreset"),
+):
+    min_liq = _parse_optional_nonneg_float(min_liquidity_usd, "minLiquidityUsd")
+    min_age = _parse_optional_nonneg_float(min_age_hours, "minAgeHours")
+    max_t10 = _parse_optional_nonneg_float(max_top10_pct, "maxTop10Pct")
+    preset = quote_token_preset.strip() if quote_token_preset and quote_token_preset.strip() else None
+
+    result = get_provider().screen_onchain(
+        min_liquidity_usd=min_liq if min_liq is not None else (0.0 if preset else 10_000.0),
+        min_age_hours=min_age,
+        max_top10_pct=max_t10,
+        exclude_honeypots=exclude_honeypots,
+        quote_token_preset=preset,
+    )
+    return result.model_dump(by_alias=True, mode="json")
+
+
 @app.get("/sources")
 def sources():
     return fixture("sources")

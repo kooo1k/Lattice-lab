@@ -5,12 +5,14 @@ import os
 from datetime import UTC, datetime, timedelta
 from typing import get_args
 
-from lattice_contracts.models import FieldName, Freq, Instrument, Series
+from lattice_contracts.models import FieldName, Freq, Instrument, Series, StudyResult
 from lattice_data.adapters.base import Adapter
 from lattice_data.adapters.coingecko import CoinGeckoAdapter
 from lattice_data.adapters.fred import FredAdapter
+from lattice_data.cleaning import CleaningConfig, clean_series
 from lattice_data.coingecko_client import CoinGeckoAPIError, load_dotenv
 from lattice_data.fred_client import FredAPIError
+from lattice_data.onchain import build_onchain_screen_study
 from lattice_data.recorded_fixtures import (
     RECORDED_AS_OF,
     make_recorded_coingecko_adapter,
@@ -113,17 +115,25 @@ class DataProvider:
         freq: Freq,
         start: datetime,
         end: datetime,
+        fill_gaps: bool = True,
     ) -> Series:
-        """Load a series from DuckDB/Parquet if covered, else fetch from its adapter and store."""
+        """Load a series from DuckDB/Parquet if covered, else fetch, clean, and store."""
         inst, adapter = self.resolve_instrument(instrument_id)
+        gap_only_cfg = CleaningConfig(
+            fill_gaps=True,
+            cap_outliers=False,
+            drop_stale_prices=False,
+        )
 
         if self._store is not None and self._store.covers_range(inst.id, field, freq, start, end):
             stored = self._store.load_series(inst.id, field, freq, start, end)
             if stored is not None:
+                if fill_gaps:
+                    return clean_series(stored, instrument=inst, config=gap_only_cfg)
                 return stored
 
         try:
-            series = adapter.fetch(
+            raw_series = adapter.fetch(
                 inst,
                 field=field,
                 freq=freq,
@@ -136,14 +146,21 @@ class DataProvider:
             status = 404 if exc.status_code == 404 else 502
             raise ApiError(status, "upstream_error", str(exc)) from exc
 
+        cleaned = clean_series(
+            raw_series,
+            instrument=inst,
+            config=CleaningConfig(fill_gaps=False),
+        )
         if self._fixture_mode:
-            series = series.model_copy(deep=True)
-            series.provenance.sample = True
+            cleaned = cleaned.model_copy(deep=True)
+            cleaned.provenance.sample = True
 
-        if self._store is not None and series.points:
-            self._store.put_series(series, requested_start=start, requested_end=end)
+        if self._store is not None and cleaned.points:
+            self._store.put_series(cleaned, requested_start=start, requested_end=end)
 
-        return series
+        if fill_gaps:
+            return clean_series(cleaned, instrument=inst, config=gap_only_cfg)
+        return cleaned
 
     def get_series(
         self,
@@ -196,6 +213,49 @@ class DataProvider:
             )
             for inst_id in ids
         ]
+
+    def coingecko_adapter(self) -> CoinGeckoAdapter:
+        for adapter in self._adapters:
+            if isinstance(adapter, CoinGeckoAdapter):
+                return adapter
+        raise ApiError(503, "source_unavailable", "CoinGecko adapter is not configured")
+
+    def screen_onchain(
+        self,
+        *,
+        min_liquidity_usd: float | None,
+        min_age_hours: float | None,
+        max_top10_pct: float | None,
+        exclude_honeypots: bool,
+        quote_token_preset: str | None = None,
+    ) -> StudyResult:
+        cg = self.coingecko_adapter()
+        try:
+            pools, prov = cg.screen_pools(
+                networks="solana",
+                min_liquidity_usd=min_liquidity_usd,
+                min_age_hours=min_age_hours,
+                max_top10_pct=max_top10_pct,
+                exclude_honeypots=exclude_honeypots,
+                quote_token_preset=quote_token_preset,
+            )
+        except CoinGeckoAPIError as exc:
+            status = 404 if exc.status_code == 404 else 502
+            raise ApiError(status, "upstream_error", str(exc)) from exc
+
+        if self._fixture_mode:
+            prov = prov.model_copy(deep=True)
+            prov.sample = True
+
+        return build_onchain_screen_study(
+            pools,
+            prov,
+            min_liquidity_usd=min_liquidity_usd,
+            min_age_hours=min_age_hours,
+            max_top10_pct=max_top10_pct,
+            exclude_honeypots=exclude_honeypots,
+            quote_token_preset=quote_token_preset,
+        )
 
 
 _PROVIDERS: dict[bool, DataProvider] = {}
