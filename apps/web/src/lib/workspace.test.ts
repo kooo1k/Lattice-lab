@@ -20,7 +20,6 @@ describe('workspace document (BL-02)', () => {
       'series:reserves:level:1w',
       'regime_shading',
       'structural_breaks',
-      'weekend_gap',
       'regime_scatter',
       'corr_surface',
       'granger',
@@ -32,7 +31,7 @@ describe('workspace document (BL-02)', () => {
     const breaks = doc.items.find((i) => i.source === 'study' && i.studyId === 'structural_breaks');
     expect(breaks?.placement).toBe('overlay'); // not in this catalogue: placement from the default list
     expect(doc.lensTab).toBe(doc.items.find((i) => i.placement === 'lens')?.key);
-    expect(doc.lensTab).toBe(doc.items.find((i) => i.source === 'study' && i.studyId === 'weekend_gap')?.key); // the demo centrepiece opens first
+    expect(doc.lensTab).toBe(doc.items.find((i) => i.source === 'study' && i.studyId === 'regime_scatter')?.key); // the weekend gap has its own workspace
   });
 
   it('names studies the catalogue does not list from their id', () => {
@@ -114,5 +113,15 @@ describe('workspace document (BL-02)', () => {
     doc = workspaceReducer(doc, { type: 'remove', key: pane.key });
     const after = doc.items.find((i) => i.key === 'ov');
     expect(after && after.source === 'study' ? after.target : 'x').toBeUndefined();
+  });
+
+  it('keeps the recorded model and the centre view, and lets you leave the model', () => {
+    const doc = { ...defaultWorkspace(reg), model: 'weekend_gap' as const, layout: { bottomTab: 'tests' as const, paneStretch: {}, centerView: 'table' as const } };
+    expect(parseWorkspace(JSON.stringify(doc))).toEqual(doc);
+    const junk = parseWorkspace(JSON.stringify({ ...doc, model: 'other', layout: { ...doc.layout, centerView: 'x' } }))!;
+    expect(junk.model).toBeUndefined();
+    expect(junk.layout.centerView).toBeUndefined();
+    expect(workspaceReducer(doc, { type: 'centerView', view: 'charts' }).layout.centerView).toBe('charts');
+    expect('model' in workspaceReducer(doc, { type: 'clearModel' })).toBe(false);
   });
 });

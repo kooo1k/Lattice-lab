@@ -11,6 +11,15 @@ export function modelPayload(r: StudyResult | null | undefined): ModelPayload | 
   return r && r.payload.kind === 'model' ? (r.payload as ModelPayload) : null;
 }
 
+/** A term's visible name: the label without a trailing method note in brackets, which goes to the Prove layer. */
+export function termLabel(label: string): string {
+  return label.replace(/\s*\([^()]*\)\s*$/, '').trim() || label;
+}
+export function termNote(label: string): string | null {
+  const m = label.match(/\(([^()]*)\)\s*$/);
+  return m ? m[1].trim() : null;
+}
+
 /** Greek symbol per coefficient in order: α for the intercept, then β, γ, δ… for terms. */
 const GREEK = ['α', 'β', 'γ', 'δ', 'θ', 'λ', 'φ', 'ψ'];
 export function symbolOf(index: number): string {
@@ -29,7 +38,7 @@ export function equation(p: ModelPayload): { y: string; parts: EquationPart[] } 
     .filter((c) => c.term !== 'intercept')
     .map((c, i) => {
       const term = p.spec.terms.find((t) => t.id === c.term);
-      return { symbol: symbolOf(i + 1), name: term?.label ?? c.label, interaction: term?.role === 'interaction' };
+      return { symbol: symbolOf(i + 1), name: termLabel(term?.label ?? c.label), interaction: term?.role === 'interaction' };
     });
   return { y: p.spec.y, parts };
 }
@@ -37,7 +46,7 @@ export function equation(p: ModelPayload): { y: string; parts: EquationPart[] } 
 /** The first plain regressor: what the top pane and the rolling β track. */
 export function firstRegressor(p: ModelPayload): { id: string; label: string } | null {
   const t = p.spec.terms.find((x) => x.role === 'regressor') ?? p.spec.terms[0];
-  return t ? { id: t.id, label: t.label } : null;
+  return t ? { id: t.id, label: termLabel(t.label) } : null;
 }
 
 /** Contiguous runs of a regime state, each widened to the midpoints with its neighbours (rows can be irregular). */
@@ -147,6 +156,7 @@ export function estimatorWords(p: ModelPayload): string {
 export function proveLines(p: ModelPayload): string[] {
   return [
     `Estimator: ${p.spec.estimator === 'HAC' ? `OLS with Newey–West (HAC) errors, ${p.spec.hacLags} lags` : 'OLS'}.`,
+    ...p.spec.terms.flatMap((t) => (termNote(t.label) ? [`${termLabel(t.label)}: ${termNote(t.label)}`] : [])),
     `Fit: n ${p.fit.n}, R² ${p.fit.r2.toFixed(3)}, adjusted R² ${p.fit.adjR2.toFixed(3)}, σ̂ ${p.fit.sigma.toPrecision(3)}, AIC ${p.fit.aic.toFixed(1)}, BIC ${p.fit.bic.toFixed(1)}.`,
     ...p.diagnostics.map((d) => `${checkWords(d).name}: ${d.label}${d.stat != null ? `, statistic ${d.stat.toPrecision(3)}` : ''}${d.p != null ? `, p ${d.p.toPrecision(2)}` : ''}. ${d.detail}`),
     `Residual autocorrelation bound ±${p.acfBound.toFixed(3)}; placebo p ${p.placebo.p.toPrecision(2)} from ${p.placebo.shuffled.length} shuffles.`,
@@ -175,4 +185,17 @@ export function modelRequest(y: string, terms: readonly string[], opts: { window
     },
     range: opts.range,
   };
+}
+
+/** What each variable of the recorded weekend-gap model measures, for the left panel. */
+const RECORDED_DEFS: Record<string, string> = {
+  y: 'Tokenized NVIDIA at 09:35 ET Monday vs Friday close, %',
+  weekend: 'Tokenized NVIDIA over the weekend, %',
+  stress_weekend: 'The weekend move when BTC is in its high-volatility state',
+};
+export function recordedVars(p: ModelPayload): { name: string; def: string; role: 'y' | 'x' }[] {
+  return [
+    { name: p.spec.y, def: RECORDED_DEFS.y, role: 'y' },
+    ...p.spec.terms.map((t) => ({ name: termLabel(t.label), def: RECORDED_DEFS[t.id] ?? (t.role === 'interaction' ? 'interaction term' : 'regressor'), role: 'x' as const })),
+  ];
 }

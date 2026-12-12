@@ -152,6 +152,7 @@ export function Workbench({
   ranIn,
   running,
   onRun,
+  fixedModel,
 }: {
   instruments: readonly Instrument[];
   y: string | null;
@@ -172,10 +173,36 @@ export function Workbench({
   ranIn: number | null;
   running: boolean;
   onRun: () => void;
+  /** A recorded model shown as is (the Weekend gap starter): its names, read-only, and a way to fit your own. */
+  fixedModel?: { y: string; terms: string[]; onLeave: () => void };
 }) {
   const inModel = [y, x, ...terms].filter((v): v is string => !!v);
   return (
     <div className="wb" role="toolbar" aria-label="Model">
+      {fixedModel ? (
+      <div className="wb-model" aria-label="Recorded model">
+        <span className="wb-label">Model</span>
+        <span className="wb-term wb-term-static">
+          <span className="sq" style={{ background: Y_COLOR }} aria-hidden="true" />
+          {fixedModel.y}
+        </span>
+        <span className="wb-op" aria-label="explained by">
+          ~
+        </span>
+        {fixedModel.terms.map((t, i) => (
+          <span key={t} className="wb-term-group">
+            {i > 0 && <span className="wb-op">+</span>}
+            <span className="wb-term wb-term-static">
+              <span className="sq" style={{ background: termColor(i) }} aria-hidden="true" />
+              {t}
+            </span>
+          </span>
+        ))}
+        <button type="button" className="wb-add" onClick={fixedModel.onLeave} title="Leave the recorded model and fit outcome ~ driver from this workspace's series">
+          Fit your own model
+        </button>
+      </div>
+      ) : (
       <div className="wb-model">
         <span className="wb-label">Model</span>
         {y ? <Term id={y} color={Y_COLOR} role="Outcome" instruments={instruments} exclude={inModel} onChange={onY} /> : <span className="dim">no outcome</span>}
@@ -191,6 +218,7 @@ export function Workbench({
         ))}
         <AddTerm instruments={instruments} exclude={inModel} onAdd={onAddTerm} />
       </div>
+      )}
 
       <Dropdown label={estimationLabel(estimation)} title="Estimation settings">
         {(close) => (

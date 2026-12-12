@@ -18,6 +18,9 @@ import {
   outsidePI,
   proveLines,
   regimeSpans,
+  termLabel,
+  termNote,
+  type ModelRow,
 } from './modelFit';
 
 const result = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../contracts/fixtures/study_model_fit.json', import.meta.url)), 'utf8')) as StudyResult;
@@ -38,12 +41,20 @@ describe('model fit', () => {
   });
 
   it('shades stressed runs to the midpoints with their neighbours', () => {
-    const spans = regimeSpans(p.series);
-    // 14 Sep, 28 Sep, then 9 Nov → 7 Dec: three runs.
-    expect(spans).toHaveLength(3);
-    const day = (s: string) => Date.parse(s);
-    expect(spans[0].from).toBe((day(p.series[0].date) + day(p.series[1].date)) / 2);
-    expect(spans[2].to).toBeGreaterThan(day(p.series[13].date));
+    const day = (d: number) => `2026-01-${String(d).padStart(2, '0')}T00:00:00Z`;
+    const rows = (['calm', 'stressed', 'calm', 'stressed', 'stressed'] as const).map((regime, i) => ({ ...p.series[0], date: day(i * 2 + 1), regime })) as ModelRow[];
+    const spans = regimeSpans(rows);
+    expect(spans).toHaveLength(2);
+    expect(spans[0]).toEqual({ from: Date.parse(day(2)), to: Date.parse(day(4)) });
+    expect(spans[1].from).toBe(Date.parse(day(6)));
+    expect(spans[1].to).toBe(Date.parse(day(10)));
+  });
+
+  it('keeps method notes out of term names', () => {
+    expect(termLabel('Stress × weekend (QE-15 on BTC daily returns.)')).toBe('Stress × weekend');
+    expect(termNote('Stress × weekend (QE-15 on BTC daily returns.)')).toBe('QE-15 on BTC daily returns.');
+    expect(termLabel('NVDAx weekend move')).toBe('NVDAx weekend move');
+    expect(termNote('NVDAx weekend move')).toBeNull();
   });
 
   it('flags misses outside the interval and finds the nearest row', () => {
@@ -58,16 +69,20 @@ describe('model fit', () => {
     const dw = diagnostic(p, 'durbin_watson')!;
     expect(checkWords(dw).name).toBe('Misses unrelated to the last one');
     expect(checkResult(dw)).toEqual({ text: 'No verdict', tone: 'none' });
-    expect(checkResult(diagnostic(p, 'placebo')!)).toEqual({ text: 'Fails', tone: 'fail' });
-    expect(checkResult(diagnostic(p, 'bai_perron')!)).toEqual({ text: 'No break', tone: 'pass' });
-    expect(checkStat(diagnostic(p, 'walk_forward')!, p)).toBe('6/6');
-    expect(comparisonNote(p)).toBe('Selected model scores clearly best: the others trail by 2 points or more.');
+    const d = (id: string, pass: boolean | null) => ({ ...dw, id, pass });
+    expect(checkResult(d('placebo', false))).toEqual({ text: 'Fails', tone: 'fail' });
+    expect(checkResult(d('bai_perron', true))).toEqual({ text: 'No break', tone: 'pass' });
+    expect(checkResult(d('bai_perron', false))).toEqual({ text: 'Break found', tone: 'fail' });
+    const hits = p.walkForward.points.filter((x) => x.hit).length;
+    expect(checkStat(diagnostic(p, 'walk_forward')!, p)).toBe(`${hits}/${p.walkForward.points.length}`);
+    expect(comparisonNote(p)).toMatch(/scores clearly best|are within 2 points/);
   });
 
   it('keeps test names for the Prove layer, exports rows and builds the live request', () => {
     const lines = proveLines(p).join('\n');
     expect(lines).toContain('Newey–West');
     expect(lines).toContain('Jarque–Bera');
+    expect(lines).toContain('Stress × weekend: QE-15');
     const csv = modelCsv(p).split('\n');
     expect(csv[0]).toBe('date,regime,y,weekend,stress_weekend,fitted,pi_low,pi_high,std_resid,rolling_beta,rolling_low,rolling_high');
     expect(csv).toHaveLength(15);

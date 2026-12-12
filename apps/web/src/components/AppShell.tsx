@@ -19,7 +19,7 @@ import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 function Logo() {
   return (
-    <Link href="/app" className="logo" aria-label="Lattice home">
+    <Link href="/" className="logo" aria-label="Lattice home">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" strokeWidth="1.8" aria-hidden="true">
         <path d="M4 4h16v16H4z" />
         <path d="M4 12h16M12 4v16" />
