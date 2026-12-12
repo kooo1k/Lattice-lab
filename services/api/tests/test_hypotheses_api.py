@@ -12,6 +12,7 @@ from app.provider import DataProvider
 def client(tmp_path, monkeypatch):
     provider = DataProvider([make_recorded_coingecko_adapter(), make_recorded_fred_adapter()], fixture_mode=True)
     monkeypatch.setattr(hypotheses, "get_provider", lambda: provider)
+    monkeypatch.setattr("app.main.get_provider", lambda: provider)
     monkeypatch.setattr(actions, "RESULT_DB", tmp_path / "results.sqlite3")
     return TestClient(app, base_url="https://api.lattice.test")
 
@@ -43,7 +44,10 @@ def test_runs_weekend_battery_and_publishes_the_tested_claim(client):
     ]
     assert result.total == 6 and result.overall == "conditional"
     assert all(test.params.get("label") and test.provenance[0].source == "coingecko" for test in result.tests)
-    assert result.tests[0].stats[0].value == pytest.approx(0.4096481947)
+    study = client.post("/studies/run", json={"studyId": "weekend_gap", "params": {"asset": "nvdax"},
+                                             "range": {key: spec["sample"][key] for key in ("from", "to")}})
+    assert study.status_code == 200, study.text
+    assert result.tests[0].stats[0].value == pytest.approx(study.json()["stats"][0]["value"] - 1)
     assert all(test.stats[0].q is not None for test in result.tests[:4])
     assert result.blink_url and result.id in result.blink_url
     result_path = f"/hypothesis/{result.id}"

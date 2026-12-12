@@ -15,6 +15,7 @@ from lattice_quant.registry import Model, ModelContext, register
 from lattice_quant.verdicts import evidence_verdict
 from lattice_quant.rolling_ols import ols_hac
 from lattice_quant.study_helpers import VERSION
+from lattice_quant.series_units import encode_series_metadata, percent_log_return
 
 
 @dataclass(frozen=True)
@@ -98,7 +99,7 @@ def run(ctx: ModelContext) -> StudyResult:
                     points=[(t.isoformat(), float(p)) for t, p in prices.items()],
                     provenance=ctx.provenance[0])
     windows = extract_monday_open_windows(source)
-    values = np.array([(w.weekend_return, w.monday_gap) for w in windows]).reshape(-1, 2)
+    values = percent_log_return([(w.weekend_return, w.monday_gap) for w in windows]).reshape(-1, 2)
     train = positive_integer(ctx.params.get("train_size", 8), "train_size", 8)
     evidence = weekend_evidence(values, train)
     ps = [evidence.slope_p, evidence.forecast_p, evidence.placebo_p]
@@ -120,7 +121,10 @@ def run(ctx: ModelContext) -> StudyResult:
              Stat(name="Monday-gap beta (stationary bootstrap percentile)", value=evidence.beta,
                   ci=evidence.beta_percentile_ci)]
     return StudyResult(
-        study_id="weekend_gap", params={"asset": asset, "train_size": train},
+        study_id="weekend_gap", params={"asset": asset, "train_size": train, "seriesMetadata": encode_series_metadata({
+            "x": {"label": "Weekend move, percent log return", "unit": "%"},
+            "y": {"label": "Monday gap, percent log return", "unit": "%"},
+        })},
         range=Range(from_=ctx.range_from, to=ctx.range_to), verdict=verdict, stats=stats,
         payload=LensPayload(lens="scatter", title="Weekend tokenized trading → opening-price proxy",
                             data={"points": [{"x": float(x), "y": float(y), "group": "weekend"}
@@ -128,7 +132,7 @@ def run(ctx: ModelContext) -> StudyResult:
                                   "fits": [{"group": "weekend", "slope": evidence.beta,
                                             "intercept": evidence.intercept, "ci": list(evidence.beta_ci)}]}),
         method=MethodInfo(model="weekend_gap", version=VERSION,
-                          formula="x=P_pre/P_Fri-1; y=P_open/P_Fri-1; y=a+b*x; incremental null b=1",
+                          formula="x=100 log(P_pre/P_Fri); y=100 log(P_open/P_Fri); y=a+b*x; incremental null b=1",
                           assumptions=[
                               Assumption(name="Monday open proxy", ok=exact == len(windows),
                                          detail="DA-28: Friday 16:00 ET; latest price before 09:30 ET; "

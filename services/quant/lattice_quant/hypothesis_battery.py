@@ -129,6 +129,7 @@ def weekend_component(ctx: ModelContext, study_id: str,
                     "The primary slope null is beta=1; components are adjusted together by the battery runner.",
                     source.python_snippet or "", assumptions=source.method.assumptions,
                     effect_ok=(stat.ci is None or stat.ci[0] > 0 or stat.ci[1] < 0))
+    tested.params["seriesMetadata"] = source.params["seriesMetadata"]
     if source.verdict in ("conditional", "unstable"):
         tested.verdict = tested.payload.verdict = source.verdict
     return tested

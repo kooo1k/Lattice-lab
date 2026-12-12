@@ -59,6 +59,13 @@ filter. `params.estimator` is `OLS` or `HAC`, with
 `params.rollingWindow` tracks the first main regressor when one is present.
 
 The result serializes directly to the `model` payload in the shared contract.
+Study results expose input units in `params.seriesMetadata` as a JSON string,
+keyed by series name or model term ID after parsing. Each entry has a display
+`label` and a separate `unit`.
+Model term labels also show their units. Yield changes are basis points
+(`100 × difference` of quoted percentage yields), price changes are percent
+log returns, and macro levels such as bank reserves use ordinary percent
+change. Level-based tests retain level inputs.
 Null diagnostic fields indicate unavailable statistics or calibration. Null
 rolling fields indicate a short or rank-deficient window. The walk-forward
 check fits on past targets and requires the current row's regressors to be
@@ -70,7 +77,7 @@ complete weekends, HAC lag 3, and the causal QE-15 stress interaction.
 `sol_weekend_move` and `btc_weekend_move` use observed hourly prices at or
 within one hour before the Friday 16:00 and Monday 08:00 ET anchors.
 `us10y_real_friday_change` is the Friday-minus-prior-observation yield
-change in percentage points, available after the first public release. A
+change in basis points, available after the first public release. A
 release after the forecast cutoff leaves that row incomplete.
 
 ## QE-19: move decomposition

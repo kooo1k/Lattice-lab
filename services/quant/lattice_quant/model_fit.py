@@ -16,6 +16,7 @@ from lattice_quant.helpers import aligned_frame, positive_integer
 from lattice_quant.model_fit_diagnostics import expanding_walk, residual_diagnostics, shift_placebo
 from lattice_quant.regimes import STATES, pre_period_regimes
 from lattice_quant.registry import Model, ModelContext, register, verdict_from_q
+from lattice_quant.series_units import encode_series_metadata
 from lattice_quant.study_helpers import VERSION
 from lattice_quant.verdicts import adjust_fdr
 
@@ -31,7 +32,9 @@ def _regime_definition(source: str) -> str:
             "observations and the latest filtered state. Stressed is the highest-variance state.")
 
 
-def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list[ModelTerm], set[str]]:
+def _design(ctx: ModelContext) -> tuple[
+    pd.Series, pd.DataFrame, pd.Series, list[ModelTerm], set[str], dict[str, dict[str, str]]
+]:
     y_key = str(ctx.params.get("y", "y"))
     selection = ctx.params.get("regime", "all")
     if selection not in ("all", "calm", "stressed"):
@@ -80,6 +83,7 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
             states = pre_period_regimes(ctx.inputs[source_key], cutoffs)
     design = pd.DataFrame(index=frame.index)
     definitions = []
+    term_metadata = {}
     required_states = set()
     for item in terms:
         if isinstance(item, str):
@@ -90,22 +94,29 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
         role = item.get("role", "regressor")
         if term_id in design or term_id in (y_key, "intercept", "regime"):
             raise ValueError("term IDs must be unique and separate from the target and reserved IDs")
+        label, unit = item.get("label", term_id), None
         if role == "regressor":
             source = item.get("source", term_id)
             if source not in frame or source == y_key:
                 raise ValueError(f"regressor {term_id} requires an available source distinct from y")
             column = frame[source]
+            metadata = ctx.series_metadata.get(source, {})
+            label = item.get("label", metadata.get("label", term_id))
+            unit = metadata.get("unit")
         elif role == "regime":
             state = item.get("state")
             if state not in STATES or ("regime" not in ctx.inputs and source_key is None):
                 raise ValueError("regime terms require a state and aligned regime labels")
             column = states.eq(state).astype(float)
             required_states.add(state)
+            unit = "1"
         elif role == "interaction":
             parts = item.get("inputs")
             if not isinstance(parts, list) or len(parts) < 2:
                 raise ValueError("interaction terms need at least two input keys")
             column = pd.Series(1.0, index=frame.index)
+            units = []
+            known_units = True
             for part in parts:
                 if isinstance(part, str) and part.startswith("regime:"):
                     state = part.split(":", 1)[1]
@@ -115,20 +126,34 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
                     required_states.add(state)
                 elif part in design:
                     column *= design[part]
+                    part_unit = term_metadata.get(part, {}).get("unit")
+                    known_units &= part_unit is not None
+                    if part_unit not in (None, "1"):
+                        units.append(part_unit)
                 elif part in frame and part != y_key:
                     column *= frame[part]
+                    part_unit = ctx.series_metadata.get(part, {}).get("unit")
+                    known_units &= part_unit is not None
+                    if part_unit not in (None, "1"):
+                        units.append(part_unit)
                 else:
                     raise ValueError(f"interaction input {part!r} must be a source or an earlier term")
+            if known_units:
+                unit = " × ".join(units) or "1"
         else:
             raise ValueError("term role must be regressor, regime or interaction")
         design[term_id] = column
-        definitions.append(ModelTerm(id=term_id, label=item.get("label", term_id), role=role))
+        if unit is not None:
+            term_metadata[term_id] = {"label": label, "unit": unit}
+            if unit != "1" and not label.endswith(f" ({unit})"):
+                label = f"{label} ({unit})"
+        definitions.append(ModelTerm(id=term_id, label=label, role=role))
     if selection != "all":
         keep = states == selection
         frame, design, states = frame.loc[keep], design.loc[keep], states.loc[keep]
     if not np.isfinite(design.to_numpy()).all():
         raise ValueError("regressor terms must be finite")
-    return frame[y_key], design, states, definitions, required_states
+    return frame[y_key], design, states, definitions, required_states, term_metadata
 
 
 def _check_design(terms: pd.DataFrame, labels: pd.Series, definitions: list[ModelTerm],
@@ -192,7 +217,7 @@ def _comparison(y: np.ndarray, design: np.ndarray, terms: list[ModelTerm],
 
 
 def run(ctx: ModelContext) -> StudyResult:
-    target, terms, labels, definitions, required_states = _design(ctx)
+    target, terms, labels, definitions, required_states, term_metadata = _design(ctx)
     estimator = str(ctx.params.get("estimator", "OLS")).upper()
     if estimator not in ("OLS", "HAC"):
         raise ValueError("estimator must be OLS or HAC")
@@ -250,6 +275,9 @@ def run(ctx: ModelContext) -> StudyResult:
         phrase = ("the in-sample association cleared the slope and placebo checks" if verdict == "significant"
                   else "the slope and placebo checks give limited evidence")
     metadata = {}
+    series_metadata = {**ctx.series_metadata, **term_metadata}
+    if series_metadata:
+        metadata["seriesMetadata"] = encode_series_metadata(series_metadata)
     regime_method = []
     if "regimeSource" in ctx.params:
         source = str(ctx.params["regimeSource"])

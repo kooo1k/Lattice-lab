@@ -76,6 +76,9 @@ def test_post_model_fit_loads_named_and_interaction_sources(live_client):
     assert set(result.payload.series[-1].x) == {"bitcoin", "solana", "cross", "us10y_real"}
     assert len(result.provenance) == 5
     assert all(any(step.kind == "calendar_align" for step in p.cleaning) for p in result.provenance)
+    rate = json.loads(result.params["seriesMetadata"])["us10y_real"]
+    assert rate["unit"] == "bp"
+    assert next(term.label for term in result.payload.spec.terms if term.id == "us10y_real").endswith(" (bp)")
 
 
 def test_crypto_weekends_respect_dst_and_never_read_after_eight():
@@ -86,7 +89,26 @@ def test_crypto_weekends_respect_dst_and_never_read_after_eight():
     ], utc=True)
     result = _weekend_prices(pd.Series([100, 105, 200, 100, 103, 110, 120, 132, 200], index=index))
     assert result.index.tolist() == [pd.Timestamp("2026-11-02T13:00Z"), pd.Timestamp("2026-11-16T13:00Z")]
-    np.testing.assert_allclose(result, [0.05, 0.10])
+    np.testing.assert_allclose(result, 100 * np.log([1.05, 1.10]))
+
+
+@pytest.mark.parametrize("key,unit", [("us10y_real", "bp"), ("reserves", "%")])
+def test_fred_changes_match_native_reference(key, unit):
+    adapter = make_recorded_fred_adapter()
+    provider = DataProvider([adapter], fixture_mode=True)
+    start, end = pd.Timestamp("2026-10-01T00:00Z"), pd.Timestamp("2026-12-11T00:00Z")
+    observations = adapter.fetch_observations(key, start.to_pydatetime(), end.to_pydatetime())
+    eligible = [(previous.value, current.value) for previous, current in zip(observations, observations[1:])
+                if max(pd.Timestamp(previous.release_at), pd.Timestamp(current.release_at)) <= end]
+    previous, current = np.array(eligible).T
+    actual = fred_changes(provider, key, start.to_pydatetime(), end.to_pydatetime())
+    percent_change = (current / previous - 1) * 100
+    assert actual.unit == unit
+    if key == "us10y_real":
+        np.testing.assert_allclose(actual.values, (current - previous) * 100)
+        assert not np.allclose(actual.values, percent_change)
+    else:
+        np.testing.assert_allclose(actual.values, percent_change)
 
 
 def test_friday_change_is_not_available_before_its_actual_release():

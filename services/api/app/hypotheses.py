@@ -48,7 +48,7 @@ def _matched_instruments(text: str, provider: DataProvider) -> list[Instrument]:
 
 
 def _transform(inst: Instrument) -> str:
-    return "diff" if inst.asset_class in ("rate", "liquidity") else "return"
+    return "diff" if default_field_for_instrument(inst) == "yield" else "return"
 
 
 def parse_claim(claim: str, provider: DataProvider) -> HypothesisSpec:
@@ -89,11 +89,13 @@ def parse_claim(claim: str, provider: DataProvider) -> HypothesisSpec:
 
 def _regular_context(spec: HypothesisSpec, provider: DataProvider, start: datetime, end: datetime) -> ModelContext:
     inputs, provenance = {}, []
+    metadata = {}
     start_pad = start - timedelta(days=14)
     if spec.sample.freq == "1h":
         start_pad = start - timedelta(hours=2)
     for role, side in (("x", spec.cause), ("y", spec.effect)):
         inst, adapter = provider.resolve_instrument(side.instrument_id)
+        metadata[role] = {"label": inst.name, "field": default_field_for_instrument(inst)}
         if isinstance(adapter, FredAdapter):
             if spec.sample.freq == "1h":
                 raise ApiError(400, "invalid_params", "FRED inputs require daily or weekly sampling")
@@ -130,7 +132,8 @@ def _regular_context(spec: HypothesisSpec, provider: DataProvider, start: dateti
         copied.cleaning.append(CleaningStep(kind="calendar_align", count=len(frame),
                                            detail="Matched observed time buckets at or after publication, without filling."))
         provenance[i] = copied
-    return ModelContext({role: frame[role] for role in frame}, {}, spec.sample.from_, spec.sample.to, provenance)
+    return ModelContext({role: frame[role] for role in frame}, {}, spec.sample.from_, spec.sample.to, provenance,
+                        metadata)
 
 
 def _context(spec: HypothesisSpec, provider: DataProvider) -> ModelContext:

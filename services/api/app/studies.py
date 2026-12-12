@@ -33,6 +33,7 @@ from lattice_data.coingecko_client import format_iso_utc
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import Model, ModelContext, catalogue
 from lattice_quant.registry import get as get_registered_model
+from lattice_quant.series_units import change_description, change_unit, series_change
 
 from app.provider import ApiError, DataProvider, parse_query_timestamp
 from app.model_inputs import build_model_context
@@ -105,10 +106,6 @@ ONCHAIN_SCREEN_DEF = StudyDef(
 )
 
 _API_SERVER_STUDY_DEFS: tuple[StudyDef, ...] = (ONCHAIN_SCREEN_DEF,)
-
-
-def _is_yield_rate(inst: Instrument) -> bool:
-    return inst.asset_class == "rate" and inst.ids.fred in ("DFII10", "DGS10", "DGS2")
 
 
 def _enrich_study_def(raw_def: StudyDef) -> StudyDef:
@@ -499,23 +496,24 @@ class StudyEvaluator:
         common_index = common_index.sort_values()
         use_levels = model.definition.id in _LEVEL_REGRESSION_STUDY_IDS
         transformed: dict[str, pd.Series] = {}
+        metadata = {}
         innovation_caps: dict[str, int] = {}
-        for inst_id, (inst, _, pd_series) in raw_by_id.items():
+        for inst_id, (inst, raw_series, pd_series) in raw_by_id.items():
             aligned_levels = pd_series.reindex(common_index)
+            field = raw_series.field
             if use_levels:
-                if _is_yield_rate(inst) or (aligned_levels <= 0).any():
+                if field == "yield" or (aligned_levels <= 0).any():
                     transformed[inst_id] = aligned_levels
+                    description, unit = "level", "%" if field == "yield" else "native"
                 else:
                     transformed[inst_id] = np.log(aligned_levels)
+                    description, unit = "log level", "log"
                 innovation_caps[inst_id] = 0
-                continue
-            if _is_yield_rate(inst):
-                change = aligned_levels.diff()
             else:
-                change = aligned_levels.pct_change()
-            clean_change, capped_n = winsorize_innovations(change)
-            transformed[inst_id] = clean_change
-            innovation_caps[inst_id] = capped_n
+                change = series_change(aligned_levels, field)
+                transformed[inst_id], innovation_caps[inst_id] = winsorize_innovations(change)
+                description, unit = change_description(field), change_unit(field)
+            metadata[inst_id] = {"label": f"{inst.name}, {description}", "unit": unit}
 
         frame = pd.DataFrame(transformed).replace([np.inf, -np.inf], np.nan).dropna()
         ts_start = pd.Timestamp(start_dt)
@@ -548,10 +546,7 @@ class StudyEvaluator:
             in_range_orig = int(((orig_pd.index >= ts_start) & (orig_pd.index <= ts_end)).sum())
             dropped_days = max(0, in_range_orig - len(frame))
             align_count = dropped_days if dropped_days > 0 else len(frame)
-            if use_levels:
-                transform_desc = "yield levels" if _is_yield_rate(inst) else "log levels"
-            else:
-                transform_desc = "first differences (dy)" if _is_yield_rate(inst) else "simple returns"
+            transform_desc = metadata[inst_id]["label"].removeprefix(f"{inst.name}, ")
             align_detail = (
                 f"Excluded {dropped_days} non-overlapping weekend/holiday session(s) on {inst.symbol} "
                 f"to match paired calendar ({len(frame)} shared UTC dates; {transform_desc})."
@@ -578,6 +573,7 @@ class StudyEvaluator:
             range_from=range_from_iso,
             range_to=range_to_iso,
             provenance=provenance_list,
+            series_metadata=metadata,
         )
 
     def _run_onchain_screen(

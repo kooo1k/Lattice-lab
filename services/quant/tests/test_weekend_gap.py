@@ -69,12 +69,14 @@ def test_recorded_da28_calendar_and_small_sample_verdict(context):
     assert StudyResult.model_validate_json(actual.model_dump_json(by_alias=True)) == actual
     assert actual.provenance == [prov]
     assert actual.verdict == "conditional"
-    expected = weekend_evidence(np.array([(w.weekend_return, w.monday_gap) for w in windows]))
+    values = 100 * np.log1p([(w.weekend_return, w.monday_gap) for w in windows])
+    expected = weekend_evidence(values)
     assert actual.stats[0].value == pytest.approx(expected.beta)
     assert actual.payload.data["fits"][0]["slope"] == actual.stats[0].value
     assert actual.stats[0].ci == expected.beta_ci
     assert actual.stats[-1].ci == expected.beta_percentile_ci
     assert actual.payload.data["fits"][0]["ci"] == list(expected.beta_ci)
+    assert json.loads(actual.params["seriesMetadata"])["x"]["unit"] == "%"
     assert "10:00 ET" in actual.method.assumptions[0].detail
 
 
