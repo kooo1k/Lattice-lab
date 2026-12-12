@@ -255,7 +255,9 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   // Regression workbench (item 6): the live fit of the model in the toolbar, with the sample model as a labelled
   // fallback when it fails. The centre shows the model by default; "Charts and tests" keeps the panes and tests.
   // The view is saved with the workspace; a starter workspace says which it opens on (BL-11).
-  const centerView: CenterView = doc?.layout.centerView ?? 'series';
+  const onchain = workspaceId === 'onchain';
+  const stored: CenterView = doc?.layout.centerView ?? 'series';
+  const centerView: CenterView = stored === 'pools' && !onchain ? 'series' : stored;
   const setCenterView = useCallback((view: CenterView) => dispatch({ type: 'centerView', view }), [dispatch]);
   // A workspace's fixed model (the Weekend gap starter) is fitted live in place of the toolbar's model.
   const preset = doc?.model === 'weekend_gap';
@@ -551,10 +553,18 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         </aside>
 
         <main className="center">
-          {centerView !== 'charts' ? (
+          {centerView === 'pools' ? (
+            <>
+              <CenterTabs view={centerView} onView={setCenterView} pools />
+              <div className="center-pools">
+                <OnchainScreen studyIds={catalogueIds} instruments={instruments} />
+              </div>
+            </>
+          ) : centerView !== 'charts' ? (
             <ModelCentre
               view={centerView}
               onView={setCenterView}
+              pools={onchain}
               result={modelResult}
               unit={unit}
               state={
@@ -588,7 +598,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             />
           ) : (
           <>
-          <CenterTabs view={centerView} onView={setCenterView} />
+          <CenterTabs view={centerView} onView={setCenterView} pools={onchain} />
           {verdictBlock && <div className="wv-wrap">{verdictBlock}</div>}
           <div className="chart-head">
             {selection ? (
@@ -633,7 +643,6 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             hover={hover}
             fallbackT={selection?.to ?? lastT}
             cleaning={cleaning}
-            screen={workspaceId === 'onchain' ? <OnchainScreen studyIds={catalogueIds} /> : undefined}
             onRetry={(key) => retry([key])}
             onInspect={(res) => {
               const hit = items.find((i) => {
@@ -656,7 +665,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             symbol={(id) => symbol(id)}
             onRetry={focus ? () => retry([focus]) : undefined}
           />
-        ) : centerView !== 'charts' && modelResult ? (
+        ) : centerView !== 'charts' && centerView !== 'pools' && modelResult ? (
           <ModelRail result={modelResult} unit={unit} name={modelName} sample={modelIsSample} onInspect={() => setFocus('model')} />
         ) : (
           <LensPanel

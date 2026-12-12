@@ -1041,3 +1041,25 @@ th { color: var(--dim); font-weight: 400; }
 .lp-example .wv-halves { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .lp-example .wv-vs { display: none; }
 .lp-example .wv-headline { font-size: 14px; }
+
+/* ---------- On-chain pool depth and exit liquidity (BL-16) ---------- */
+.pools { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 12px; align-items: start; margin-top: 4px; }
+.pool-card .screen-table th { padding: 6px 10px; white-space: normal; vertical-align: bottom; }
+.pool-card { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pool-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pool-card h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.pool-card p { margin: 0; }
+.pool-form, .exit-actions { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.pool-form label, .exit-actions label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); flex: 1; min-width: 0; }
+.exit-actions label { flex: none; }
+.pool-card input, .pool-card select { height: 26px; background: var(--bg); border: 1px solid var(--border-2); border-radius: 4px; color: var(--text); padding: 0 8px; font-size: 12px; min-width: 0; }
+.pool-card input[aria-invalid='true'] { border-color: var(--red); }
+.pool-card .btn-primary { height: 26px; }
+.exit-form { display: flex; flex-direction: column; gap: 6px; }
+.exit-holding { display: grid; grid-template-columns: 96px 90px minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.exit-actions input { width: 70px; }
+.depth-bars { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.depth-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 12px; }
+.depth-track { height: 10px; border-radius: 0 4px 4px 0; background: var(--bg); overflow: hidden; }
+.depth-track i { display: block; height: 100%; background: var(--blue); border-radius: 0 4px 4px 0; }
+.center-pools { flex: 1; min-height: 0; overflow: auto; }

@@ -1,19 +1,20 @@
 'use client';
 
-// On-chain Solana workspace (BL-16), first part: the pool screen from GET /onchain/screen. Filters go to the API;
-// the table only sorts and formats what it returns. Pool depth and exit liquidity wait for their studies.
-import type { StudyResult } from '@contracts';
+// On-chain Solana workspace (BL-16): the pool screen from GET /onchain/screen, then pool depth and exit liquidity
+// from POST /studies/run. Filters go to the API; the table only sorts and formats what it returns.
+import type { Instrument, StudyResult } from '@contracts';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, describeError } from '@/lib/api';
 import { provenanceTitle } from '@/lib/freshness';
 import { DEFAULT_FILTERS, QUOTE_PRESETS, cellTitle, filterError, fmtCell, screenQuery, screenTable, sortRows, type ScreenFilters } from '@/lib/onchainScreen';
+import { PoolStudies } from './PoolStudies';
 import { useReportProvenance } from './ProvenanceProvider';
 import { State } from './State';
 import { ProvenanceLine, StatList } from './StudyResultView';
 
 type Load = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
 
-export function OnchainScreen({ studyIds }: { studyIds: ReadonlySet<string> }) {
+export function OnchainScreen({ studyIds, instruments }: { studyIds: ReadonlySet<string>; instruments: readonly Instrument[] }) {
   const [draft, setDraft] = useState<ScreenFilters>(DEFAULT_FILTERS);
   const [applied, setApplied] = useState<ScreenFilters>(DEFAULT_FILTERS);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
@@ -45,7 +46,7 @@ export function OnchainScreen({ studyIds }: { studyIds: ReadonlySet<string> }) {
   }, [draft]);
   const set = <K extends keyof ScreenFilters>(k: K, v: ScreenFilters[K]) => setDraft((d) => ({ ...d, [k]: v }));
   const title = result ? provenanceTitle(result.provenance) : undefined;
-  const missing = ['pool_depth', 'exit_liquidity'].filter((id) => !studyIds.has(id)); // shown in words below
+  const missing = ['pool_depth', 'exit_liquidity'].filter((id) => !studyIds.has(id));
 
   return (
     <div className="screen">
@@ -150,10 +151,10 @@ export function OnchainScreen({ studyIds }: { studyIds: ReadonlySet<string> }) {
           <ProvenanceLine provenance={result.provenance} />
         </>
       )}
-      {missing.length > 0 && (
-        <p className="small dim screen-next">
-          Pool depth and exit liquidity come next, once the API offers them.
-        </p>
+      {missing.length === 0 || studyIds.size === 0 ? (
+        <PoolStudies instruments={instruments} />
+      ) : (
+        <p className="small dim screen-next">Pool depth and exit liquidity are not in this API&rsquo;s catalogue.</p>
       )}
     </div>
   );

@@ -76,11 +76,11 @@ const VIEWS: [CenterView, string][] = [
   ['charts', 'Charts and tests'],
 ];
 
-export function CenterTabs({ view, onView, children }: { view: CenterView; onView: (v: CenterView) => void; children?: ReactNode }) {
+export function CenterTabs({ view, onView, pools = false, children }: { view: CenterView; onView: (v: CenterView) => void; pools?: boolean; children?: ReactNode }) {
   return (
     <div className="mf-head">
       <div className="mf-tabs" role="tablist" aria-label="Centre views">
-        {VIEWS.map(([id, label]) => (
+        {(pools ? [['pools', 'Pools'] as [CenterView, string], ...VIEWS] : VIEWS).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => onView(id)}>
             {label}
           </button>
@@ -98,8 +98,10 @@ export function ModelCentre({
   unit,
   state,
   banner,
+  pools = false,
 }: {
-  view: Exclude<CenterView, 'charts'>;
+  view: Exclude<CenterView, 'charts' | 'pools'>;
+  pools?: boolean;
   onView: (v: CenterView) => void;
   result: StudyResult | null;
   unit: Unit;
@@ -110,7 +112,7 @@ export function ModelCentre({
   const p = result?.payload.kind === 'model' ? (result.payload as ModelPayload) : null;
   return (
     <div className="mf">
-      <CenterTabs view={view} onView={onView}>
+      <CenterTabs view={view} onView={onView} pools={pools}>
         {view === 'series' && p && (
           <div className="mf-legend">
             <span>
