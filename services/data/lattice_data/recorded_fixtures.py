@@ -60,6 +60,24 @@ def make_recorded_coingecko_transport(
             if target.is_file():
                 return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
 
+        if path.endswith("/onchain/pools/megafilter"):
+            preset = request.url.params.get("quote_token_preset")
+            fname = (
+                "onchain_megafilter_solana_rwa_stock.json"
+                if preset == "rwa_stock"
+                else "onchain_megafilter_solana.json"
+            )
+            target = cg_dir / fname
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
+        marker_tok_info = "/onchain/networks/solana/tokens/"
+        if marker_tok_info in path and path.endswith("/info"):
+            addr = path.split(marker_tok_info, 1)[1][: -len("/info")]
+            target = cg_dir / f"onchain_solana_token_info_{addr}.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+
         marker_coins = "/coins/"
         suffix_range = "/market_chart/range"
         if marker_coins in path and path.endswith(suffix_range):

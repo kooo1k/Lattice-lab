@@ -52,6 +52,12 @@ from lattice_data.monday_open import (
     monday_open_proxy_series,
     nyse_holidays,
 )
+from lattice_data.onchain import (
+    RWA_STOCK_QUOTE_PRESET,
+    build_onchain_screen_study,
+    megafilter_pools,
+    parse_jsonapi_pools,
+)
 from lattice_data.storage import (
     DEFAULT_DATA_DIR,
     BackfillReport,
@@ -70,6 +76,7 @@ __all__ = [
     "RWA_CATEGORY_IDS",
     "RWA_INSTRUMENTS",
     "RWA_MAX_HOURLY_DAYS",
+    "RWA_STOCK_QUOTE_PRESET",
     "TOKENIZED_ASSET_REGISTRY",
     "TOKENIZED_GOLD_CATEGORY",
     "TOKENIZED_STOCK_CATEGORY",
@@ -92,6 +99,7 @@ __all__ = [
     "SeriesStore",
     "StoredObservation",
     "TokenizedAssetEntry",
+    "build_onchain_screen_study",
     "causal_utc_day",
     "classify_coin_category",
     "clean_onchain_pools",
@@ -101,8 +109,10 @@ __all__ = [
     "infer_underlying_ticker",
     "is_nyse_trading_day",
     "load_dotenv",
+    "megafilter_pools",
     "monday_open_proxy_series",
     "nyse_holidays",
+    "parse_jsonapi_pools",
     "resolve_tokenized_asset",
     "winsorize_innovations",
 ]

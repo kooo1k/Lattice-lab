@@ -40,6 +40,10 @@ from lattice_data.monday_open import (
     extract_monday_open_windows,
     monday_open_proxy_series,
 )
+from lattice_data.onchain import (
+    RWA_STOCK_QUOTE_PRESET,
+    megafilter_pools,
+)
 
 DEFAULT_DAILY_LOOKBACK_DAYS = 730
 RWA_MAX_HOURLY_DAYS = 100
@@ -271,6 +275,45 @@ class CoinGeckoAdapter(Adapter):
                 }
         return list(mapped.values())
 
+    def screen_pools(
+        self,
+        *,
+        networks: str = "solana",
+        min_liquidity_usd: float | None = 10_000.0,
+        min_age_hours: float | None = None,
+        max_age_hours: float | None = None,
+        max_top10_pct: float | None = None,
+        exclude_honeypots: bool = True,
+        quote_token_preset: str | None = None,
+    ) -> tuple[list[dict[str, Any]], Provenance]:
+        """Screen DEX liquidity pools via CoinGecko megafilter with honeypot checks (DA-27)."""
+        return megafilter_pools(
+            self._client,
+            networks=networks,
+            min_liquidity_usd=min_liquidity_usd,
+            min_age_hours=min_age_hours,
+            max_age_hours=max_age_hours,
+            max_top10_pct=max_top10_pct,
+            exclude_honeypots=exclude_honeypots,
+            quote_token_preset=quote_token_preset,
+            now_utc=_to_utc(self._now_fn()),
+        )
+
+    def fetch_rwa_stock_quote_pools(
+        self,
+        *,
+        networks: str = "solana",
+        min_liquidity_usd: float | None = 0.0,
+        exclude_honeypots: bool = True,
+    ) -> tuple[list[dict[str, Any]], Provenance]:
+        """Fetch DEX pools quoted against tokenized RWA stocks (`quote_token_preset=rwa_stock`) (DA-27)."""
+        return self.screen_pools(
+            networks=networks,
+            min_liquidity_usd=min_liquidity_usd,
+            exclude_honeypots=exclude_honeypots,
+            quote_token_preset=RWA_STOCK_QUOTE_PRESET,
+        )
+
     def fetch_coin_2y_daily(
         self,
         instrument: Instrument | str,
@@ -370,7 +413,7 @@ class CoinGeckoAdapter(Adapter):
 
     def health(self) -> SourceHealth:
         """Report CoinGecko connectivity, freshness, and plan quota usage."""
-        feeds = ["prices", "RWA"]
+        feeds = ["prices", "onchain pools", "RWA"]
         if not self._client.has_api_key and self._client.last_success_at is None:
             return SourceHealth(
                 source="coingecko",
