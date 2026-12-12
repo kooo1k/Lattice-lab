@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import httpx
-from lattice_data.adapters.coingecko import CoinGeckoAdapter
+from lattice_data.adapters.coingecko import XSTOCKS_LAUNCH_START, CoinGeckoAdapter
 from lattice_data.adapters.fred import FredAdapter
 from lattice_data.coingecko_client import CoinGeckoClient, load_dotenv
 from lattice_data.fred_client import FredClient
@@ -43,17 +43,38 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
             )
             if not series.points:
                 raise ValueError(f"No daily observations captured for {instrument.id}")
+        # Capture full hourly history from xStocks launch (plus recent 100d RWA chart for NVDAx).
         # Existing recorded BTC and SOL cassettes contain daily observations only.
         for asset in ("nvdax",) if recorded else ("nvdax", "btc", "sol"):
-            series = provider.load_or_fetch_series(asset, field="price", freq="1h",
-                                                   start=captured - timedelta(days=100), end=captured,
-                                                   observed_only=True)
+            series = provider.load_or_fetch_series(
+                asset,
+                field="price",
+                freq="1h",
+                start=XSTOCKS_LAUNCH_START,
+                end=captured,
+                observed_only=True,
+            )
             if not series.points:
                 raise ValueError(f"No hourly observations captured for {asset}")
+        # Also capture the 100-day /rwas/nvidia/market_chart feed for short-window replay.
+        provider.load_or_fetch_series(
+            "nvdax",
+            field="price",
+            freq="1h",
+            start=captured - timedelta(days=100),
+            end=captured,
+            observed_only=True,
+        )
         for preset in (None, "rwa_stock"):
             for exclude_honeypots in (True, False):
-                provider.screen_onchain(min_liquidity_usd=0, min_age_hours=None, max_top10_pct=None,
-                                        exclude_honeypots=exclude_honeypots, quote_token_preset=preset)
+                for min_liq in (0, 10_000):
+                    provider.screen_onchain(
+                        min_liquidity_usd=min_liq,
+                        min_age_hours=None,
+                        max_top10_pct=None,
+                        exclude_honeypots=exclude_honeypots,
+                        quote_token_preset=preset,
+                    )
 
     archive = {"version": 1, "capturedAt": captured.isoformat(),
                "responses": coin_tape.responses | fred_tape.responses}
