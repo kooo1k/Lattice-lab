@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import threading
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import lattice_quant  # noqa: F401 - registers implemented quant studies on import
@@ -39,25 +40,74 @@ _DEFAULT_INSTRUMENT_BY_INPUT: dict[str, str] = {
     "asset": "nvdax",
 }
 
+_UNIVERSE_STUDY_IDS: frozenset[str] = frozenset(
+    {"corr_surface", "corr_heatmap", "eigen_spectrum", "pairwise_edges"}
+)
+_DEFAULT_UNIVERSE_MEMBERS: tuple[str, ...] = (
+    "us10y_real",
+    "btc",
+    "eth",
+    "sol",
+    "us10y",
+    "us2y",
+)
+_LEVEL_REGRESSION_STUDY_IDS: frozenset[str] = frozenset(
+    {"adf_residuals", "cointegration"}
+)
+
 
 def _is_yield_rate(inst: Instrument) -> bool:
     return inst.asset_class == "rate" and inst.ids.fred in ("DFII10", "DGS10", "DGS2")
 
 
-def catalogue_definitions() -> list[StudyDef]:
-    """Return StudyDefs from lattice_quant.registry with Workstation input defaults filled."""
+def _enrich_study_def(raw_def: StudyDef) -> StudyDef:
+    copied = raw_def.model_copy(deep=True)
+    enriched_inputs: list[StudyInput] = []
+    for inp in copied.inputs:
+        if inp.kind == "instrument" and inp.default is None:
+            fallback = _DEFAULT_INSTRUMENT_BY_INPUT.get(inp.name)
+            if fallback is not None:
+                inp = inp.model_copy(update={"default": fallback})
+        elif inp.kind == "choice" and inp.options is None and inp.default is not None:
+            inp = inp.model_copy(update={"options": [str(inp.default)]})
+        enriched_inputs.append(inp)
+    copied.inputs = enriched_inputs
+    return copied
+
+
+def catalogue_definitions(
+    *,
+    extra_defs: list[StudyDef] | None = None,
+    fixture_mode: bool = False,
+    fixtures_dir: Path | None = None,
+) -> list[StudyDef]:
+    """Return every StudyDef that the registry and /studies/run can serve."""
     defs: list[StudyDef] = []
+    seen: set[str] = set()
+
     for raw_def in catalogue():
-        copied = raw_def.model_copy(deep=True)
-        enriched_inputs: list[StudyInput] = []
-        for inp in copied.inputs:
-            if inp.kind == "instrument" and inp.default is None:
-                fallback = _DEFAULT_INSTRUMENT_BY_INPUT.get(inp.name)
-                if fallback is not None:
-                    inp = inp.model_copy(update={"default": fallback})
-            enriched_inputs.append(inp)
-        copied.inputs = enriched_inputs
-        defs.append(copied)
+        if raw_def.id in seen:
+            continue
+        seen.add(raw_def.id)
+        defs.append(_enrich_study_def(raw_def))
+
+    for extra in extra_defs or []:
+        if extra.id in seen:
+            continue
+        seen.add(extra.id)
+        defs.append(_enrich_study_def(extra))
+
+    if fixture_mode and fixtures_dir is not None:
+        studies_json = fixtures_dir / "studies.json"
+        if studies_json.is_file():
+            raw_list = json.loads(studies_json.read_text(encoding="utf-8"))
+            if isinstance(raw_list, list):
+                for item in raw_list:
+                    parsed = StudyDef.model_validate(item)
+                    if parsed.id not in seen and (fixtures_dir / f"study_{parsed.id}.json").is_file():
+                        seen.add(parsed.id)
+                        defs.append(_enrich_study_def(parsed))
+
     return defs
 
 
@@ -244,6 +294,11 @@ class StudyEvaluator:
                 m_id = member.strip()
                 if m_id and m_id not in requested_inst_ids:
                     requested_inst_ids.append(m_id)
+        elif model.definition.id in _UNIVERSE_STUDY_IDS:
+            available_ids = {inst.id for inst in provider.instruments()}
+            for m_id in _DEFAULT_UNIVERSE_MEMBERS:
+                if m_id in available_ids and m_id not in requested_inst_ids:
+                    requested_inst_ids.append(m_id)
 
         # Load a modest pad before start_dt so the first in-range point has a prior level for diff/return
         pad_start = start_dt - timedelta(days=45)
@@ -292,10 +347,18 @@ class StudyEvaluator:
             )
 
         common_index = common_index.sort_values()
+        use_levels = model.definition.id in _LEVEL_REGRESSION_STUDY_IDS
         transformed: dict[str, pd.Series] = {}
         innovation_caps: dict[str, int] = {}
         for inst_id, (inst, _, pd_series) in raw_by_id.items():
             aligned_levels = pd_series.reindex(common_index)
+            if use_levels:
+                if _is_yield_rate(inst) or (aligned_levels <= 0).any():
+                    transformed[inst_id] = aligned_levels
+                else:
+                    transformed[inst_id] = np.log(aligned_levels)
+                innovation_caps[inst_id] = 0
+                continue
             if _is_yield_rate(inst):
                 change = aligned_levels.diff()
             else:
@@ -335,7 +398,10 @@ class StudyEvaluator:
             in_range_orig = int(((orig_pd.index >= ts_start) & (orig_pd.index <= ts_end)).sum())
             dropped_days = max(0, in_range_orig - len(frame))
             align_count = dropped_days if dropped_days > 0 else len(frame)
-            transform_desc = "first differences (dy)" if _is_yield_rate(inst) else "simple returns"
+            if use_levels:
+                transform_desc = "yield levels" if _is_yield_rate(inst) else "log levels"
+            else:
+                transform_desc = "first differences (dy)" if _is_yield_rate(inst) else "simple returns"
             align_detail = (
                 f"Excluded {dropped_days} non-overlapping weekend/holiday session(s) on {inst.symbol} "
                 f"to match paired calendar ({len(frame)} shared UTC dates; {transform_desc})."

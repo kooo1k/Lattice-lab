@@ -27,24 +27,63 @@ def _configure_isolated_fixture_provider(tmp_path: Path) -> tuple[DataProvider, 
     return provider, cg, fred
 
 
-def test_get_studies_serves_quant_registry_catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_get_studies_serves_quant_registry_catalogue(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("LATTICE_FIXTURES", "1")
+    _configure_isolated_fixture_provider(tmp_path)
     api_client = TestClient(app)
-    res = api_client.get("/studies")
-    assert res.status_code == 200
-    payload = res.json()
-    defs = [StudyDef.model_validate(item) for item in payload]
-    ids = {d.id for d in defs}
+    try:
+        res = api_client.get("/studies")
+        assert res.status_code == 200
+        payload = res.json()
+        defs = [StudyDef.model_validate(item) for item in payload]
+        ids = {d.id for d in defs}
 
-    assert {"rolling_beta", "rolling_corr_multi"} <= ids
-    # API enriches copies with Workstation defaults without mutating lattice_quant's definitions
-    rb_api = next(d for d in defs if d.id == "rolling_beta")
-    rb_inputs = {inp.name: inp for inp in rb_api.inputs}
-    assert rb_inputs["x"].default == "us10y_real"
-    assert rb_inputs["y"].default == "btc"
+        expected_registry_ids = {d.id for d in raw_quant_catalogue()}
+        assert expected_registry_ids <= ids
+        assert {
+            "rolling_beta",
+            "rolling_corr_multi",
+            "weekend_gap",
+            "regime_shading",
+            "regime_scatter",
+            "corr_surface",
+            "corr_heatmap",
+            "eigen_spectrum",
+            "granger",
+        } <= ids
 
-    rb_raw = next(d for d in raw_quant_catalogue() if d.id == "rolling_beta")
-    assert rb_raw.inputs[0].default is None
+        # API enriches copies with Workstation defaults without mutating lattice_quant's definitions
+        rb_api = next(d for d in defs if d.id == "rolling_beta")
+        rb_inputs = {inp.name: inp for inp in rb_api.inputs}
+        assert rb_inputs["x"].default == "us10y_real"
+        assert rb_inputs["y"].default == "btc"
+
+        rb_raw = next(d for d in raw_quant_catalogue() if d.id == "rolling_beta")
+        assert rb_raw.inputs[0].default is None
+
+        # Every StudyDef advertised by GET /studies executes cleanly via POST /studies/run
+        for study_def in defs:
+            default_params = {
+                inp.name: inp.default
+                for inp in study_def.inputs
+                if inp.default is not None
+            }
+            run_res = api_client.post(
+                "/studies/run",
+                json={
+                    "studyId": study_def.id,
+                    "params": default_params,
+                    "range": {"from": "2025-12-12T00:00:00Z", "to": "2026-12-11T23:59:59Z"},
+                },
+            )
+            assert run_res.status_code == 200, f"{study_def.id} failed: {run_res.text}"
+            sr = StudyResult.model_validate(run_res.json())
+            assert sr.study_id == study_def.id
+    finally:
+        set_provider_for_tests(None, fixture_mode=True)
 
 
 def test_post_studies_run_rolling_beta_and_rolling_corr_multi(

@@ -98,7 +98,8 @@ def series(
 
 @app.get("/studies")
 def studies():
-    return [d.model_dump(by_alias=True, mode="json") for d in catalogue_definitions()]
+    defs = catalogue_definitions(fixture_mode=is_fixture_mode(), fixtures_dir=FIX)
+    return [d.model_dump(by_alias=True, mode="json") for d in defs]
 
 
 @app.post("/studies/run")
