@@ -174,22 +174,38 @@ def test_post_studies_run_returns_422_insufficient_data_with_min_obs(
         set_provider_for_tests(None, fixture_mode=True)
 
 
-def test_fixture_fallback_for_unimplemented_studies_when_lattice_fixtures_enabled(
+def test_weekend_gap_runs_hourly_da28_proxy_and_live_mode_checks_unknown_study(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    api_client = TestClient(app)
     monkeypatch.setenv("LATTICE_FIXTURES", "1")
-    res_fix = api_client.post(
-        "/studies/run",
-        json={
-            "studyId": "weekend_gap",
-            "params": {"asset": "nvdax"},
-            "range": {"from": "2025-12-12T00:00:00Z", "to": "2026-12-11T00:00:00Z"},
-        },
-    )
-    assert res_fix.status_code == 200
-    assert StudyResult.model_validate(res_fix.json()).study_id == "weekend_gap"
+    _configure_isolated_fixture_provider(tmp_path)
+    api_client = TestClient(app)
+    try:
+        res_wg = api_client.post(
+            "/studies/run",
+            json={
+                "studyId": "weekend_gap",
+                "params": {"asset": "nvdax"},
+                "range": {"from": "2025-12-12T00:00:00Z", "to": "2026-12-11T23:59:59Z"},
+            },
+        )
+        assert res_wg.status_code == 200
+        wg = StudyResult.model_validate(res_wg.json())
+        assert wg.study_id == "weekend_gap"
+        assert wg.verdict == "conditional"
+        assert wg.payload.kind == "lens"
+        assert wg.payload.lens == "scatter"
+        stats_by_name = {s.name: s for s in wg.stats}
+        assert stats_by_name["Complete weekends"].value == 14.0
+        assert stats_by_name["Held-out weekends"].value == 6.0
+        assert stats_by_name["Monday-gap beta"].ci is not None
+        assert stats_by_name["Walk-forward MSE gain over pre-open persistence"].ci is not None
+        assert wg.provenance[0].source == "coingecko"
+        assert wg.provenance[0].endpoint == "/rwas/{id}/market_chart"
+        assert wg.provenance[0].sample is True
+    finally:
+        set_provider_for_tests(None, fixture_mode=True)
 
     monkeypatch.setenv("LATTICE_FIXTURES", "0")
     cg_live = make_recorded_coingecko_adapter()

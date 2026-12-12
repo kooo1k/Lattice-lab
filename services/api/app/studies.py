@@ -197,6 +197,38 @@ class StudyEvaluator:
         range_from_iso: str,
         range_to_iso: str,
     ) -> ModelContext:
+        if model.definition.id == "weekend_gap":
+            asset = str(params.get("asset", "nvdax")).strip()
+            if not asset:
+                raise ApiError(400, "invalid_params", "Empty instrument id for 'asset'")
+            series = provider.load_or_fetch_series(
+                asset,
+                field="price",
+                freq="1h",
+                start=start_dt,
+                end=end_dt,
+                fill_gaps=False,
+            )
+            if len(series.points) < 3:
+                raise ApiError(
+                    422,
+                    "insufficient_data",
+                    f"Study 'weekend_gap' requires at least {model.min_obs} complete weekends "
+                    f"of hourly prices in range (got {len(series.points)} points).",
+                )
+            prices = pd.Series(
+                [value for _, value in series.points],
+                index=pd.to_datetime([stamp for stamp, _ in series.points], utc=True),
+                dtype=float,
+            )
+            return ModelContext(
+                inputs={asset: prices},
+                params=params,
+                range_from=range_from_iso,
+                range_to=range_to_iso,
+                provenance=[series.provenance.model_copy(deep=True)],
+            )
+
         instrument_inputs = [inp for inp in model.definition.inputs if inp.kind == "instrument"]
         requested_inst_ids: list[str] = []
         for inp in instrument_inputs:
@@ -205,6 +237,13 @@ class StudyEvaluator:
                 raise ApiError(400, "invalid_params", f"Empty instrument id for {inp.name!r}")
             if inst_id not in requested_inst_ids:
                 requested_inst_ids.append(inst_id)
+
+        raw_universe = params.get("series")
+        if isinstance(raw_universe, str) and raw_universe.strip() and raw_universe.strip() != "all":
+            for member in raw_universe.split(","):
+                m_id = member.strip()
+                if m_id and m_id not in requested_inst_ids:
+                    requested_inst_ids.append(m_id)
 
         # Load a modest pad before start_dt so the first in-range point has a prior level for diff/return
         pad_start = start_dt - timedelta(days=45)

@@ -136,9 +136,15 @@ def clean_series(
         out.provenance.cleaning = steps
         return out
 
-    # 2. Stale repeated-price filter on 24/7 price feeds (inactive / thin-liquidity freezes)
+    # 2. Stale repeated-price filter on 24/7 crypto/token feeds (skip tokenized RWAs whose
+    # off-session resting hours are needed intact for Friday 16:00 / Monday 09:35 ET extraction).
+    is_rwa = instrument is not None and instrument.asset_class in (
+        "tokenized_stock",
+        "tokenized_commodity",
+    )
     if (
         cfg.drop_stale_prices
+        and not is_rwa
         and series.field == "price"
         and calendar == "24x7"
         and cfg.max_stale_run >= 2
