@@ -1,5 +1,25 @@
 # Quant API handoff
 
+## Market compass
+
+Call `get("compass").run(ctx)` with observed daily returns for every asset and
+BTC, and the daily driver return or change in its intended unit. Pass the
+complete universe in `params.series` as comma-separated IDs, the input key
+in `params.driver` (default `us10y_real`), and optional `params.btc` (default
+`btc`). The generic study loader needs to bind the entire universe for this
+request. Asset and reference timestamps can differ. The study intersects each
+pair on observed UTC timestamps and preserves absent names as null rows.
+
+The table has one row per asset, window, and offset (0, 15, 30 calendar days
+before range end). The default windows are 30, 60 and 120 observations.
+The beta, correlation and volatility as-of fields show the last observation
+used for each measure. The study applies BH across the entire requested
+universe per offset and window, separately for beta and correlation. Pass
+enough history for the chosen windows and the volatility percentile, which
+uses up to 252 prior rolling volatility estimates. Provenance covers all
+supplied series. The Compass client can use this table in place of its current
+per-pair batch requests once the API binds the full universe.
+
 ## Study display labels
 
 Registered quant results carry a plain-language `params.label` and a separate
