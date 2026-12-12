@@ -1,0 +1,654 @@
+{
+ "studyId": "model_fit",
+ "params": {
+  "y": "nvdax_monday_gap",
+  "estimator": "HAC",
+  "hacLags": 3.0,
+  "regime": "all",
+  "rollingWindow": 30.0,
+  "regimeSource": "regime history: btc",
+  "label": "Regression model fit",
+  "methodName": "OLS or Newey–West, residual diagnostics and expanding evaluation"
+ },
+ "range": {
+  "from": "2025-12-12T00:00:00Z",
+  "to": "2026-12-12T00:00:00Z"
+ },
+ "verdict": "conditional",
+ "stats": [
+  {
+   "name": "Intercept",
+   "value": 0.004569794890796732,
+   "ci": [
+    -0.008119283608709718,
+    0.01725887339030318
+   ],
+   "p": 0.4802791037600551,
+   "q": null
+  },
+  {
+   "name": "NVDAx weekend move",
+   "value": 1.4646032872457058,
+   "ci": [
+    1.403558580867752,
+    1.5256479936236595
+   ],
+   "p": 0.0,
+   "q": 0.0
+  },
+  {
+   "name": "Stress × weekend",
+   "value": -0.396465819202124,
+   "ci": [
+    -0.774371099439524,
+    -0.018560538964723983
+   ],
+   "p": 0.039760720954533854,
+   "q": 0.039760720954533854
+  }
+ ],
+ "payload": {
+  "kind": "model",
+  "spec": {
+   "y": "nvdax_monday_gap",
+   "terms": [
+    {
+     "id": "weekend",
+     "label": "NVDAx weekend move",
+     "role": "regressor"
+    },
+    {
+     "id": "stress_weekend",
+     "label": "Stress × weekend (QE-15 on regime history: btc returns before the period starts. Each fit uses up to 365 prior observations and the latest filtered state. Stressed is the highest-variance state.)",
+     "role": "interaction"
+    }
+   ],
+   "estimator": "HAC",
+   "hacLags": 3,
+   "regime": "all"
+  },
+  "coefficients": [
+   {
+    "term": "intercept",
+    "label": "Intercept",
+    "estimate": 0.004569794890796732,
+    "se": 0.006474138606421487,
+    "t": 0.7058537310684238,
+    "p": 0.4802791037600551,
+    "ciLow": -0.008119283608709718,
+    "ciHigh": 0.01725887339030318
+   },
+   {
+    "term": "weekend",
+    "label": "NVDAx weekend move",
+    "estimate": 1.4646032872457058,
+    "se": 0.03114583066804626,
+    "t": 47.024056056026154,
+    "p": 0.0,
+    "ciLow": 1.403558580867752,
+    "ciHigh": 1.5256479936236595
+   },
+   {
+    "term": "stress_weekend",
+    "label": "Stress × weekend",
+    "estimate": -0.396465819202124,
+    "se": 0.19281235942000396,
+    "t": -2.0562261692908432,
+    "p": 0.039760720954533854,
+    "ciLow": -0.774371099439524,
+    "ciHigh": -0.018560538964723983
+   }
+  ],
+  "fit": {
+   "n": 14,
+   "r2": 0.972902120585436,
+   "adjR2": 0.9679752334191516,
+   "sigma": 0.01654704772640747,
+   "aic": -72.48932205482714,
+   "bic": -70.57215006598136
+  },
+  "series": [
+   {
+    "date": "2026-09-08T14:00:00+00:00",
+    "y": -0.003159126124007927,
+    "x": {
+     "weekend": 0.007539319132189304,
+     "stress_weekend": 0.0
+    },
+    "fitted": 0.015611906475395627,
+    "piLow": -0.019184885452591345,
+    "piHigh": 0.0504086984033826,
+    "stdResid": -1.1860213777646067,
+    "regime": "normal",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-09-14T14:00:00+00:00",
+    "y": -0.036132566712696046,
+    "x": {
+     "weekend": -0.03023690347790331,
+     "stress_weekend": -0.0
+    },
+    "fitted": -0.03971527333907157,
+    "piLow": -0.07471703654621001,
+    "piHigh": -0.004713510131933128,
+    "stdResid": 0.23247096949494317,
+    "regime": "normal",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-09-21T14:00:00+00:00",
+    "y": 0.010470026192367587,
+    "x": {
+     "weekend": 0.0077584147918263735,
+     "stress_weekend": 0.0
+    },
+    "fitted": 0.015932794698721345,
+    "piLow": -0.01886325067072031,
+    "piHigh": 0.050728840068163,
+    "stdResid": -0.3451408557483191,
+    "regime": "normal",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-09-28T14:00:00+00:00",
+    "y": 0.03118537398178467,
+    "x": {
+     "weekend": 0.020154678875108134,
+     "stress_weekend": 0.0
+    },
+    "fitted": 0.03408840382466169,
+    "piLow": -0.0006737587633233663,
+    "piHigh": 0.06885056641264675,
+    "stdResid": -0.18327160158816067,
+    "regime": "normal",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-10-05T14:00:00+00:00",
+    "y": 0.01434948875896791,
+    "x": {
+     "weekend": 0.005813675676890284,
+     "stress_weekend": 0.0
+    },
+    "fitted": 0.013084523398150645,
+    "piLow": -0.021718327687542005,
+    "piHigh": 0.047887374483843295,
+    "stdResid": 0.07995850336190828,
+    "regime": "normal",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-10-12T14:00:00+00:00",
+    "y": -0.00875855157523131,
+    "x": {
+     "weekend": -0.003680064764575053,
+     "stress_weekend": -0.0
+    },
+    "fitted": -0.0008200400606769844,
+    "piLow": -0.03566190363019674,
+    "piHigh": 0.034021823508842766,
+    "stdResid": -0.5036168236318391,
+    "regime": "normal",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-10-19T14:00:00+00:00",
+    "y": 0.004840755762755444,
+    "x": {
+     "weekend": 0.017392718145297525,
+     "stress_weekend": 0.0
+    },
+    "fitted": 0.030043227060537525,
+    "piLow": -0.004725061695702491,
+    "piHigh": 0.06481151581677755,
+    "stdResid": -1.5908182229545471,
+    "regime": "normal",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-10-26T14:00:00+00:00",
+    "y": 0.016726981021551568,
+    "x": {
+     "weekend": 0.008927032471000684,
+     "stress_weekend": 0.0
+    },
+    "fitted": 0.01764435599317349,
+    "piLow": -0.01714779394135256,
+    "piHigh": 0.05243650592769954,
+    "stdResid": -0.05794664883463893,
+    "regime": "normal",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-11-02T15:00:00+00:00",
+    "y": 0.013681502494469644,
+    "x": {
+     "weekend": 0.011622346048662191,
+     "stress_weekend": 0.0
+    },
+    "fitted": 0.021591921119174518,
+    "piLow": -0.013191800543845583,
+    "piHigh": 0.05637564278219462,
+    "stdResid": -0.49946041570111216,
+    "regime": "normal",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-11-09T15:00:00+00:00",
+    "y": -0.04578900163325028,
+    "x": {
+     "weekend": -0.05775017135637983,
+     "stress_weekend": -0.05775017135637983
+    },
+    "fitted": -0.0571153269208898,
+    "piLow": -0.09389115104069046,
+    "piHigh": -0.020339502801089156,
+    "stdResid": 0.9582230822209952,
+    "regime": "stressed",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-11-16T15:00:00+00:00",
+    "y": -0.01379317252562251,
+    "x": {
+     "weekend": -0.0348694240292593,
+     "stress_weekend": -0.0
+    },
+    "fitted": -0.04650007816682084,
+    "piLow": -0.08153734352592781,
+    "piHigh": -0.011462812807713864,
+    "stdResid": 2.1348839366400867,
+    "regime": "normal",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-11-23T15:00:00+00:00",
+    "y": 0.3233743621934073,
+    "x": {
+     "weekend": 0.20977777266432374,
+     "stress_weekend": 0.0
+    },
+    "fitted": 0.31181101032604763,
+    "piLow": 0.2755466004127524,
+    "piHigh": 0.34807542023934285,
+    "stdResid": 2.5341505883365367,
+    "regime": "normal",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-11-30T15:00:00+00:00",
+    "y": -0.0077436908005315,
+    "x": {
+     "weekend": -0.021897090017342746,
+     "stress_weekend": -0.0
+    },
+    "fitted": -0.027500755129718585,
+    "piLow": -0.06244428286764223,
+    "piHigh": 0.007442772608205063,
+    "stdResid": 1.2703209111495075,
+    "regime": "normal",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   },
+   {
+    "date": "2026-12-07T15:00:00+00:00",
+    "y": -0.06949310368910211,
+    "x": {
+     "weekend": -0.05895045226711382,
+     "stress_weekend": -0.05895045226711382
+    },
+    "fitted": -0.058397391933822256,
+    "piLow": -0.09535002611359952,
+    "piHigh": -0.021444757754044995,
+    "stdResid": -0.9582230822209927,
+    "regime": "stressed",
+    "rollingBeta": null,
+    "rollingLow": null,
+    "rollingHigh": null
+   }
+  ],
+  "diagnostics": [
+   {
+    "id": "durbin_watson",
+    "label": "Durbin–Watson",
+    "stat": 1.3015622346910072,
+    "p": null,
+    "pass": null,
+    "detail": "A value near 2 indicates little first-order residual autocorrelation."
+   },
+   {
+    "id": "ljung_box",
+    "label": "Ljung–Box Q(4)",
+    "stat": 5.522358003519749,
+    "p": 0.2377711721867778,
+    "pass": true,
+    "detail": "Tests residual autocorrelation through lag 4."
+   },
+   {
+    "id": "jarque_bera",
+    "label": "Jarque–Bera",
+    "stat": 0.5113698844109702,
+    "p": 0.774385906678826,
+    "pass": true,
+    "detail": "Asymptotic normality check based on residual skewness and kurtosis."
+   },
+   {
+    "id": "breusch_pagan",
+    "label": "Breusch–Pagan",
+    "stat": 0.7900339095330704,
+    "p": 0.6736686172579116,
+    "pass": true,
+    "detail": "Classical LM test for heteroskedasticity, with normal-error calibration."
+   },
+   {
+    "id": "bai_perron",
+    "label": "Bai–Perron",
+    "stat": null,
+    "p": null,
+    "pass": null,
+    "detail": "No admissible split with full rank in both trimmed segments."
+   },
+   {
+    "id": "placebo",
+    "label": "Circular-shift placebo",
+    "stat": 0.972902120585436,
+    "p": 0.07142857142857142,
+    "pass": false,
+    "detail": "Upper-tail R² against up to 199 circular shifts of the whole design. Calibration assumes stationary, shift-invariant inputs under the null."
+   },
+   {
+    "id": "walk_forward",
+    "label": "Walk-forward direction",
+    "stat": 1.0,
+    "p": 0.0625,
+    "pass": false,
+    "detail": "Expanding fits use only earlier targets and the current row's regressors. Wilson interval and one-sided binomial p against 50% assume independent hits."
+   }
+  ],
+  "acf": [
+   {
+    "lag": 0,
+    "value": 1.0
+   },
+   {
+    "lag": 1,
+    "value": 0.2702863225633269
+   },
+   {
+    "lag": 2,
+    "value": 0.22005869294695268
+   },
+   {
+    "lag": 3,
+    "value": -0.10255055138338151
+   },
+   {
+    "lag": 4,
+    "value": -0.374729906383795
+   },
+   {
+    "lag": 5,
+    "value": -0.12630036996271143
+   },
+   {
+    "lag": 6,
+    "value": -0.019273441844003345
+   },
+   {
+    "lag": 7,
+    "value": -0.010132612488153215
+   },
+   {
+    "lag": 8,
+    "value": 0.029849419678321568
+   },
+   {
+    "lag": 9,
+    "value": -0.07636048352634527
+   },
+   {
+    "lag": 10,
+    "value": -0.21522678944371756
+   },
+   {
+    "lag": 11,
+    "value": -0.028440629119924427
+   },
+   {
+    "lag": 12,
+    "value": -0.13633242498694026
+   },
+   {
+    "lag": 13,
+    "value": 0.06915277395037085
+   }
+  ],
+  "acfBound": 0.5238320341483518,
+  "qq": [
+   {
+    "theoretical": -1.661516818411942,
+    "sample": -1.5230796281297598
+   },
+   {
+    "theoretical": -1.189482348486695,
+    "sample": -1.1344037262578763
+   },
+   {
+    "theoretical": -0.8899789268091672,
+    "sample": -0.6705553727008463
+   },
+   {
+    "theoretical": -0.6546323508260297,
+    "sample": -0.47975395042133323
+   },
+   {
+    "theoretical": -0.4510801568778853,
+    "sample": -0.4780561919864786
+   },
+   {
+    "theoretical": -0.26480580184864155,
+    "sample": -0.3301355381743242
+   },
+   {
+    "theoretical": -0.08735875123919302,
+    "sample": -0.1754409542340334
+   },
+   {
+    "theoretical": 0.08735875123919316,
+    "sample": -0.05544040162269428
+   },
+   {
+    "theoretical": 0.2648058018486414,
+    "sample": 0.07644658924857657
+   },
+   {
+    "theoretical": 0.4510801568778849,
+    "sample": 0.2165163650708444
+   },
+   {
+    "theoretical": 0.6546323508260293,
+    "sample": 0.6844922112337788
+   },
+   {
+    "theoretical": 0.8899789268091672,
+    "sample": 0.698816614211229
+   },
+   {
+    "theoretical": 1.1894823484866945,
+    "sample": 1.1939933126352649
+   },
+   {
+    "theoretical": 1.661516818411942,
+    "sample": 1.9766006711276543
+   }
+  ],
+  "placebo": {
+   "observed": 0.972902120585436,
+   "shuffled": [
+    0.06285757838898265,
+    0.3733040338709277,
+    0.005161966549969921,
+    0.040618338062647474,
+    0.0054790835448542685,
+    0.03228929097810551,
+    0.002512440232258273,
+    0.00233966834937982,
+    0.00017546118690536794,
+    0.07086943256870781,
+    0.009849082479172822,
+    0.5141107160148856,
+    0.03481344262229624
+   ],
+   "p": 0.07142857142857142
+  },
+  "walkForward": {
+   "points": [
+    {
+     "date": "2026-11-16T15:00:00+00:00",
+     "predicted": -0.04173660119043427,
+     "actual": -0.01379317252562251,
+     "hit": true
+    },
+    {
+     "date": "2026-11-23T15:00:00+00:00",
+     "predicted": 0.18107541748376532,
+     "actual": 0.3233743621934073,
+     "hit": true
+    },
+    {
+     "date": "2026-11-30T15:00:00+00:00",
+     "predicted": -0.030133021832313714,
+     "actual": -0.0077436908005315,
+     "hit": true
+    },
+    {
+     "date": "2026-12-07T15:00:00+00:00",
+     "predicted": -0.04683523115190602,
+     "actual": -0.06949310368910211,
+     "hit": true
+    }
+   ],
+   "rate": 1.0,
+   "ciLow": 0.5101091635454025,
+   "ciHigh": 1.0,
+   "p": 0.0625
+  },
+  "comparison": [
+   {
+    "model": "Intercept only",
+    "terms": [],
+    "r2": 2.220446049250313e-16,
+    "aic": -25.97312479122099,
+    "deltaAic": 46.51619726360615
+   },
+   {
+    "model": "Without interactions",
+    "terms": [
+     "weekend"
+    ],
+    "r2": 0.9661150848483339,
+    "aic": -71.36011961290313,
+    "deltaAic": 1.1292024419240079
+   },
+   {
+    "model": "Selected model",
+    "terms": [
+     "weekend",
+     "stress_weekend"
+    ],
+    "r2": 0.972902120585436,
+    "aic": -72.48932205482714,
+    "deltaAic": 0.0
+   }
+  ],
+  "finding": "The fitted model explains 97% of the selected variation, and the available sample limits inference."
+ },
+ "method": {
+  "model": "model_fit",
+  "version": "0.1.0",
+  "formula": "y = intercept + X beta + error",
+  "assumptions": [
+   {
+    "name": "full rank design",
+    "ok": true,
+    "detail": "Validated on the selected rows."
+   },
+   {
+    "name": "inference and forecast calibration",
+    "ok": false,
+    "detail": "Regime filtering uses supplied labels. Lags count retained rows. HAC uses Bartlett weights, small-sample correction and normal inference. Observation intervals add pooled residual variance to coefficient uncertainty. Diagnostic p-values are nominal and slope q-values use BH. Rolling intervals track NVDAx weekend move over 30 retained rows."
+   }
+  ]
+ },
+ "provenance": [
+  {
+   "source": "coingecko",
+   "endpoint": "/rwas/{id}/market_chart",
+   "fetchedAt": "2026-12-11T14:31:00Z",
+   "asOf": "2026-12-11T12:00:00Z",
+   "cleaning": [
+    {
+     "kind": "calendar_align",
+     "count": 14,
+     "detail": "nvdax_monday_gap from DA-28 tokenized prices and its 09:35 ET opening target. Aligned nvdax_monday_gap to 14 outcome dates using only observations known by the cutoff. Excluded 0 incomplete outcome dates."
+    }
+   ],
+   "sample": true
+  },
+  {
+   "source": "coingecko",
+   "endpoint": "/rwas/{id}/market_chart",
+   "fetchedAt": "2026-12-11T14:31:00Z",
+   "asOf": "2026-12-11T12:00:00Z",
+   "cleaning": [
+    {
+     "kind": "calendar_align",
+     "count": 14,
+     "detail": "nvdax_weekend_move from DA-28 tokenized prices and its 09:35 ET opening target. Aligned nvdax_weekend_move to 14 outcome dates using only observations known by the cutoff. Excluded 0 incomplete outcome dates."
+    }
+   ],
+   "sample": true
+  },
+  {
+   "source": "coingecko",
+   "endpoint": "/coins/{id}/market_chart/range",
+   "fetchedAt": "2026-12-11T14:31:00Z",
+   "asOf": "2026-12-11T00:00:00Z",
+   "cleaning": [
+    {
+     "kind": "calendar_align",
+     "count": 14,
+     "detail": "QE-15 uses history strictly before each target period starts."
+    }
+   ],
+   "sample": true
+  }
+ ],
+ "pythonSnippet": "from lattice_quant.registry import get\nresult = get('model_fit').run(ctx)\nprint(result.payload.coefficients, result.payload.fit)"
+}

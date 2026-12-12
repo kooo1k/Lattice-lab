@@ -1,12 +1,16 @@
-// Landing page (UI-12). The hero example is the weekend-gap model exactly as the API recorded it in
-// contracts/fixtures/study_model_fit.json: the page places and formats its numbers and computes nothing.
-import type { ModelPayload, StudyResult } from '@contracts';
+// Landing page (UI-12). The hero example is the Weekend gap result as the API returns it, live when the API answers
+// (refreshed hourly) and otherwise as it returned it on RECORDED_ON. It leads with the result's contrast: a strong
+// in-sample link, no out-of-sample edge over the pre-open price. The page places numbers and computes nothing.
+import type { ModelPayload } from '@contracts';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import fixture from '../../../../contracts/fixtures/study_model_fit.json';
-import { fmtP, VERDICT } from '@/lib/format';
-import { fmtMove, signed, termLabel } from '@/lib/modelFit';
+import { WeekendVerdict } from '@/components/WeekendVerdict';
+import { RECORDED_ON, weekendExample } from '@/lib/landingExample';
+import { fmtMove, termLabel } from '@/lib/modelFit';
 import { formatDay } from '@/lib/time';
+import { weekendContrast } from '@/lib/weekend';
+
+export const revalidate = 3600;
 
 export const metadata = {
   title: 'Lattice · tested answers from long-tail market data',
@@ -14,17 +18,13 @@ export const metadata = {
     'Lattice turns messy long-tail market data into tested answers: Bitcoin, tokenized stocks and Solana tokens, cleaned, aligned and analysed with institutional statistics, without writing code.',
 };
 
-const result = fixture as unknown as StudyResult;
-const model = result.payload as ModelPayload;
-
-export default function Landing() {
-  const slope = model.coefficients.find((c) => c.term !== 'intercept');
-  const stress = model.coefficients.find((c) => c.term !== 'intercept' && c !== slope);
-  const verdict = result.verdict ? VERDICT[result.verdict] : null;
+export default async function Landing() {
+  const ex = await weekendExample();
+  const model = ex.model.payload as ModelPayload;
+  const contrast = weekendContrast(ex.gap, ex.model);
   const rows = model.series;
-  const wf = model.walkForward;
-  const hits = wf.points.filter((p) => p.hit).length;
-  const sample = result.provenance.some((p) => p.sample);
+  const terms = model.spec.terms.map((t) => termLabel(t.label));
+  const sample = [...ex.model.provenance, ...ex.gap.provenance].some((p) => p.sample);
 
   return (
     <div className="lp">
@@ -68,55 +68,33 @@ export default function Landing() {
           <figure className="lp-example" aria-labelledby="lp-q">
             <div className="lp-ex-head">
               <span className="lp-ex-tag">Example question</span>
-              {verdict && <span className={`pill ${verdict.tone === 'pos' ? 'pill-sig' : verdict.tone === 'warn' ? 'pill-warn' : 'pill-ns'}`}>{verdict.label}</span>}
+              <span className="lp-ex-src">{ex.live ? 'Live from the API' : `As the API returned it on ${formatDay(RECORDED_ON + 'T00:00:00Z')}`}</span>
             </div>
             <h2 id="lp-q">Does weekend trading in tokenized NVIDIA predict Monday&rsquo;s open?</h2>
-            <p className="lp-ex-sub">
-              {model.spec.y}, explained by the {slope?.label ?? 'weekend move'}
-              {stress ? ` and ${termLabel(stress.label).toLowerCase()}` : ''}. {rows.length} weeks, {formatDay(rows[0].date)} to {formatDay(rows[rows.length - 1].date)}.
-            </p>
-            <FitChart rows={rows} />
-            <div className="lp-legend" aria-hidden="true">
-              <span>
-                <i className="lp-dot" /> Monday gap
-              </span>
-              <span>
-                <i className="lp-line" /> Model
-              </span>
-              <span>
-                <i className="lp-band" /> 95% prediction interval
-              </span>
-            </div>
-            <dl className="lp-stats">
-              {slope && (
-                <div>
-                  <dt>Pass-through of the weekend move</dt>
-                  <dd>
-                    {signed(slope.estimate, 2)}{' '}
-                    <span>
-                      [{signed(slope.ciLow, 2)}, {signed(slope.ciHigh, 2)}] · p {fmtP(slope.p)}
-                    </span>
-                  </dd>
+            {contrast && <WeekendVerdict c={contrast} compact />}
+            {rows.length > 1 && (
+              <>
+                <p className="lp-ex-sub">
+                  {model.spec.y}, explained by the {terms.map((t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t)).join(' and ')}: {rows.length} weeks, {formatDay(rows[0].date)} to{' '}
+                  {formatDay(rows[rows.length - 1].date)}. The fit is close in sample; the test that counts is above.
+                </p>
+                <FitChart rows={rows} />
+                <div className="lp-legend" aria-hidden="true">
+                  <span>
+                    <i className="lp-dot" /> Monday gap
+                  </span>
+                  <span>
+                    <i className="lp-line" /> Model, in sample
+                  </span>
+                  <span>
+                    <i className="lp-band" /> 95% prediction interval
+                  </span>
                 </div>
-              )}
-              <div>
-                <dt>Share of the gap explained</dt>
-                <dd>
-                  {Math.round(model.fit.r2 * 100)}% <span>typical miss {fmtMove(model.fit.sigma).replace('+', '')}</span>
-                </dd>
-              </div>
-              {wf.points.length > 0 && (
-                <div>
-                  <dt>Direction called ahead of time</dt>
-                  <dd>
-                    {hits} of {wf.points.length} <span>{wf.p != null ? `p ${fmtP(wf.p)}` : ''}</span>
-                  </dd>
-                </div>
-              )}
-            </dl>
+              </>
+            )}
             <figcaption>
-              {model.finding} {sample ? 'Recorded on sample data; ' : ''}
-              <Link href="/app/weekend">open it in the workbench</Link>.
+              {sample ? 'Computed on sample data. ' : ''}
+              <Link href="/app/weekend">Open it in the workbench</Link> for the diagnostics and the method.
             </figcaption>
           </figure>
         </section>
@@ -160,7 +138,7 @@ export default function Landing() {
         <section className="lp-strip" aria-label="Where to start">
           <Link href="/app/weekend">
             <b>Weekend gap</b>
-            <span>The NVIDIA model above, with its diagnostics</span>
+            <span>The NVIDIA result above: a close fit, no forecasting edge</span>
           </Link>
           <Link href="/app">
             <b>Macro liquidity</b>
@@ -213,8 +191,11 @@ function FitChart({ rows }: { rows: ModelPayload['series'] }) {
     .map((r, i) => `${sx(i)},${sy(r.piLow)}`)
     .reverse()
     .join(' ')}`;
-  // Gridlines at zero and at round 5% steps inside the range.
-  const ticks = [0, ...[-0.2, -0.15, -0.1, -0.05, 0.05, 0.1, 0.15, 0.2, 0.25].filter((v) => v > lo && v < hi && Math.abs(v) >= (hi - lo) / 4)];
+  // Gridlines at zero and at round steps (5% or 10%, whichever leaves room) inside the range.
+  const step = hi - lo > 0.25 ? 0.1 : 0.05;
+  const ticks = [0];
+  for (let v = step; v < hi; v += step) ticks.push(Math.round(v * 100) / 100);
+  for (let v = -step; v > lo; v -= step) ticks.push(Math.round(v * 100) / 100);
   return (
     <svg className="lp-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Monday gaps and the model's fit over ${rows.length} weeks, with 95% prediction intervals`}>
       {ticks.map((v) => (
