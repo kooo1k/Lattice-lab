@@ -135,7 +135,10 @@ def test_recorded_fixture_wire_shape_and_reference():
     assert set(wire["diagnostics"][0]) == {"id", "label", "stat", "p", "pass", "detail"}
     assert model.spec.estimator == "HAC" and model.spec.hac_lags == 3
     assert model.fit.n == 14 and result.provenance[0].sample
-    assert all(row.x["stress_weekend"] == (row.x["weekend"] if abs(row.x["weekend"]) >= 0.02 else 0)
+    assert any(row.regime == "stressed" for row in model.series)
+    assert any(row.regime != "stressed" for row in model.series)
+    assert "QE-15 on BTC daily returns before the period starts" in model.spec.terms[1].label
+    assert all(row.x["stress_weekend"] == (row.x["weekend"] if row.regime == "stressed" else 0)
                for row in model.series)
     design = [[1, row.x["weekend"], row.x["stress_weekend"]] for row in model.series]
     reference = sm.OLS([row.y for row in model.series], design).fit(

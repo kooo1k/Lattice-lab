@@ -14,12 +14,17 @@ from lattice_contracts.models import (
 )
 from lattice_quant.helpers import aligned_frame, positive_integer
 from lattice_quant.model_fit_diagnostics import expanding_walk, residual_diagnostics, shift_placebo
+from lattice_quant.regimes import STATES, pre_period_regimes
 from lattice_quant.registry import Model, ModelContext, register, verdict_from_q
 from lattice_quant.study_helpers import VERSION
 from lattice_quant.verdicts import adjust_fdr
 
 MIN_OBS = 12
-STATES = ("calm", "normal", "stressed")
+
+
+def _regime_definition(source: str) -> str:
+    return (f"QE-15 on {source} returns before the period starts. Each fit uses up to 365 prior "
+            "observations and the latest filtered state. Stressed is the highest-variance state.")
 
 
 def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list[ModelTerm]]:
@@ -32,9 +37,13 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
         terms = json.loads(terms)
     if not isinstance(terms, list) or not terms or y_key not in ctx.inputs:
         raise ValueError("model_fit requires a target and a nonempty list of terms")
+    source_key = ctx.params.get("regimeSource")
+    if source_key is not None and (source_key == y_key or source_key not in ctx.inputs
+                                   or source_key in ("regime", "regime_cutoff") or "regime" in ctx.inputs):
+        raise ValueError("regimeSource must name a separate return series with no supplied regime labels")
     inputs = {}
     for key, series in ctx.inputs.items():
-        if key != "regime":
+        if key not in ("regime", "regime_cutoff", source_key):
             inputs[key] = series
     frame = aligned_frame(inputs, min_obs=MIN_OBS)
     if y_key not in frame:
@@ -47,13 +56,24 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
         states = raw.map({0: "calm", 1: "normal", 2: "stressed", **{s: s for s in STATES}})
         if states.isna().any():
             raise ValueError("regime labels must be calm, normal, stressed or codes 0, 1, 2")
-    elif selection != "all":
+    elif selection != "all" and source_key is None:
         raise ValueError("regime filtering requires the regime input")
 
     start, end = pd.Timestamp(ctx.range_from), pd.Timestamp(ctx.range_to)
     if pd.isna(start) or pd.isna(end) or start.tz is None or end.tz is None or start > end:
         raise ValueError("sample range must be ordered and timezone-aware")
     frame, states = frame.loc[start:end], states.loc[start:end]
+    if source_key is not None:
+        cutoffs = ctx.inputs.get("regime_cutoff")
+        if cutoffs is None or not cutoffs.index.equals(inputs[y_key].index):
+            raise ValueError("regime_cutoff must provide a start timestamp for each target row")
+        cutoffs = cutoffs.loc[frame.index]
+        for date, cutoff in cutoffs.items():
+            cutoff = pd.Timestamp(cutoff)
+            if pd.isna(cutoff) or cutoff.tz is None or cutoff > date:
+                raise ValueError("regime cutoff must be timezone-aware and at or before its target row")
+        if len(frame):
+            states = pre_period_regimes(ctx.inputs[source_key], cutoffs)
     design = pd.DataFrame(index=frame.index)
     definitions = []
     for item in terms:
@@ -72,7 +92,7 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
             column = frame[source]
         elif role == "regime":
             state = item.get("state")
-            if state not in STATES or "regime" not in ctx.inputs:
+            if state not in STATES or ("regime" not in ctx.inputs and source_key is None):
                 raise ValueError("regime terms require a state and aligned regime labels")
             column = states.eq(state).astype(float)
         elif role == "interaction":
@@ -81,7 +101,12 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
                 raise ValueError("interaction terms need at least two input keys")
             column = pd.Series(1.0, index=frame.index)
             for part in parts:
-                if part in design:
+                if isinstance(part, str) and part.startswith("regime:"):
+                    state = part.split(":", 1)[1]
+                    if state not in STATES or ("regime" not in ctx.inputs and source_key is None):
+                        raise ValueError("regime interactions require valid states and regime inputs")
+                    column *= states.eq(state).astype(float)
+                elif part in design:
                     column *= design[part]
                 elif part in frame and part != y_key:
                     column *= frame[part]
@@ -192,8 +217,17 @@ def run(ctx: ModelContext) -> StudyResult:
         verdict = verdict_from_q(max(float(min(slope_q)), placebo.p))
         phrase = ("the in-sample association cleared the slope and placebo checks" if verdict == "significant"
                   else "the slope and placebo checks give limited evidence")
+    spec_terms = definitions.copy()
+    metadata = {}
+    if "regimeSource" in ctx.params:
+        source = str(ctx.params["regimeSource"])
+        metadata["regimeSource"] = source
+        detail = _regime_definition(source)
+        index = next((i for i, term in enumerate(definitions) if term.role != "regressor"), 0)
+        term = definitions[index]
+        spec_terms[index] = term.model_copy(update={"label": f"{term.label} ({detail})"})
     payload = ModelPayload(
-        spec=ModelFitSpec(y=str(target.name), terms=definitions, estimator=estimator,
+        spec=ModelFitSpec(y=str(target.name), terms=spec_terms, estimator=estimator,
                           hac_lags=lags, regime=ctx.params.get("regime", "all")),
         coefficients=coefficients,
         fit=ModelFitSummary(n=n, r2=fit.rsquared, adj_r2=fit.rsquared_adj, sigma=sigma, aic=fit.aic, bic=fit.bic),
@@ -207,7 +241,7 @@ def run(ctx: ModelContext) -> StudyResult:
     )
     return StudyResult(
         study_id="model_fit", params={"y": str(target.name), "estimator": estimator, "hacLags": lags,
-                                      "regime": payload.spec.regime, "rollingWindow": window},
+                                      "regime": payload.spec.regime, "rollingWindow": window, **metadata},
         range=Range(from_=ctx.range_from, to=ctx.range_to), provenance=ctx.provenance,
         verdict=verdict, stats=stats, payload=payload,
         method=MethodInfo(model="model_fit", version=VERSION, formula="y = intercept + X beta + error",

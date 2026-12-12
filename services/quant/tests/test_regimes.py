@@ -7,7 +7,7 @@ import pytest
 from lattice_contracts.models import StudyResult
 from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
-from lattice_quant.regimes import _fit, fit_regimes
+from lattice_quant.regimes import STATES, _fit, fit_regimes, pre_period_regimes
 from lattice_quant.registry import get
 
 
@@ -62,3 +62,26 @@ def test_constant_and_short_rejected():
         fit_regimes(np.ones(100))
     with pytest.raises(ValueError):
         fit_regimes(np.arange(30.0))
+
+
+def test_pre_period_is_filtered_on_strictly_prior_observations(context):
+    values = pd.Series(sample_returns(), index=context.inputs["y"].index)
+    cutoff = values.index[360]
+    cutoffs = pd.Series([cutoff], index=[values.index[363]])
+    actual = pre_period_regimes(values, cutoffs)
+    prior = values.iloc[:360].to_numpy()
+    model = MarkovRegression((prior - prior.mean()) / prior.std(ddof=1), k_regimes=3,
+                             trend="n", switching_variance=True)
+    start = model.start_params.copy()
+    for i, name in enumerate(model.param_names):
+        if name.startswith("p["):
+            source, target = map(int, name[2:-1].split("->"))
+            start[i] = 0.9 if source == target else 0.05
+    reference = model.fit(start_params=start, maxiter=400, em_iter=5, search_reps=0,
+                          cov_type="none", disp=False)
+    order = np.argsort(reference.params[-3:])
+    probabilities = np.asarray(reference.filtered_marginal_probabilities)[-1, order]
+    assert actual.iloc[0] == STATES[int(probabilities.argmax())]
+    changed = values.copy()
+    changed.loc[cutoff:] = 1000
+    pd.testing.assert_series_equal(pre_period_regimes(changed, cutoffs), actual)
