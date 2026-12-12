@@ -100,7 +100,7 @@ st = np.arange(120) % 3 == 0
 ys = np.where(st, -3.4, -0.9) * xs * 0.12 + rng.normal(0, 1, 120) * np.where(st, 1.6, 0.9)
 write("study_regime_scatter", StudyResult, {
     "studyId": "regime_scatter", "params": {"x": "us10y_real", "y": "btc"}, "range": rng_range, "verdict": "significant",
-    "stats": [{"name": "beta_stressed", "value": -3.4, "ci": [-4.6, -2.2]}, {"name": "beta_calm", "value": -0.9, "ci": [-1.7, -0.1]}],
+    "stats": [{"name": "beta_stressed", "value": -0.41, "ci": [-0.55, -0.26]}, {"name": "beta_calm", "value": -0.9, "ci": [-1.7, -0.1]}],
     "payload": {"kind": "lens", "lens": "scatter", "title": "Regime-split sensitivity", "data": {
         "points": [{"x": round(float(a), 3), "y": round(float(b), 3), "group": "stressed" if s else "calm"} for a, b, s in zip(xs, ys, st)],
         "fits": [{"group": "stressed", "slope": -0.41, "intercept": 0.0, "ci": [-0.55, -0.26]},

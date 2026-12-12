@@ -10,3 +10,4 @@ from lattice_quant import walk_forward as walk_forward
 from lattice_quant import weekend_gap as weekend_gap
 from lattice_quant import regimes as regimes
 from lattice_quant import change_points as change_points
+from lattice_quant import regime_conditional as regime_conditional

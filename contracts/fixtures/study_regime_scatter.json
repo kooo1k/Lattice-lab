@@ -12,10 +12,10 @@
  "stats": [
   {
    "name": "beta_stressed",
-   "value": -3.4,
+   "value": -0.41,
    "ci": [
-    -4.6,
-    -2.2
+    -0.55,
+    -0.26
    ],
    "p": null,
    "q": null
