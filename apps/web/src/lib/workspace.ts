@@ -39,6 +39,8 @@ export interface WorkspaceDoc {
   /** Key of the active lens tab. */
   lensTab: string | null;
   selection: { from: Sec; to: Sec } | null;
+  /** Instrument ids in the watchlist (BL-09), in display order. */
+  watchlist: string[];
   layout: {
     bottomTab: BottomTab;
     /** Relative pane heights, by pane key (from dragging the pane separators). */
@@ -87,6 +89,8 @@ export const DEFAULT_ITEMS: readonly DefaultItem[] = [
   { source: 'study', studyId: 'placebo', placement: 'test' },
 ];
 
+export const DEFAULT_WATCHLIST: readonly string[] = ['btc', 'eth', 'sol', 'nvdax', 'us10y_real', 'reserves'];
+
 export function defaultItemRef(d: DefaultItem, reg: Registry): ItemRef {
   if (d.source === 'series') return { ...d, key: seriesKey(d.instrumentId, d.field, d.freq) };
   const def = reg.byId.get(d.studyId);
@@ -109,6 +113,7 @@ export function defaultWorkspace(reg: Registry, id = 'macro', name = 'Macro liqu
     items,
     lensTab: firstLens?.key ?? null,
     selection: null,
+    watchlist: [...DEFAULT_WATCHLIST],
     layout: { bottomTab: 'tests', paneStretch: {} },
   };
 }
@@ -189,6 +194,10 @@ export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
   if (isObj(layout.paneStretch))
     for (const [k, x] of Object.entries(layout.paneStretch)) if (typeof x === 'number' && x > 0 && Number.isFinite(x)) paneStretch[k] = x;
   const lensTab = typeof v.lensTab === 'string' && seen.has(v.lensTab) ? v.lensTab : null;
+  // Saved before the watchlist existed: start with the default one.
+  const watchlist = Array.isArray(v.watchlist)
+    ? [...new Set(v.watchlist.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 64))]
+    : [...DEFAULT_WATCHLIST];
   return {
     version: WORKSPACE_VERSION,
     id: v.id,
@@ -196,6 +205,7 @@ export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
     items,
     lensTab,
     selection,
+    watchlist,
     layout: { bottomTab, paneStretch },
   };
 }
@@ -224,6 +234,7 @@ export type WorkspaceAction =
   | { type: 'paneStretch'; stretch: Record<string, number> }
   /** Change the instrument: Y (the studied series, and its price pane) and/or X (the driver). */
   | { type: 'instrument'; y?: string; x?: string }
+  | { type: 'watch'; instrumentId: string; on: boolean }
   | { type: 'reset'; doc: WorkspaceDoc };
 
 export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): WorkspaceDoc {
@@ -259,6 +270,11 @@ export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): Workspa
       return { ...doc, layout: { ...doc.layout, paneStretch: { ...doc.layout.paneStretch, ...a.stretch } } };
     case 'instrument':
       return changeInstrument(doc, a.y, a.x);
+    case 'watch': {
+      const has = doc.watchlist.includes(a.instrumentId);
+      if (a.on === has) return doc;
+      return { ...doc, watchlist: a.on ? [...doc.watchlist, a.instrumentId] : doc.watchlist.filter((x) => x !== a.instrumentId) };
+    }
     case 'reset':
       return a.doc;
   }

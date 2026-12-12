@@ -280,3 +280,45 @@ th { color: var(--dim); font-weight: 400; }
   padding: 4px 10px; border-radius: 6px; font-size: 11px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
 .cmd-feedback.error { background: #2a2112; border-color: #5a4314; color: var(--orange-soft); white-space: normal; }
+
+/* Sidebar (BL-09): watchlist and active-studies tree */
+.side-section + .side-section { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 4px; }
+.watch-list { list-style: none; margin: 0; padding: 0 0 4px; }
+.watch-row { position: relative; padding: 3px 8px 3px 10px; border-left: 2px solid transparent; }
+.watch-row.in-use { border-left-color: var(--blue); }
+.watch-row:hover { background: #141b22; }
+.watch-main {
+  display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 6px; width: 100%;
+  background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; font: inherit;
+}
+.watch-main:disabled { cursor: default; }
+.watch-main:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 3px; }
+.watch-sym { font-size: 12px; color: var(--text); }
+.watch-val { font-size: 12px; text-align: right; color: var(--text); grid-column: 4; }
+.spark { color: var(--blue); grid-column: 3; justify-self: end; }
+.role-tag { font-size: 9px; padding: 0 4px; border-radius: 3px; background: #1d3354; color: var(--blue-soft); }
+.watch-meta { display: flex; gap: 6px; align-items: center; min-height: 14px; }
+.watch-actions { position: absolute; right: 6px; bottom: 2px; display: none; gap: 2px; background: #141b22; }
+.watch-row:hover .watch-actions, .watch-row:focus-within .watch-actions { display: flex; }
+.btn-mini {
+  font-family: var(--monofont); font-size: 10px; padding: 0 5px; height: 16px; border-radius: 3px;
+  background: #1a232d; border: 1px solid var(--border-2); color: var(--muted); cursor: pointer;
+}
+.btn-mini:hover:not(:disabled) { color: var(--text); border-color: var(--blue); }
+.btn-mini:disabled { opacity: 0.4; cursor: default; }
+.watch-add {
+  margin: 2px 10px 6px; background: #121920; color: var(--muted); border: 1px dashed var(--border-2);
+  border-radius: 5px; font-size: 11px; padding: 3px 6px;
+}
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.tree ul ul { padding-left: 12px; }
+.tree-group:focus-visible > .tree-toggle, .tree .study-item:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.tree-toggle { display: flex; gap: 4px; align-items: center; background: none; border: 0; width: 100%; cursor: pointer; text-align: left; }
+.caret, .tree-caret { width: 10px; color: var(--dim); font-size: 10px; }
+.tree-caret { background: none; border: 0; padding: 0; cursor: pointer; }
+.tree-elbow { color: var(--dim); font-size: 11px; }
+.tree .study-item { cursor: pointer; }
+.tree .study-item.focused { background: #16212c; box-shadow: inset 2px 0 0 var(--blue); }
+.chev { color: var(--dim); flex: none; transition: transform 0.12s; }
+.chev.open { transform: rotate(90deg); }
+.side-head .tag-sample { margin-left: 6px; }

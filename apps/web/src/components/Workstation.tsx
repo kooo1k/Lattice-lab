@@ -7,13 +7,15 @@ import { api, describeError, type Range } from '@/lib/api';
 import { createHoverStore } from '@/lib/bottomTabs';
 import { buildChartModel, seriesToPane, unionTimes, type ChartPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
 import type { Addable, Command, CommandContext } from '@/lib/command';
-import { buildRegistry, defaultParams, describePayload, PLACEMENT_HINT, PLACEMENT_LABEL, PLACEMENTS, splitResults, type Registry } from '@/lib/registry';
+import { buildRegistry, defaultParams, describePayload, splitResults, type Registry } from '@/lib/registry';
 import { formatDay, lastDays, secToIso } from '@/lib/time';
 import { countByCategory, type CategoryFilter } from '@/lib/catalogue';
-import { DEFAULT_ITEMS, studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
+import { watchField } from '@/lib/sidebar';
+import { currentPair, DEFAULT_ITEMS, seriesKey, studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
 import { AnalysisCatalogue } from './AnalysisCatalogue';
 import { AppShell } from './AppShell';
 import { CommandBar } from './CommandBar';
+import { StudyTree, Watchlist, type TreeRow } from './Sidebar';
 import { LensPanel, type LensTab } from './LensPanel';
 import { useReportProvenance } from './ProvenanceProvider';
 import type { SelectedRange } from './StackedChart';
@@ -196,6 +198,15 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         }),
     [items, runs, nameOf],
   );
+  // The study the inspector shows (UI-03); a lens also becomes the active lens tab.
+  const [focus, setFocus] = useState<string | null>(null);
+  const focusItem = useCallback(
+    (key: string) => {
+      setFocus(key);
+      if (items.find((i) => i.key === key)?.placement === 'lens') dispatch({ type: 'lensTab', key });
+    },
+    [items, dispatch],
+  );
   const onStretch = useCallback((stretch: Record<string, number>) => dispatch({ type: 'paneStretch', stretch }), [dispatch]);
 
   // Command bar (BL-06): what it can add, and how its commands change the workspace.
@@ -219,10 +230,8 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
         else if (c.kind === 'instrument') dispatch({ type: 'instrument', y: c.y, x: c.x });
         else if (c.kind === 'remove') dispatch({ type: 'remove', key: c.key });
         else if (c.kind === 'range') dispatch({ type: 'select', range: c.range });
-        else if (c.kind === 'watch') {
-          done.push('The watchlist is not built yet.');
-          continue;
-        } else continue;
+        else if (c.kind === 'watch') dispatch({ type: 'watch', instrumentId: c.instrumentId, on: c.on });
+        else continue;
         done.push(c.label);
       }
       return done.join(' · ');
@@ -247,7 +256,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   if (!doc) return shell(<div className="state">Opening the workspace…</div>);
 
   const r = registry.value;
-  const pairItem = items.find((i): i is Extract<ItemRef, { source: 'study' }> => i.source === 'study' && 'y' in i.params && 'x' in i.params);
+  const pair = currentPair(doc);
   const days = selection ? Math.round((selection.to - selection.from) / 86400) : null;
   const subOf = (i: ItemRef) => (i.source === 'series' ? `GET /series · ${i.field} ${i.freq}` : (r.byId.get(i.studyId)?.method ?? 'not in the catalogue · run by id'));
   const testErrors = items.flatMap((i) => {
@@ -258,11 +267,15 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   return shell(
     <div className="ws">
       <div className="toolbar">
-        {pairItem && (
+        {pair.y && pair.x && (
           <>
-            <span className="chip mono">{symbol(pairItem.params.y)}</span>
+            <span className="chip mono" title="Y: the studied series. Change it from the watchlist or with “use ETH”.">
+              {symbol(pair.y)}
+            </span>
             <span className="muted">vs</span>
-            <span className="chip mono">{symbol(pairItem.params.x)}</span>
+            <span className="chip mono" title="X: the driver. Change it from the watchlist (vs) or with “vs Reserves”.">
+              {symbol(pair.x)}
+            </span>
             <span className="vsep" />
           </>
         )}
@@ -294,31 +307,27 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
       </div>
 
       <div className="ws-body">
-        <aside className="side" aria-label="Active studies">
-          <div className="side-head">Active studies</div>
-          {PLACEMENTS.map((pl) => {
-            const group = items.filter((i) => i.placement === pl);
-            if (!group.length) return null;
-            return (
-              <div key={pl} className="side-group">
-                <div className="side-sub" title={PLACEMENT_HINT[pl]}>
-                  {PLACEMENT_LABEL[pl]}
-                </div>
-                {group.map((i) => (
-                  <StudyStatus
-                    key={i.key}
-                    name={nameOf(i)}
-                    sub={subOf(i)}
-                    run={runs[i.key]}
-                    onRemove={() => dispatch({ type: 'remove', key: i.key })}
-                  />
-                ))}
-              </div>
-            );
-          })}
-          {items.length === 0 && (
-            <div className="muted small pad">Nothing in this workspace yet. Use ＋ Analysis, or Reset for the default studies.</div>
-          )}
+        <aside className="side" aria-label="Watchlist and active studies">
+          <Watchlist
+            ids={doc.watchlist}
+            instruments={instruments}
+            pair={pair}
+            onUse={(id) => dispatch({ type: 'instrument', y: id })}
+            onCompare={(id) => dispatch({ type: 'instrument', x: id })}
+            onPin={(inst) => {
+              const field = watchField(inst);
+              dispatch({ type: 'add', ref: { key: seriesKey(inst.id, field, '1d'), source: 'series', placement: 'pane', instrumentId: inst.id, field, freq: '1d' } });
+            }}
+            pinned={(inst) => items.some((i) => i.source === 'series' && i.instrumentId === inst.id)}
+            onWatch={(id, on) => dispatch({ type: 'watch', instrumentId: id, on })}
+          />
+          <StudyTree
+            items={items}
+            row={(i) => treeRow(i, nameOf(i), subOf(i), runs[i.key])}
+            focused={focus}
+            onFocus={focusItem}
+            onRemove={(key) => dispatch({ type: 'remove', key })}
+          />
         </aside>
 
         <main className="center">
@@ -367,21 +376,13 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   );
 }
 
-function StudyStatus({ name, sub, run, onRemove }: { name: string; sub: string; run?: Run; onRemove: () => void }) {
+function treeRow(i: ItemRef, name: string, sub: string, run?: Run): TreeRow {
   const status = run?.status ?? 'loading';
   const result = run?.status === 'ok' && run.value.kind === 'study' ? run.value.result : null;
-  return (
-    <div className={`study-item status-${status}`}>
-      <div className="study-line">
-        <span className="study-name">{name}</span>
-        {status === 'loading' && <span className="muted small">running…</span>}
-        {status === 'error' && <span className="tag-error">error</span>}
-        {result?.verdict && <VerdictBadge verdict={result.verdict} />}
-        <button type="button" className="btn-x" onClick={onRemove} aria-label={`Remove ${name}`} title="Remove from workspace">
-          ×
-        </button>
-      </div>
-      <div className="mono muted small">{run?.status === 'error' ? run.error : result ? describePayload(result) : sub}</div>
-    </div>
-  );
+  return {
+    status,
+    name,
+    sub: run?.status === 'error' ? run.error : result ? describePayload(result) : sub,
+    badge: result?.verdict ? <VerdictBadge verdict={result.verdict} /> : undefined,
+  };
 }
