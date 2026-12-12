@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import threading
+from concurrent.futures import Future
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -33,6 +34,7 @@ from lattice_quant.registry import get as get_registered_model
 
 from app.provider import ApiError, DataProvider, parse_query_timestamp
 from app.model_inputs import build_model_context
+from app.compass_inputs import build_compass_context, normalize_compass
 
 _DEFAULT_INSTRUMENT_BY_INPUT: dict[str, str] = {
     "x": "us10y_real",
@@ -69,6 +71,7 @@ class StudyEvaluator:
         self._max_cache_entries = max(1, max_cache_entries)
         self._lock = threading.Lock()
         self._cache: dict[str, StudyResult] = {}
+        self._compass_pending: dict[str, Future[StudyResult]] = {}
 
     def clear_cache(self) -> None:
         with self._lock:
@@ -113,9 +116,15 @@ class StudyEvaluator:
                 f"range.from ({start_dt.isoformat()}) must be <= range.to ({end_dt.isoformat()})",
             )
 
+        resolved_params = self._resolve_params(model, raw_params or {})
+        compass = study_id == "compass"
+        if compass:
+            resolved_params = normalize_compass(provider, resolved_params)
+            end_dt = end_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+            if start_dt > end_dt:
+                raise ApiError(422, "insufficient_data", "Compass needs history before the UTC snapshot date")
         range_from_iso = format_iso_utc(start_dt)
         range_to_iso = format_iso_utc(end_dt)
-        resolved_params = self._resolve_params(model, raw_params or {})
 
         cache_key = json.dumps(
             {
@@ -124,26 +133,52 @@ class StudyEvaluator:
                 "params": resolved_params,
                 "from": range_from_iso,
                 "to": range_to_iso,
+                "provider": id(provider) if compass else None,
             },
             sort_keys=True,
         )
+        pending = None
+        owner = True
         with self._lock:
             cached = self._cache.get(cache_key)
             if cached is not None:
                 return cached.model_copy(deep=True)
-
-        ctx = self._build_context(
-            provider,
-            model=model,
-            params=resolved_params,
-            start_dt=start_dt,
-            end_dt=end_dt,
-            range_from_iso=range_from_iso,
-            range_to_iso=range_to_iso,
-        )
+            if compass:
+                pending = self._compass_pending.get(cache_key)
+                owner = pending is None
+                if owner:
+                    pending = Future()
+                    self._compass_pending[cache_key] = pending
+        if not owner:
+            return pending.result().model_copy(deep=True)
 
         try:
-            result = model.run(ctx)
+            ctx = self._build_context(
+                provider, model=model, params=resolved_params, start_dt=start_dt, end_dt=end_dt,
+                range_from_iso=range_from_iso, range_to_iso=range_to_iso,
+            )
+            result = self._run_model(model, ctx)
+        except BaseException as exc:
+            if pending is not None:
+                with self._lock:
+                    pending.set_exception(exc)
+                    del self._compass_pending[cache_key]
+            raise
+        with self._lock:
+            if len(self._cache) >= self._max_cache_entries:
+                oldest_key = next(iter(self._cache))
+                self._cache.pop(oldest_key, None)
+            copy = result.model_copy(deep=True)
+            self._cache[cache_key] = copy
+            if pending is not None:
+                pending.set_result(copy)
+                del self._compass_pending[cache_key]
+        return result
+
+    @staticmethod
+    def _run_model(model: Model, ctx: ModelContext) -> StudyResult:
+        try:
+            return model.run(ctx)
         except ValueError as exc:
             msg = str(exc)
             if "insufficient_data" in msg:
@@ -155,14 +190,6 @@ class StudyEvaluator:
             raise ApiError(400, "invalid_params", msg) from exc
         except TypeError as exc:
             raise ApiError(400, "invalid_params", str(exc)) from exc
-
-        with self._lock:
-            if len(self._cache) >= self._max_cache_entries:
-                oldest_key = next(iter(self._cache))
-                self._cache.pop(oldest_key, None)
-            self._cache[cache_key] = result.model_copy(deep=True)
-
-        return result
 
     def _resolve_params(
         self,
@@ -198,6 +225,9 @@ class StudyEvaluator:
         range_from_iso: str,
         range_to_iso: str,
     ) -> ModelContext:
+        if model.definition.id == "compass":
+            return build_compass_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
+
         if model.definition.id == "model_fit":
             return build_model_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
 

@@ -122,7 +122,7 @@ def daily_changes(provider: DataProvider, key: str, start: datetime, end: dateti
         return fred
     inst, _ = provider.resolve_instrument(key)
     raw = provider.load_or_fetch_series(key, field=default_field_for_instrument(inst), freq="1d",
-                                         start=start, end=end, fill_gaps=False)
+                                         start=start, end=end, fill_gaps=False, observed_only=True)
     prices = _series(raw)
     changes = (prices / prices.shift().where(prices.shift() > 0) - 1).dropna()
     return InputSeries(changes, raw.provenance, f"{key} simple change ending at the observed timestamp")
@@ -196,7 +196,8 @@ def build_model_context(provider: DataProvider, params: dict[str, Any], start: d
     def prices(asset: str) -> Series:
         if asset not in hourly:
             hourly[asset] = provider.load_or_fetch_series(
-                asset, field="price", freq="1h", start=start - timedelta(days=7), end=end, fill_gaps=False,
+                asset, field="price", freq="1h", start=start - timedelta(days=7), end=end,
+                fill_gaps=False, observed_only=True,
             )
         return hourly[asset]
 

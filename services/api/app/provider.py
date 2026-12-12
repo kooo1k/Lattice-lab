@@ -116,8 +116,9 @@ class DataProvider:
         start: datetime,
         end: datetime,
         fill_gaps: bool = True,
+        observed_only: bool = False,
     ) -> Series:
-        """Load a series from DuckDB/Parquet if covered, else fetch, clean, and store."""
+        """Load cleaned storage or fetch exact adapter observations for a point-in-time study."""
         inst, adapter = self.resolve_instrument(instrument_id)
         gap_only_cfg = CleaningConfig(
             fill_gaps=True,
@@ -125,7 +126,8 @@ class DataProvider:
             drop_stale_prices=False,
         )
 
-        if self._store is not None and self._store.covers_range(inst.id, field, freq, start, end):
+        if (not observed_only and self._store is not None
+                and self._store.covers_range(inst.id, field, freq, start, end)):
             stored = self._store.load_series(inst.id, field, freq, start, end)
             if stored is not None:
                 if fill_gaps:
@@ -145,6 +147,13 @@ class DataProvider:
         except (CoinGeckoAPIError, FredAPIError) as exc:
             status = 404 if exc.status_code == 404 else 502
             raise ApiError(status, "upstream_error", str(exc)) from exc
+
+        if observed_only:
+            # Stored/cleaned series may round timestamps down to the start of an hour or day.
+            if self._fixture_mode:
+                raw_series = raw_series.model_copy(deep=True)
+                raw_series.provenance.sample = True
+            return raw_series
 
         cleaned = clean_series(
             raw_series,

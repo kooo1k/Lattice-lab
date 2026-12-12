@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 import statsmodels.api as sm
 from fastapi.testclient import TestClient
-from lattice_contracts.models import StudyResult
+from lattice_contracts.models import Provenance, Series, StudyResult
 from lattice_data.recorded_fixtures import make_recorded_coingecko_adapter, make_recorded_fred_adapter
 
 from app.main import app
@@ -95,3 +95,21 @@ def test_friday_change_is_not_available_before_its_actual_release():
     aligned = _align(friday, dates, dates)
     assert pd.isna(aligned.iloc[0])
     assert aligned.iloc[1] == pytest.approx(friday.values.loc[:"2026-12-07T22:00Z"].iloc[-1])
+
+
+def test_observed_prices_keep_their_actual_cutoff_time(monkeypatch):
+    adapter = make_recorded_coingecko_adapter()
+    provider = DataProvider([adapter], fixture_mode=True)
+    friday, monday = "2026-12-04T21:00:00Z", "2026-12-07T13:05:00Z"
+    source = Series(instrument_id="btc", field="price", freq="1h", points=[(friday, 100), (monday, 110)],
+                    provenance=Provenance(source="coingecko", endpoint="/coins/{id}/market_chart/range",
+                                          fetched_at=monday, as_of=monday, sample=True))
+    monkeypatch.setattr(adapter, "fetch", lambda *args, **kwargs: source)
+    prices = provider.load_or_fetch_series("btc", field="price", freq="1h",
+                                          start=pd.Timestamp(friday).to_pydatetime(),
+                                          end=pd.Timestamp(monday).to_pydatetime(),
+                                          fill_gaps=False, observed_only=True)
+    assert prices.points[-1][0] == monday
+    series = pd.Series([value for _, value in prices.points],
+                       index=pd.to_datetime([stamp for stamp, _ in prices.points], utc=True))
+    assert _weekend_prices(series).empty
