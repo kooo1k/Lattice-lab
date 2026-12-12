@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { HypothesisResult, LensPayload } from '@contracts';
-import { evidence, hypothesisPython, labHref, lagLabel, lagUnit, leadLagModel, specChips, specDifferences, workspaceRefs } from './hypothesis';
+import { evidence, hypothesisPython, labHref, plainApiText, lagLabel, lagUnit, leadLagModel, specChips, workspaceRefs } from './hypothesis';
 
 const result = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../contracts/fixtures/hypothesis_result.json', import.meta.url)), 'utf8')) as HypothesisResult;
 const sym = (id: string) => ({ nvdax: 'NVDAx', btc: 'BTC' })[id] ?? id;
@@ -59,12 +59,6 @@ describe('hypothesis lab (HL-04, HL-06)', () => {
     expect(py.match(/# Lattice · /g)?.length ?? 0).toBe(result.tests.filter((t) => t.pythonSnippet).length);
   });
 
-  it('says where the answered spec differs from the one sent', () => {
-    expect(specDifferences(result.spec, result.spec)).toEqual([]);
-    const sent = { ...result.spec, cause: { ...result.spec.cause, instrumentId: 'tslax' }, alpha: 0.01 };
-    expect(specDifferences(sent, result.spec)).toEqual(['cause', 'significance']);
-  });
-
   it('turns its tests into workspace items and a rerun link', () => {
     const refs = workspaceRefs(result);
     expect(refs.map((r) => [r.studyId, r.placement])).toEqual([
@@ -72,5 +66,13 @@ describe('hypothesis lab (HL-04, HL-06)', () => {
       ['granger', 'test'],
     ]);
     expect(labHref('A & B?')).toBe('/lab?claim=A%20%26%20B%3F');
+  });
+
+  it('puts the API’s free text in plain words', () => {
+    expect(plainApiText('test available: insufficient_data: at least 30 observations required')).toBe('Not run: at least 30 observations required');
+    expect(plainApiText('Supply enough valid observations to compute structural_break_test: insufficient_data: at least 30 observations required', ['structural_break_test'])).toBe(
+      'Supply enough valid observations to compute structural break test: at least 30 observations required',
+    );
+    expect(plainApiText('All required support tests must survive the battery-wide BH correction.')).toBe('All required support tests must survive the battery-wide multiple-testing correction.');
   });
 });
