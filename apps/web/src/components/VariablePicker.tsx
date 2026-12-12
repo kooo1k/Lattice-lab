@@ -13,6 +13,7 @@ export function VariablePicker({
   placeholder,
   autoFocus = true,
   limit = 8,
+  listWhenEmpty = true,
 }: {
   instruments: readonly Instrument[];
   exclude?: readonly string[];
@@ -21,11 +22,13 @@ export function VariablePicker({
   placeholder?: string;
   autoFocus?: boolean;
   limit?: number;
+  /** List matches before anything is typed (popovers); off for the inline search. */
+  listWhenEmpty?: boolean;
 }) {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const listId = useId();
-  const hits = useMemo(() => searchInstruments(instruments, q, exclude).slice(0, limit), [instruments, q, exclude, limit]);
+  const hits = useMemo(() => (!q.trim() && !listWhenEmpty ? [] : searchInstruments(instruments, q, exclude).slice(0, limit)), [instruments, q, exclude, limit, listWhenEmpty]);
   const pick = (i: number) => {
     const inst = hits[i];
     if (inst) onPick(inst);
@@ -81,7 +84,7 @@ export function VariablePicker({
             </span>
           </li>
         ))}
-        {hits.length === 0 && <li className="vpick-empty">No series matches “{q}”.</li>}
+        {hits.length === 0 && q.trim() !== '' && <li className="vpick-empty">No series matches “{q}”.</li>}
       </ul>
     </div>
   );

@@ -1,5 +1,7 @@
 'use client';
 
+import { ModelPanel } from './ModelPanel';
+import { plainError } from '@/lib/provenance';
 import { estimationOf, regimesOf } from '@/lib/model';
 import { Workbench } from './Workbench';
 import { OnchainScreen } from './OnchainScreen';
@@ -356,10 +358,10 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
     return run.value.kind === 'study' ? { kind: 'study', name, result: run.value.result } : { kind: 'series', name, series: run.value.series };
   })();
   const days = selection ? Math.round((selection.to - selection.from) / 86400) : null;
-  const subOf = (i: ItemRef) => (i.source === 'series' ? `GET /series · ${i.field} ${i.freq}` : (r.byId.get(i.studyId)?.method ?? 'not in the catalogue · run by id'));
+  const subOf = (i: ItemRef) => (i.source === 'series' ? `${i.field} · ${i.freq === '1d' ? 'daily' : i.freq === '1w' ? 'weekly' : 'hourly'}` : (r.byId.get(i.studyId)?.method ?? 'not in the catalogue'));
   const testErrors = items.flatMap((i) => {
     const run = runs[i.key];
-    return i.placement === 'test' && run?.status === 'error' ? [{ key: i.key, id: i.source === 'study' ? i.studyId : 'series', error: run.error }] : [];
+    return i.placement === 'test' && run?.status === 'error' ? [{ key: i.key, id: nameOf(i), error: run.error }] : [];
   });
 
   return shell(
@@ -413,7 +415,30 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
       />
 
       <div className="ws-body">
-        <aside className="side" aria-label="Watchlist and active studies">
+        <aside className="side" aria-label="Model, sample, watchlist and analyses">
+          <ModelPanel
+            instruments={instruments}
+            y={pair.y}
+            x={pair.x}
+            terms={doc.terms ?? []}
+            ySeries={(() => {
+              for (const i of items) {
+                const run = runs[i.key];
+                if (i.source === 'series' && i.instrumentId === pair.y && run?.status === 'ok' && run.value.kind === 'series') return run.value.series;
+              }
+              return null;
+            })()}
+            provenance={cleaning.flatMap((c) => c.provenance)}
+            onAdd={(inst) => {
+              if (!pair.x) return dispatch({ type: 'instrument', x: inst.id });
+              const field = watchField(inst);
+              dispatch({
+                type: 'term',
+                add: { instrumentId: inst.id, pane: { key: seriesKey(inst.id, field, '1d'), source: 'series', placement: 'pane', instrumentId: inst.id, field, freq: '1d' } },
+              });
+            }}
+            onCleaningLog={() => dispatch({ type: 'bottomTab', tab: 'cleaning' })}
+          />
           <Watchlist
             ids={doc.watchlist}
             instruments={instruments}
@@ -534,7 +559,7 @@ function treeRow(i: ItemRef, name: string, sub: string, run?: Run): TreeRow {
   return {
     status,
     name,
-    sub: run?.status === 'error' ? run.error : result ? describePayload(result) : sub,
+    sub: run?.status === 'error' ? plainError(run.error) : result ? describePayload(result) : sub,
     badge: result?.verdict ? <VerdictBadge verdict={result.verdict} /> : undefined,
   };
 }
