@@ -57,3 +57,37 @@ def test_request_key_omits_private_credentials():
                             params={"api_key": "placeholder-secret", "series_id": "WRESBAL"})
     _, params = json.loads(snapshot.request_key(request))
     assert params == {"series_id": "WRESBAL"}
+
+
+def test_snapshot_path_default_and_custom_env_override(tmp_path, monkeypatch):
+    monkeypatch.delenv("LATTICE_SNAPSHOT_PATH", raising=False)
+    assert snapshot.snapshot_path() == snapshot.SNAPSHOT_PATH
+
+    custom_path = tmp_path / "mounted_volume" / "demo-snapshot.json.gz"
+    assert capture_snapshot(custom_path, recorded=True) == RECORDED_AS_OF
+
+    monkeypatch.setenv("LATTICE_SNAPSHOT", "1")
+    monkeypatch.setenv("LATTICE_FIXTURES", "0")
+    monkeypatch.setenv("LATTICE_SNAPSHOT_PATH", str(custom_path))
+    assert snapshot.snapshot_path() == custom_path
+
+    def deny_network(*args, **kwargs):
+        raise AssertionError("Custom-path snapshot replay must not call a live transport")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", deny_network)
+    client = TestClient(app)
+    health = client.get("/health")
+    assert health.status_code == 200, health.text
+    assert health.json()["snapshotAt"] == RECORDED_AS_OF.isoformat()
+    assert health.headers["X-Lattice-Data-Mode"] == "snapshot"
+    assert health.headers["X-Lattice-Snapshot-At"] == RECORDED_AS_OF.isoformat()
+
+    series = client.get("/series", params={"ids": "nvdax", "freq": "1h"})
+    assert series.status_code == 200, series.text
+    assert series.json()[0]["points"]
+
+    # Missing custom path surfaces 503 snapshot_unavailable
+    monkeypatch.setenv("LATTICE_SNAPSHOT_PATH", str(tmp_path / "missing-volume.json.gz"))
+    missing = client.get("/health")
+    assert missing.status_code == 503
+    assert missing.json()["error"]["code"] == "snapshot_unavailable"

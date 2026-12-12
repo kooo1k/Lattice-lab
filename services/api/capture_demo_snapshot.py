@@ -15,7 +15,7 @@ from lattice_data.recorded_fixtures import RECORDED_AS_OF, make_recorded_coingec
 from lattice_data.storage import default_field_for_instrument
 
 from app.provider import DataProvider
-from app.snapshot import SNAPSHOT_PATH, SnapshotRecorder
+from app.snapshot import SnapshotRecorder, snapshot_path
 
 
 def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
@@ -93,7 +93,7 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--recorded", action="store_true", help="Package the checked-in upstream recordings offline")
-    parser.add_argument("--output", type=Path, default=SNAPSHOT_PATH)
+    parser.add_argument("--output", type=Path, default=snapshot_path())
     args = parser.parse_args()
     capture_time = capture_snapshot(args.output, recorded=args.recorded)
     print(f"Saved {args.output} with capture time {capture_time.isoformat()}")

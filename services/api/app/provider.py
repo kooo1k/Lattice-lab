@@ -414,9 +414,9 @@ def build_default_provider(*, fixture_mode: bool) -> DataProvider:
 
 def get_provider() -> DataProvider:
     if is_snapshot_mode():
-        from app.snapshot import SNAPSHOT_PATH
+        from app.snapshot import snapshot_path
 
-        return _snapshot_provider(SNAPSHOT_PATH)
+        return _snapshot_provider(snapshot_path())
     mode = is_fixture_mode()
     provider = _PROVIDERS.get(mode)
     if provider is None:

@@ -2,6 +2,7 @@
 from datetime import datetime
 import gzip
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,15 @@ from lattice_data.fred_client import FredClient
 from app.provider import ApiError, DataProvider, PROJECT_ROOT
 
 SNAPSHOT_PATH = PROJECT_ROOT / "data" / "demo-snapshot.json.gz"
+
+
+def snapshot_path() -> Path:
+    """Resolve snapshot file from LATTICE_SNAPSHOT_PATH, defaulting to data/demo-snapshot.json.gz."""
+    raw = os.getenv("LATTICE_SNAPSHOT_PATH", "").strip()
+    if raw:
+        candidate = Path(raw)
+        return candidate if candidate.is_absolute() else (PROJECT_ROOT / candidate)
+    return SNAPSHOT_PATH
 
 
 def request_key(request: httpx.Request) -> str:
