@@ -33,7 +33,9 @@ const BUILTIN_SPEC: Record<string, { items: readonly DefaultItem[]; watchlist?: 
 export function initialWorkspace(reg: Registry, entry: Pick<WorkspaceEntry, 'id' | 'name'>): WorkspaceDoc {
   const spec = BUILTIN_SPEC[entry.id];
   const doc = defaultWorkspace(reg, entry.id, entry.name, spec?.items ?? BLANK_ITEMS);
-  return spec?.watchlist ? { ...doc, watchlist: [...spec.watchlist] } : doc;
+  const withList = spec?.watchlist ? { ...doc, watchlist: [...spec.watchlist] } : doc;
+  // The on-chain workspace opens on its pool screen (BL-16).
+  return entry.id === 'onchain' ? { ...withList, layout: { ...withList.layout, bottomTab: 'screen' } } : withList;
 }
 
 /** Built-ins first (renamable), then the user's own, from untrusted storage. */

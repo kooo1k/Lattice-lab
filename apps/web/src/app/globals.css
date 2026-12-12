@@ -571,3 +571,30 @@ th { color: var(--dim); font-weight: 400; }
 .pane-legend .stale-tag { margin-left: 0; }
 .sb-stale { margin-left: 0; cursor: help; }
 .sb-fresh { color: var(--dim); font-size: 11px; }
+
+/* On-chain pool screen (BL-16) */
+.screen { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px 12px; min-width: 0; }
+.screen-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.screen-filters label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+.screen-filters input:not([type='checkbox']), .screen-filters select { width: 120px; height: 26px; background: var(--bg); border: 1px solid var(--border-2); border-radius: 4px; color: var(--text); padding: 0 8px; font-size: 12px; }
+.screen-filters select { width: 150px; font-family: var(--sans); }
+.screen-filters input:focus-visible, .screen-filters select:focus-visible { outline: 2px solid var(--blue); outline-offset: 0; }
+.screen-filters .screen-check { flex-direction: row; align-items: center; gap: 6px; height: 26px; color: var(--text-2); font-size: 12px; }
+.screen-filters .btn-primary { height: 26px; }
+.screen-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.screen-summary .stats { margin: 0; }
+.screen-summary .ok { color: var(--green); }
+.screen-summary .warn { color: var(--orange); }
+.screen-table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+.screen-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.screen-table th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 400; color: var(--dim); font-size: 11px; border-bottom: 1px solid var(--border); padding: 0; white-space: nowrap; }
+.screen-table th.right { text-align: right; }
+.screen-table th button { all: unset; display: block; width: 100%; box-sizing: border-box; padding: 6px 10px; cursor: pointer; text-align: inherit; }
+.screen-table th button:hover { color: var(--text); }
+.screen-table th button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.screen-table th[aria-sort='ascending'], .screen-table th[aria-sort='descending'] { color: var(--text); }
+.screen-table td { padding: 6px 10px; border-top: 1px solid #161c22; white-space: nowrap; color: var(--text-2); }
+.screen-table td.sans { font-family: var(--sans); color: var(--text); }
+.screen-table td.right { text-align: right; }
+.screen-table tbody tr:hover td { background: #121820; }
+.screen-next { margin: 0; }

@@ -1,5 +1,6 @@
 'use client';
 
+import { OnchainScreen } from './OnchainScreen';
 import { observedFreq } from '@/lib/freshness';
 import type { Instrument, Placement, Series, StudyResult } from '@contracts';
 import dynamic from 'next/dynamic';
@@ -216,6 +217,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
   const closeCatalogue = useCallback(() => setCatalogue((c) => ({ ...c, open: false })), []);
   const onAdd = useCallback((ref: StudyRef) => dispatch({ type: 'add', ref }), [dispatch]);
   const activeKeys = useMemo(() => new Set(items.map((i) => i.key)), [items]);
+  const catalogueIds = useMemo(() => new Set(reg ? reg.byId.keys() : []), [reg]);
   const lensTabs = useMemo<LensTab[]>(
     () =>
       items
@@ -456,6 +458,7 @@ export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string })
             hover={hover}
             fallbackT={selection?.to ?? lastT}
             cleaning={cleaning}
+            screen={workspaceId === 'onchain' ? <OnchainScreen studyIds={catalogueIds} /> : undefined}
             onRetry={(key) => retry([key])}
             onInspect={(res) => {
               const hit = items.find((i) => {

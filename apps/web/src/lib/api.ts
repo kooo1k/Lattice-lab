@@ -104,6 +104,7 @@ export const api = {
     return request<Series[]>('/series?' + p.toString());
   },
   sources: () => request<SourceHealth[]>('/sources'),
+  onchainScreen: (query: string) => request<StudyResult>(`/onchain/screen?${query}`),
   sourceCalls: (screen: string) =>
     request<{ endpoint: string; source: string; count: number; lastAt: string }[]>(`/sources/calls?screen=${encodeURIComponent(screen)}`),
   parseHypothesis: (claim: string) =>
