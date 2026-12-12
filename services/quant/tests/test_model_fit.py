@@ -125,6 +125,32 @@ def test_invalid_design_and_missing_regime(context):
         get("model_fit").run(replace(ctx, range_to=ctx.inputs["x"].index[3].isoformat()))
 
 
+@pytest.mark.parametrize("variation", [0, 1e-5])
+def test_rejects_duplicate_or_nearly_duplicate_regime_terms(context, variation):
+    ctx = sample(context)
+    x = ctx.inputs["x"].iloc[:14]
+    y = ctx.inputs["y"].iloc[:14].rename("nvda_monday_gap")
+    inputs = {"x": x, y.name: y, "regime": ctx.inputs["regime"].iloc[:14],
+              "weekend": 1 + variation * x}
+    terms = [{"id": "stress", "role": "regime", "state": "stressed"},
+             {"id": "cross", "label": "stress × weekend", "role": "interaction",
+              "inputs": ["stress", "weekend"]}]
+    design = inputs["regime"].eq("stressed").astype(float)
+    if variation:
+        assert np.linalg.matrix_rank(np.column_stack([np.ones(14), design, design * inputs["weekend"]])) == 3
+    with pytest.raises(ValueError, match="stress and stress × weekend are too similar with 14 weekends"):
+        get("model_fit").run(replace(ctx, inputs=inputs, params={"y": y.name, "terms": terms}))
+
+
+def test_rejects_sparse_regime_interaction(context):
+    ctx = sample(context)
+    regime = ctx.inputs["regime"].copy()
+    regime.iloc[2:] = "calm"
+    regime.iloc[:2] = "stressed"
+    with pytest.raises(ValueError, match=r"Only 2 of \d+ observations are stressed"):
+        get("model_fit").run(replace(ctx, inputs={**ctx.inputs, "regime": regime}))
+
+
 def test_recorded_fixture_wire_shape_and_reference():
     path = Path(__file__).resolve().parents[3] / "contracts/fixtures/study_model_fit.json"
     result = StudyResult.model_validate_json(path.read_text(encoding="utf-8"))

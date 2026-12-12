@@ -29,15 +29,20 @@ def live_client(monkeypatch):
         get_study_evaluator().clear_cache()
 
 
-def test_post_model_fit_computes_recorded_nvda_model_in_live_mode(live_client):
-    response = live_client.post("/studies/run", json={
+def test_post_model_fit_refuses_sparse_nvda_regime_and_fits_without_it(live_client):
+    request = {
         "studyId": "model_fit",
         "params": {"y": "nvda_monday_gap", "terms": json.dumps([
             {"id": "weekend", "label": "NVDAx weekend move"},
             {"id": "stress_weekend", "role": "interaction", "inputs": ["weekend", "regime:stressed"]},
         ]), "estimator": "HAC", "hacLags": 3},
         "range": {"from": "2026-09-02", "to": "2026-12-11"},
-    })
+    }
+    response = live_client.post("/studies/run", json=request)
+    assert response.status_code == 400
+    assert "Only 2 of 14 weekends are stressed" in response.json()["error"]["message"]
+    request["params"]["terms"] = [{"id": "weekend", "label": "NVDAx weekend move"}]
+    response = live_client.post("/studies/run", json=request)
     assert response.status_code == 200, response.text
     actual = StudyResult.model_validate(response.json())
     assert actual.payload.kind == "model"
@@ -48,10 +53,7 @@ def test_post_model_fit_computes_recorded_nvda_model_in_live_mode(live_client):
     expected = StudyResult.model_validate_json(fixture_path.read_text(encoding="utf-8"))
     points = actual.payload.series
     assert [point.date for point in points] == [point.date for point in expected.payload.series]
-    assert {"stressed", "normal"} <= {point.regime for point in points}
-    assert all(point.x["stress_weekend"] == (point.x["weekend"] if point.regime == "stressed" else 0)
-               for point in points)
-    reference = sm.OLS([p.y for p in points], [[1, p.x["weekend"], p.x["stress_weekend"]] for p in points]).fit(
+    reference = sm.OLS([p.y for p in points], [[1, p.x["weekend"]] for p in points]).fit(
         cov_type="HAC", cov_kwds={"maxlags": 3, "use_correction": True}, use_t=False,
     )
     np.testing.assert_allclose([c.estimate for c in actual.payload.coefficients], reference.params)

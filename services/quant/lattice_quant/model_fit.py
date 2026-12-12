@@ -20,6 +20,8 @@ from lattice_quant.study_helpers import VERSION
 from lattice_quant.verdicts import adjust_fdr
 
 MIN_OBS = 12
+MIN_REGIME_OBS = 3
+MAX_DESIGN_CONDITION = 10_000
 
 
 def _regime_definition(source: str) -> str:
@@ -27,7 +29,7 @@ def _regime_definition(source: str) -> str:
             "observations and the latest filtered state. Stressed is the highest-variance state.")
 
 
-def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list[ModelTerm]]:
+def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list[ModelTerm], set[str]]:
     y_key = str(ctx.params.get("y", "y"))
     selection = ctx.params.get("regime", "all")
     if selection not in ("all", "calm", "stressed"):
@@ -76,6 +78,7 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
             states = pre_period_regimes(ctx.inputs[source_key], cutoffs)
     design = pd.DataFrame(index=frame.index)
     definitions = []
+    required_states = set()
     for item in terms:
         if isinstance(item, str):
             item = {"id": item}
@@ -95,6 +98,7 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
             if state not in STATES or ("regime" not in ctx.inputs and source_key is None):
                 raise ValueError("regime terms require a state and aligned regime labels")
             column = states.eq(state).astype(float)
+            required_states.add(state)
         elif role == "interaction":
             parts = item.get("inputs")
             if not isinstance(parts, list) or len(parts) < 2:
@@ -106,6 +110,7 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
                     if state not in STATES or ("regime" not in ctx.inputs and source_key is None):
                         raise ValueError("regime interactions require valid states and regime inputs")
                     column *= states.eq(state).astype(float)
+                    required_states.add(state)
                 elif part in design:
                     column *= design[part]
                 elif part in frame and part != y_key:
@@ -121,7 +126,32 @@ def _design(ctx: ModelContext) -> tuple[pd.Series, pd.DataFrame, pd.Series, list
         frame, design, states = frame.loc[keep], design.loc[keep], states.loc[keep]
     if not np.isfinite(design.to_numpy()).all():
         raise ValueError("regressor terms must be finite")
-    return frame[y_key], design, states, definitions
+    return frame[y_key], design, states, definitions, required_states
+
+
+def _check_design(terms: pd.DataFrame, labels: pd.Series, definitions: list[ModelTerm],
+                  required_states: set[str], sample_unit: str) -> None:
+    n = len(terms)
+    names = [term.label for term in definitions]
+    values = terms.to_numpy()
+    centered = values - values.mean(axis=0)
+    scale = np.linalg.norm(centered, axis=0)
+    constant = np.flatnonzero(np.ptp(values, axis=0) == 0)
+    if len(constant):
+        raise ValueError(f"{names[constant[0]]} is constant across {n} {sample_unit}, making the model singular")
+    # Center and scale each term so changing measurement units does not change this check.
+    normalized = np.column_stack([np.ones(n) / np.sqrt(n), centered / scale])
+    _, singular_values, directions = np.linalg.svd(normalized, full_matrices=False)
+    rank = np.count_nonzero(singular_values > singular_values[0] * max(normalized.shape) * np.finfo(float).eps)
+    if rank < normalized.shape[1] or singular_values[0] > MAX_DESIGN_CONDITION * singular_values[-1]:
+        weakest = np.abs(directions[-1, 1:])
+        involved = [name for name, weight in zip(names, weakest, strict=True) if weight > 0.1 * weakest.max()]
+        raise ValueError(f"{' and '.join(involved)} are too similar with {n} {sample_unit}")
+    for state in sorted(required_states):
+        count = int(labels.eq(state).sum())
+        if min(count, n - count) < MIN_REGIME_OBS:
+            raise ValueError(f"Only {count} of {n} {sample_unit} are {state}; the model needs at least "
+                             f"{MIN_REGIME_OBS} {sample_unit} in and outside that regime")
 
 
 def _fit(y: np.ndarray, design: np.ndarray, estimator: str, lags: int):
@@ -160,7 +190,7 @@ def _comparison(y: np.ndarray, design: np.ndarray, terms: list[ModelTerm],
 
 
 def run(ctx: ModelContext) -> StudyResult:
-    target, terms, labels, definitions = _design(ctx)
+    target, terms, labels, definitions, required_states = _design(ctx)
     estimator = str(ctx.params.get("estimator", "OLS")).upper()
     if estimator not in ("OLS", "HAC"):
         raise ValueError("estimator must be OLS or HAC")
@@ -174,8 +204,8 @@ def run(ctx: ModelContext) -> StudyResult:
     minimum = max(MIN_OBS, k + 5, lags + 1)
     if n < minimum:
         raise ValueError(f"insufficient_data: model_fit needs at least {minimum} selected observations")
-    if np.linalg.matrix_rank(design) < k:
-        raise ValueError("model design is singular; drop redundant terms or dummies constant in this regime")
+    unit = "weekends" if str(target.name).casefold().endswith("monday_gap") else "observations"
+    _check_design(terms, labels, definitions, required_states, unit)
     fit = _fit(y, design, estimator, lags)
     if fit.ssr <= np.finfo(float).eps * (y @ y) or (fit.bse <= 0).any():
         raise ValueError("model_fit requires estimable uncertainty and nonzero residual variance")
@@ -246,7 +276,9 @@ def run(ctx: ModelContext) -> StudyResult:
         verdict=verdict, stats=stats, payload=payload,
         method=MethodInfo(model="model_fit", version=VERSION, formula="y = intercept + X beta + error",
                           assumptions=[
-                              Assumption(name="full rank design", ok=True, detail="Validated on the selected rows."),
+                              Assumption(name="identifiable design", ok=True,
+                                         detail="Checked rank and the condition number of the scaled design. "
+                                         "Regime terms require at least three rows in and outside their regime."),
                               Assumption(name="inference and forecast calibration", ok=False,
                                          detail="Regime filtering uses supplied labels. Lags count retained rows. "
                                          "HAC uses Bartlett weights, small-sample correction and normal inference. "
