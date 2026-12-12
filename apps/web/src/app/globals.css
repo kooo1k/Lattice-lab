@@ -514,3 +514,32 @@ th { color: var(--dim); font-weight: 400; }
 .lab-add { display: flex; gap: 6px; }
 .lab-add select { background: var(--bg); color: var(--text-2); border: 1px solid #2a323c; border-radius: 8px; font: inherit; font-size: 12px; max-width: 150px; }
 .lab-prov { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+/* Wallet (PF-01, PF-10). Purple marks the user's own wallet. */
+.wallet { position: relative; }
+.wallet-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; cursor: pointer;
+  background: transparent; border: 1px solid #3a2f55; color: #cdb8ff; font-size: 12px;
+}
+.wallet-btn:hover { border-color: #b48cff; }
+.wallet-btn.is-connected { background: #1b1528; border-color: #4a3a70; }
+.wallet-btn img { border-radius: 3px; }
+.wallet-signed { font-size: 10px; padding: 0 5px; border-radius: 3px; background: #2c2145; color: #b48cff; }
+.wallet-menu {
+  position: absolute; right: 0; top: 34px; z-index: 60; width: 300px; display: flex; flex-direction: column; gap: 6px; padding: 10px;
+  background: var(--panel); border: 1px solid var(--border-2); border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.wallet-note { color: var(--muted); font-size: 11px; line-height: 1.5; }
+.wallet-addr { color: #cdb8ff; font-size: 11px; overflow-wrap: anywhere; }
+.wallet-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 6px;
+  background: transparent; border: 1px solid #2a323c; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer;
+}
+.wallet-item:has(img) { flex-direction: row; align-items: center; gap: 8px; }
+.wallet-item:hover:not(:disabled) { border-color: #b48cff; }
+.wallet-item:disabled { opacity: 0.6; cursor: default; }
+.wallet-item.primary { background: #1b1528; border-color: #4a3a70; color: #e3d6ff; }
+.wallet-item .small { color: var(--dim); }
+.wallet-empty { font-size: 12px; color: var(--text-2); line-height: 1.5; }
+.wallet-error { font-size: 11px; color: var(--orange-soft); min-height: 0; }
+.wallet-error:empty { display: none; }

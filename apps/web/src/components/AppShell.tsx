@@ -9,6 +9,7 @@ import { api, describeError } from '@/lib/api';
 import { anySample, hasCoinGecko, latestAsOf, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
 import { formatClock } from '@/lib/time';
 import { useProvenance } from './ProvenanceProvider';
+import { WalletButton } from './WalletButton';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 function Logo() {
@@ -142,6 +143,7 @@ export function AppShell({
         <div className="header-right">
           <SourcesStatus />
           <SampleBadge />
+          <WalletButton />
         </div>
       </header>
       <div className="shell-body">{children}</div>

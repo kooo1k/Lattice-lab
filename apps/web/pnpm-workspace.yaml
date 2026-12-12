@@ -1,0 +1,8 @@
+# Single package. pnpm 9 (CI) needs a packages field once this file exists.
+packages:
+  - '.'
+
+# Optional native speed-ups for ws (pulled in by @solana/web3.js); not needed in the browser.
+allowBuilds:
+  bufferutil: false
+  utf-8-validate: false

@@ -106,6 +106,8 @@ export const api = {
   sources: () => request<SourceHealth[]>('/sources'),
   parseHypothesis: (claim: string) =>
     request<HypothesisSpec>('/hypothesis/parse', { method: 'POST', body: JSON.stringify({ claim }) }),
+  authSolana: (body: { wallet: string; message: string; signature: string }) =>
+    request<{ token: string }>('/auth/solana', { method: 'POST', body: JSON.stringify(body) }),
   runHypothesis: (spec: HypothesisSpec) =>
     request<HypothesisResult>('/hypothesis/run', { method: 'POST', body: JSON.stringify(spec) }),
 };
