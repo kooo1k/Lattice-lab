@@ -125,6 +125,12 @@ def run_hypothesis(body: dict[str, Any]):
     return fixture("hypothesis_result")
 
 
+@app.get("/portfolio/{wallet}")
+def portfolio(wallet: str):
+    result = get_provider().get_portfolio(wallet)
+    return result.model_dump(by_alias=True, mode="json")
+
+
 def _parse_optional_nonneg_float(raw: str | None, name: str) -> float | None:
     if raw is None or not raw.strip():
         return None

@@ -5,7 +5,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from typing import get_args
 
-from lattice_contracts.models import FieldName, Freq, Instrument, Series, StudyResult
+from lattice_contracts.models import FieldName, Freq, Instrument, Portfolio, Series, StudyResult
 from lattice_data.adapters.base import Adapter
 from lattice_data.adapters.coingecko import CoinGeckoAdapter
 from lattice_data.adapters.fred import FredAdapter
@@ -256,6 +256,23 @@ class DataProvider:
             exclude_honeypots=exclude_honeypots,
             quote_token_preset=quote_token_preset,
         )
+
+    def get_portfolio(self, wallet: str) -> Portfolio:
+        """Load wallet holdings as a Portfolio priced via CoinGecko onchain (PF-02)."""
+        cg = self.coingecko_adapter()
+        try:
+            portfolio = cg.fetch_portfolio(wallet, networks="solana")
+        except ValueError as exc:
+            raise ApiError(400, "invalid_wallet", str(exc)) from exc
+        except CoinGeckoAPIError as exc:
+            status = 404 if exc.status_code == 404 else 502
+            raise ApiError(status, "upstream_error", str(exc)) from exc
+
+        if self._fixture_mode:
+            portfolio = portfolio.model_copy(deep=True)
+            for prov in portfolio.provenance:
+                prov.sample = True
+        return portfolio
 
 
 _PROVIDERS: dict[bool, DataProvider] = {}

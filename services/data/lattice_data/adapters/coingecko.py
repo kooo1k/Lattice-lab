@@ -12,6 +12,7 @@ from lattice_contracts.models import (
     Instrument,
     InstrumentIds,
     Point,
+    Portfolio,
     Provenance,
     Series,
     SourceHealth,
@@ -58,6 +59,8 @@ from lattice_data.wallets import (
     WalletPnLSnapshot,
     WalletTrade,
     WalletTransfer,
+    build_wallet_portfolio,
+    fetch_onchain_token_prices,
     fetch_wallet_holdings,
     fetch_wallet_pnl,
     fetch_wallet_trades,
@@ -470,6 +473,24 @@ class CoinGeckoAdapter(Adapter):
     ) -> tuple[list[WalletTransfer], Provenance]:
         """Fetch recent on-chain token transfers for a wallet via CoinGecko (DA-26)."""
         return fetch_wallet_transfers(self._client, wallet, network=network, page=page)
+
+    def fetch_onchain_token_prices(
+        self,
+        addresses: list[str] | tuple[str, ...],
+        *,
+        network: str = "solana",
+    ) -> tuple[dict[str, float], list[Provenance]]:
+        """Fetch USD prices for SPL token mints via CoinGecko Onchain (PF-02)."""
+        return fetch_onchain_token_prices(self._client, addresses, network=network)
+
+    def fetch_portfolio(
+        self,
+        wallet: str,
+        *,
+        networks: str = "solana",
+    ) -> Portfolio:
+        """Load wallet holdings as a Portfolio priced via CoinGecko onchain (PF-02)."""
+        return build_wallet_portfolio(self._client, wallet, networks=networks)
 
     def fetch_coin_2y_daily(
         self,

@@ -1,12 +1,13 @@
-"""CoinGecko Onchain Wallet endpoints: holdings, PnL, trades, and transfers (DA-26)."""
+"""CoinGecko Onchain Wallet endpoints and Portfolio pricing (DA-26, PF-02)."""
 from __future__ import annotations
 
 import math
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from lattice_contracts.models import Provenance
+from lattice_contracts.models import Holding, Portfolio, Provenance
 
 from lattice_data.categories import (
     USDC_SOLANA_MINT,
@@ -516,3 +517,169 @@ def fetch_wallet_transfers(
         sample=False,
     )
     return transfers, prov
+
+
+_MULTI_TOKEN_BATCH_SIZE = 30
+
+
+def fetch_onchain_token_prices(
+    client: CoinGeckoClient,
+    addresses: Sequence[str],
+    *,
+    network: str = "solana",
+) -> tuple[dict[str, float], list[Provenance]]:
+    """Fetch USD prices for SPL token mints via CoinGecko Onchain `/tokens/multi` (PF-02)."""
+    net = network.strip().lower() or "solana"
+    seen: set[str] = set()
+    ordered_addrs: list[str] = []
+    include_native_alias = False
+    for raw in addresses:
+        addr = raw.strip()
+        if not addr:
+            continue
+        if addr == NATIVE_SOL_ADDRESS:
+            include_native_alias = True
+            addr = WSOL_MINT
+        if addr not in seen:
+            seen.add(addr)
+            ordered_addrs.append(addr)
+
+    if not ordered_addrs:
+        return {}, []
+
+    prices: dict[str, float] = {}
+    provs: list[Provenance] = []
+    template = "/onchain/networks/{network}/tokens/multi/{addresses}"
+
+    for start_idx in range(0, len(ordered_addrs), _MULTI_TOKEN_BATCH_SIZE):
+        chunk = ordered_addrs[start_idx : start_idx + _MULTI_TOKEN_BATCH_SIZE]
+        joined = ",".join(chunk)
+        resp = client.get_with_meta(
+            f"/onchain/networks/{net}/tokens/multi/{joined}",
+            endpoint_template=template,
+        )
+        payload = resp.data if isinstance(resp.data, dict) else {}
+        rows = payload.get("data") if isinstance(payload.get("data"), list) else []
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            attrs = item.get("attributes") if isinstance(item.get("attributes"), dict) else {}
+            mint = str(attrs.get("address") or "").strip()
+            p_usd = _parse_float(attrs.get("price_usd"))
+            if mint and p_usd is not None and p_usd > 0.0:
+                prices[mint] = p_usd
+        provs.append(
+            Provenance(
+                source="coingecko",
+                endpoint=template,
+                fetched_at=resp.fetched_at,
+                as_of=resp.fetched_at,
+                cleaning=[],
+                sample=False,
+            )
+        )
+
+    if include_native_alias and WSOL_MINT in prices:
+        prices[NATIVE_SOL_ADDRESS] = prices[WSOL_MINT]
+
+    return prices, provs
+
+
+def build_wallet_portfolio(
+    client: CoinGeckoClient,
+    wallet: str,
+    *,
+    networks: str = "solana",
+) -> Portfolio:
+    """Load wallet holdings and price them as a contract-valid `Portfolio` via CoinGecko onchain (PF-02)."""
+    snapshot = fetch_wallet_holdings(client, wallet, networks=networks)
+    nonzero = [b for b in snapshot.balances if b.amount > 0.0]
+
+    unpriced_mints = [
+        b.address
+        for b in nonzero
+        if (b.price_usd is None or b.price_usd <= 0.0) and b.address
+    ]
+    fallback_prices: dict[str, float] = {}
+    provenances: list[Provenance] = [snapshot.provenance]
+    if unpriced_mints:
+        fallback_prices, extra_provs = fetch_onchain_token_prices(
+            client,
+            unpriced_mints,
+            network="solana",
+        )
+        provenances.extend(extra_provs)
+
+    # Aggregate balances sharing the same canonical instrument_id (e.g. native SOL + WSOL)
+    aggregated: dict[str, dict[str, Any]] = {}
+    for bal in nonzero:
+        unit_price = (
+            bal.price_usd
+            if bal.price_usd is not None and bal.price_usd > 0.0
+            else fallback_prices.get(bal.address)
+        )
+        if bal.value_usd is not None and bal.value_usd >= 0.0 and bal.price_usd and bal.price_usd > 0.0:
+            item_val: float | None = bal.value_usd
+            is_priced = True
+        elif unit_price is not None and unit_price > 0.0:
+            item_val = bal.amount * unit_price
+            is_priced = True
+        else:
+            item_val = None
+            is_priced = False
+
+        bucket = aggregated.get(bal.instrument_id)
+        if bucket is None:
+            aggregated[bal.instrument_id] = {
+                "instrument_id": bal.instrument_id,
+                "symbol": "SOL" if bal.instrument_id == "sol" else bal.symbol,
+                "amount": bal.amount,
+                "value_usd": item_val,
+                "priced": is_priced,
+                "unit_price": unit_price,
+            }
+        else:
+            bucket["amount"] += bal.amount
+            effective_price = unit_price or bucket["unit_price"]
+            if bucket["unit_price"] is None and unit_price is not None:
+                bucket["unit_price"] = unit_price
+            if is_priced and item_val is not None and bucket["priced"] and bucket["value_usd"] is not None:
+                bucket["value_usd"] += item_val
+            elif effective_price is not None and effective_price > 0.0:
+                bucket["value_usd"] = bucket["amount"] * effective_price
+                bucket["priced"] = True
+
+    holdings: list[Holding] = [
+        Holding(
+            instrument_id=entry["instrument_id"],
+            symbol=entry["symbol"],
+            amount=float(entry["amount"]),
+            value_usd=(
+                round(float(entry["value_usd"]), 8)
+                if entry["priced"] and entry["value_usd"] is not None
+                else None
+            ),
+            priced=bool(entry["priced"]),
+        )
+        for entry in aggregated.values()
+    ]
+    holdings.sort(
+        key=lambda h: (
+            0 if h.priced else 1,
+            -(h.value_usd if h.value_usd is not None else 0.0),
+            -h.amount,
+            h.instrument_id,
+        )
+    )
+
+    total_usd = round(
+        sum(h.value_usd for h in holdings if h.priced and h.value_usd is not None),
+        8,
+    )
+    return Portfolio(
+        wallet=snapshot.wallet,
+        holdings=holdings,
+        total_usd=total_usd,
+        provenance=provenances,
+    )
+
