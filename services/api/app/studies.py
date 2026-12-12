@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import threading
 from concurrent.futures import Future
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -221,6 +221,15 @@ class StudyEvaluator:
         start_dt = parse_query_timestamp(from_str, is_end=False)
         end_dt = parse_query_timestamp(to_str, is_end=True)
         assert start_dt is not None and end_dt is not None
+        # Match default browser lookbacks to the UTC cutoffs warmed at startup.
+        duration = end_dt - start_dt
+        default_days = {"weekend_gap": 365, "model_fit": 365, "compass": 730}.get(study_id)
+        midnight = end_dt == end_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+        if default_days and duration == timedelta(days=default_days) and (midnight or study_id == "weekend_gap"):
+            day = provider.as_of().astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+            today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+            if end_dt.date() in {day.date(), today.date()}:
+                start_dt, end_dt = day - duration, day
         start_dt, end_dt = provider.snapshot_range(start_dt, end_dt)
         if start_dt > end_dt:
             raise ApiError(
@@ -317,6 +326,11 @@ class StudyEvaluator:
             raise ApiError(400, "invalid_params", "Field 'params' must be an object")
 
         resolved: dict[str, Any] = dict(raw_params)
+        if model.definition.id == "model_fit" and isinstance(resolved.get("terms"), str):
+            try:
+                resolved["terms"] = json.loads(resolved["terms"])
+            except ValueError as exc:
+                raise ApiError(400, "invalid_params", "terms must be a JSON list") from exc
         if model.definition.id in _WEEKEND_HOURLY_STUDY_IDS and not resolved.get("asset"):
             resolved["asset"] = resolved.get("x") or resolved.get("y") or "nvdax"
         for inp in model.definition.inputs:

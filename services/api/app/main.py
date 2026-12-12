@@ -6,25 +6,43 @@ and live mode (LATTICE_FIXTURES=0) backed by live source adapters.
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import json
+import logging
 import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.provider import ApiError, get_provider, is_fixture_mode, is_snapshot_mode
 from app.auth import router as auth_router
+from app.demo import demo_requests, warm_demo
 from app.hypotheses import router as hypotheses_router
 from app.source_calls import source_feed
 from app.studies import catalogue_definitions, get_study_evaluator
 
 FIX = Path(__file__).resolve().parents[3] / "contracts" / "fixtures"
 
-app = FastAPI(title="Lattice API", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    try:
+        provider = get_provider()
+        if provider.fixture_mode or provider.snapshot_at or all(
+            os.getenv(key) for key in ("COINGECKO_API_KEY", "FRED_API_KEY")
+        ):
+            await run_in_threadpool(warm_demo, provider, get_study_evaluator())
+    except ApiError as exc:
+        logging.getLogger(__name__).warning("Demo warmup unavailable (%s): %s", exc.code, exc.message)
+    yield
+
+
+app = FastAPI(title="Lattice API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
@@ -125,6 +143,11 @@ def series(
 def studies():
     defs = catalogue_definitions(fixture_mode=is_fixture_mode(), fixtures_dir=FIX)
     return [d.model_dump(by_alias=True, mode="json") for d in defs]
+
+
+@app.get("/demo/studies")
+def default_demo_studies():
+    return demo_requests(get_provider())
 
 
 @app.post("/studies/run")
