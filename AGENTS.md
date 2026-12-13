@@ -13,9 +13,7 @@ Read these before writing code:
 | Area | Owner |
 | --- | --- |
 | `apps/web/` | Frontend agent (Claude Code) |
-| `services/quant/` | Quant agent (Codex) |
-| In `services/api/app/`: `model_inputs.py`, `compass_inputs.py`, `actions.py`, `auth.py`, `hypotheses.py`, `source_calls.py`, `pool_inputs.py` and their tests | Quant agent (Codex) |
-| `services/data/` and the rest of `services/api/` | Data agent (Gemini) |
+| `services/quant/`, `services/api/` (including shared API files), and `services/data/` | Quant agent (Codex) |
 | `contracts/`, root files, `docs/`, CI, deploy config | Lead (the owner) |
 
 - Edit only what you own. If a file you don't own blocks you, describe the change in your report instead of editing it.
