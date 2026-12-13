@@ -10,13 +10,13 @@ const reg = buildRegistry(defs);
 
 describe('workspace switcher (BL-10)', () => {
   it('always lists the built-ins first, then your own; junk entries are skipped', () => {
-    expect(parseIndex(null).map((e) => e.id)).toEqual(['macro', 'weekend', 'onchain']);
-    expect(parseIndex('not json').map((e) => e.id)).toEqual(['macro', 'weekend', 'onchain']);
+    expect(parseIndex(null).map((e) => e.id)).toEqual(['weekend', 'macro', 'onchain']);
+    expect(parseIndex('not json').map((e) => e.id)).toEqual(['weekend', 'macro', 'onchain']);
     const raw = JSON.stringify([{ id: 'eth-desk', name: ' ETH desk ' }, { id: 'macro', name: 'Rates' }, { id: 'BAD ID' }, { id: 'eth-desk', name: 'dup' }, 7]);
     const list = parseIndex(raw);
     expect(list.map((e) => [e.id, e.name, e.builtin])).toEqual([
-      ['macro', 'Rates', true],
       ['weekend', 'Weekend gap', true],
+      ['macro', 'Rates', true],
       ['onchain', 'On-chain Solana', true],
       ['eth-desk', 'ETH desk', false],
     ]);

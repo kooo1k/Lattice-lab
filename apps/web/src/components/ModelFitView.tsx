@@ -33,9 +33,10 @@ import { barWidth, collides, largestOutliers, marks, placeLabels, textWidth } fr
 import { inputPanes } from '@/lib/modelFit';
 import { modelUnits, UNIT_SUFFIX } from '@/lib/units';
 import { formatDay } from '@/lib/time';
+import { V4 } from '@/lib/theme';
 import type { CenterView } from '@/lib/workspace';
 
-const C = { x: '#5aa9ff', y: '#ffb547', fit: '#5aa9ff', resid: '#8fa3bf', beta: '#b794f6', out: '#f87171' };
+const C = { x: V4.barPos, y: V4.outcome, fit: V4.fit, resid: V4.residual, beta: V4.fit, out: V4.copper };
 
 function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { w: number; h: number }] {
   const ref = useRef<T>(null);

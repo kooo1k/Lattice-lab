@@ -37,21 +37,21 @@ export interface SelectedRange {
 type DrawTarget = Parameters<IPrimitivePaneRenderer['draw']>[0];
 
 const C = {
-  bg: '#0b0e12',
-  grid: '#181d25',
-  border: '#222933',
-  text: '#a3acba',
-  crosshair: '#a3acba',
-  select: 'rgba(90, 169, 255,0.09)',
-  selectEdge: 'rgba(90, 169, 255,0.6)',
-  brk: '#ffb547',
-  event: '#a3acba',
+  bg: '#ffffff',
+  grid: '#eef0ed',
+  border: '#dfe3dd',
+  text: '#737d77',
+  crosshair: '#31443c',
+  select: 'rgba(40, 93, 76, 0.08)',
+  selectEdge: 'rgba(40, 93, 76, 0.6)',
+  brk: '#a36630',
+  event: '#737d77',
   regime: {
-    calm: 'rgba(52, 211, 153,0.07)',
+    calm: 'rgba(44, 117, 90, 0.05)',
     normal: 'rgba(0,0,0,0)',
-    stressed: 'rgba(255, 181, 71,0.11)',
+    stressed: 'rgba(183, 122, 61, 0.1)',
   } as Record<string, string>,
-  regimeLabel: { calm: '#6ee7b7', normal: '#7d8798', stressed: '#ffcb7a' } as Record<string, string>,
+  regimeLabel: { calm: '#1f624d', normal: '#737d77', stressed: '#87551f' } as Record<string, string>,
 };
 
 const ts = (t: Sec) => t as UTCTimestamp;
@@ -290,13 +290,13 @@ export function StackedChart({
         fontSize: 11,
         // No logo on the plot; the status bar credits TradingView Lightweight Charts with a link.
         attributionLogo: false,
-        panes: { separatorColor: C.border, separatorHoverColor: '#2c3440', enableResize: true },
+        panes: { separatorColor: C.border, separatorHoverColor: '#d5dad5', enableResize: true },
       },
       grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: C.crosshair, width: 1, style: LineStyle.Solid, labelBackgroundColor: '#a3acba' },
-        horzLine: { color: '#2c3440', labelBackgroundColor: '#20262f' },
+        vertLine: { color: C.crosshair, width: 1, style: LineStyle.Solid, labelBackgroundColor: '#31443c' },
+        horzLine: { color: '#d5dad5', labelBackgroundColor: '#31443c' },
       },
       rightPriceScale: { borderColor: C.border, minimumWidth: 64 },
       leftPriceScale: { borderColor: C.border, visible: false },
@@ -360,7 +360,7 @@ export function StackedChart({
           for (const r of pane.refLines) {
             series.createPriceLine({
               price: r.value,
-              color: '#3a4350',
+              color: '#c3cac4',
               lineWidth: 1,
               lineStyle: LineStyle.Dashed,
               axisLabelVisible: false,

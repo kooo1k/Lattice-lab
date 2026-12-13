@@ -31,8 +31,8 @@ export const WEEKEND_ITEMS: readonly DefaultItem[] = [
 export const BLANK_ITEMS: readonly DefaultItem[] = [{ source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' }];
 
 export const BUILTIN: readonly WorkspaceEntry[] = [
-  { id: 'macro', name: 'Macro liquidity', builtin: true },
   { id: 'weekend', name: 'Weekend gap', builtin: true },
+  { id: 'macro', name: 'Macro liquidity', builtin: true },
   { id: 'onchain', name: 'On-chain Solana', builtin: true },
 ];
 interface StarterSpec {

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { StudyResult } from '@contracts';
+import { termColor, Y_COLOR } from './model';
 import {
   checkResult,
   checkStat,
@@ -112,8 +113,8 @@ describe('model fit', () => {
       ['pct', ['Monday gap', 'A', 'C']],
       ['bp', ['B']],
     ]);
-    expect(panes[0].series.map((s) => s.color)).toEqual(['#ffb547', '#5aa9ff', '#34d399']);
-    expect(panes[1].series[0].color).toBe('#b794f6');
+    expect(panes[0].series.map((s) => s.color)).toEqual([Y_COLOR, termColor(0), termColor(2)]);
+    expect(panes[1].series[0].color).toBe(termColor(1));
     expect(inputPanes(p, { y: 'raw', x: units.x }, 'Y').flatMap((g) => g.series.map((s) => s.key))).toEqual(['a', 'c', 'b']);
   });
 });

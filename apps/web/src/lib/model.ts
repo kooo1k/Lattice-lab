@@ -1,10 +1,11 @@
 // The workbench model (v2 toolbar): y ~ terms, plus the estimation and regime settings, read from and written to the
 // workspace's items. Nothing here is a statistic: these are the settings the API runs studies with.
 import type { ItemRef } from './workspace';
+import { CATEGORICAL, V4 } from './theme';
 
 /** Colour per model slot: y orange, then blue, purple, green (validated categorical order). */
-export const TERM_COLORS = ['#5aa9ff', '#b794f6', '#34d399', '#8fa3bf'] as const;
-export const Y_COLOR = '#ffb547';
+export const TERM_COLORS = [V4.barPos, CATEGORICAL[2], CATEGORICAL[3], V4.grey] as const;
+export const Y_COLOR = V4.outcome;
 
 export function termColor(i: number): string {
   return TERM_COLORS[Math.min(i, TERM_COLORS.length - 1)];

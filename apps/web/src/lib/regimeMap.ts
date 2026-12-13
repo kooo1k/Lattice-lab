@@ -2,6 +2,7 @@
 // yield (y), both with 95% intervals and BH q values, from the API's single compass study (the whole universe, three
 // windows, today and 15 and 30 days back). The browser picks rows, places them, labels quadrants and formats.
 import type { AssetClass, Instrument, Iso, StudyResult } from '@contracts';
+import { CATEGORICAL } from './theme';
 
 export interface Edge {
   value: number;
@@ -130,10 +131,10 @@ export const CLASS_FILTERS: { id: AssetClass | 'all'; label: string }[] = [
   { id: 'tokenized_commodity', label: 'Gold' },
 ];
 export const CLASS_COLOR: Partial<Record<AssetClass, string>> = {
-  crypto: '#5aa9ff',
-  solana_token: '#b794f6',
-  tokenized_stock: '#34d399',
-  tokenized_commodity: '#ffb547',
+  crypto: CATEGORICAL[0],
+  solana_token: CATEGORICAL[3],
+  tokenized_stock: CATEGORICAL[2],
+  tokenized_commodity: CATEGORICAL[1],
 };
 
 /** Assets the regime map places: crypto, Solana tokens, tokenized stocks and gold. */

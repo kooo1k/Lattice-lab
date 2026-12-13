@@ -2,6 +2,7 @@
 // Pure data in, pure data out: the chart component only draws what this returns.
 import type { OverlayPayload, PaneLine, PanePayload, Point, Provenance, Series } from '@contracts';
 import type { Cadence } from './freshness';
+import { CATEGORICAL } from './theme';
 import { isoToSec, type Sec } from './time';
 
 export interface ChartPoint {
@@ -72,8 +73,8 @@ export interface OverlaySource {
   provenance?: Provenance[];
 }
 
-export const PRIMARY_COLORS = ['#5aa9ff', '#e6eaf0', '#8cc4ff', '#34d399', '#a3acba'];
-export const COMPARE_COLOR = '#ffcb7a';
+export const PRIMARY_COLORS = [CATEGORICAL[0], CATEGORICAL[2], CATEGORICAL[3], '#6f7f78', '#8a948f'];
+export const COMPARE_COLOR = CATEGORICAL[1];
 
 /** Ascending, unique times, finite values only (Lightweight Charts rejects anything else). Last value wins on duplicate times. */
 export function toPoints(points: readonly Point[] | null | undefined): ChartPoint[] {

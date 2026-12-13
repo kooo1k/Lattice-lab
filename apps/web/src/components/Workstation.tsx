@@ -58,7 +58,7 @@ function itemRange(item: ItemRef, selection: SelectedRange | null): Range {
   return DEFAULT_RANGE;
 }
 
-export function Workstation({ workspaceId = 'macro' }: { workspaceId?: string }) {
+export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string }) {
   const [registry, setRegistry] = useState<Load<Registry>>({ status: 'loading' });
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [instrumentsError, setInstrumentsError] = useState<string | null>(null);

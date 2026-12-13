@@ -1,46 +1,59 @@
 'use client';
 
-// App shell (UI-02, v2 design): one screen, no page scroll. Header with workspace and page tabs, the command bar,
-// a two-instrument ticker, live status, the Sample badge and the wallet; a status bar with sources, last refresh,
-// API calls and freshness. Panels inside scroll on their own.
-import type { Instrument, SourceHealth } from '@contracts';
+// App shell (UI-02, v4 design): the page scrolls. A header with the logo, the page navigation, the search and
+// command bar, live status, the Sample badge and the wallet; on workspace pages a second row with the workspace tabs
+// and the data credit. A footer with sources, last refresh, API calls and freshness, and the chart library credit.
+import type { SourceHealth } from '@contracts';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api, describeError } from '@/lib/api';
-import { provenanceTitle, staleItems } from '@/lib/freshness';
+import { staleItems } from '@/lib/freshness';
 import { anySample, feedLabel, hasCoinGecko, plainError, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
-import { tickerQuote, type TickerQuote } from '@/lib/ticker';
-import { formatClock, lastDays } from '@/lib/time';
+import { formatClock } from '@/lib/time';
 import { ApiCallsButton } from './ApiCallsPanel';
-import { useProvenance, useProvenanceUsage, useReportProvenance } from './ProvenanceProvider';
+import { useProvenance, useProvenanceUsage } from './ProvenanceProvider';
 import { WalletButton } from './WalletButton';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 function Logo() {
   return (
     <Link href="/" className="logo" aria-label="Lattice home">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" strokeWidth="1.8" aria-hidden="true">
-        <path d="M4 4h16v16H4z" />
-        <path d="M4 12h16M12 4v16" />
-      </svg>
+      <span className="logo-mark" aria-hidden="true">
+        L
+      </span>
       Lattice
     </Link>
   );
 }
 
-/** Pages that sit beside the workspaces in the header. */
-const PAGES = [
+/** The page navigation, in the design's order. Workstation covers every workspace except On-chain. */
+export const NAV = [
+  { href: '/app', label: 'Workstation' },
+  { href: '/backtest', label: 'Backtest' },
+  { href: '/ledger', label: 'Ledger' },
+  { href: '/notebook', label: 'Notebook' },
+  { href: '/lab', label: 'Lab' },
   { href: '/app/regime-map', label: 'Regime map' },
-  { href: '/lab', label: 'Hypothesis lab' },
+  { href: '/app/onchain', label: 'On-chain' },
+  { href: '/sources', label: 'Sources' },
 ] as const;
 
-function PageTabs() {
-  const path = usePathname();
+/** Which navigation entry a path belongs to. */
+export function navFor(path: string): string | null {
+  if (path === '/app/regime-map' || path.startsWith('/app/regime-map/')) return '/app/regime-map';
+  if (path === '/app/onchain') return '/app/onchain';
+  if (path === '/app' || path.startsWith('/app/')) return '/app';
+  const hit = NAV.find((n) => path === n.href || path.startsWith(`${n.href}/`));
+  return hit ? hit.href : null;
+}
+
+function PageNav() {
+  const current = navFor(usePathname() ?? '');
   return (
-    <nav aria-label="Pages" className="page-tabs">
-      {PAGES.map((p) => (
-        <Link key={p.href} href={p.href} className="tab-btn" aria-current={path === p.href ? 'page' : undefined}>
+    <nav aria-label="Pages" className="page-nav">
+      {NAV.map((p) => (
+        <Link key={p.href} href={p.href} className="nav-link" aria-current={current === p.href ? 'page' : undefined}>
           {p.label}
         </Link>
       ))}
@@ -55,59 +68,8 @@ function CommandBarPlaceholder() {
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="cmd-icon">
         <path d="M5 12h14M13 6l6 6-6 6" />
       </svg>
-      <input aria-label="Command bar" placeholder="Commands work inside a workspace" disabled />
+      <input aria-label="Command bar" placeholder="Search series or commands in a workspace" disabled />
     </label>
-  );
-}
-
-// ---------- ticker ----------
-
-const TICKER_IDS = ['nvdax', 'us10y_real'];
-
-function useTicker(): TickerQuote[] {
-  const [quotes, setQuotes] = useState<TickerQuote[]>([]);
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      try {
-        const instruments: Instrument[] = await api.instruments();
-        const wanted = TICKER_IDS.map((id) => instruments.find((i) => i.id === id)).filter((i): i is Instrument => !!i);
-        const range = lastDays(14);
-        const out = await Promise.all(
-          wanted.map(async (inst) => {
-            const field = inst.calendar === 'release' ? 'level' : 'price';
-            const [series] = await api.series({ ids: [inst.id], field, freq: '1d', ...range });
-            return series ? tickerQuote(inst, series) : null;
-          }),
-        );
-        if (alive) setQuotes(out.filter((q): q is TickerQuote => q != null));
-      } catch {
-        if (alive) setQuotes([]);
-      }
-    };
-    void load();
-    const id = setInterval(load, 5 * 60_000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, []);
-  return quotes;
-}
-
-function Ticker() {
-  const quotes = useTicker();
-  const groups = useMemo(() => quotes.map((q) => ({ usedBy: `Header · ${q.symbol}`, provenance: [q.provenance] })), [quotes]);
-  useReportProvenance('header-ticker', groups);
-  return (
-    <>
-      {quotes.map((q) => (
-        <span key={q.symbol} className="tick" title={provenanceTitle([q.provenance])}>
-          <span className="tick-sym">{q.symbol}</span> <span className="tick-val">{q.value}</span>
-          {q.change && <span className={`tick-chg ${q.change.dir}`}> {q.change.text}</span>}
-        </span>
-      ))}
-    </>
   );
 }
 
@@ -226,34 +188,49 @@ function StaleSummary() {
 export function AppShell({
   workspace,
   commandBar,
-  scroll = false,
   children,
 }: {
   workspace?: string;
   commandBar?: ReactNode;
-  /** The page scrolls as one (the workstation); otherwise the shell fits the window and panels scroll inside. */
+  /** Kept for callers; every v4 page scrolls as one. */
   scroll?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className={scroll ? 'shell shell-scroll' : 'shell'}>
+    <div className={workspace ? 'shell shell-scroll has-ws' : 'shell shell-scroll'}>
       <header className="header">
-        <Logo />
-        <div className="header-tabs">
-          <WorkspaceSwitcher active={workspace} />
-          <span className="tabs-sep" aria-hidden="true" />
-          <PageTabs />
+        <div className="header-main">
+          <Logo />
+          <PageNav />
+          <div className="header-right">
+            {commandBar ?? <CommandBarPlaceholder />}
+            <LiveStatus />
+            <SampleBadge />
+            <WalletButton />
+          </div>
         </div>
-        {commandBar ?? <CommandBarPlaceholder />}
-        <div className="header-right">
-          <Ticker />
-          <LiveStatus />
-          <SampleBadge />
-          <WalletButton />
-        </div>
+        {workspace && (
+          <div className="header-ws">
+            <WorkspaceSwitcher active={workspace} />
+            <DataCredit />
+          </div>
+        )}
       </header>
       <div className="shell-body">{children}</div>
       <StatusBar />
     </div>
+  );
+}
+
+/** "Data by CoinGecko API" and the last refresh, beside the workspace tabs, whenever CoinGecko data is on screen. */
+function DataCredit() {
+  const provs = useProvenance();
+  if (!hasCoinGecko(provs)) return null;
+  let last: string | null = null;
+  for (const p of provs) if (!last || Date.parse(p.fetchedAt) > Date.parse(last)) last = p.fetchedAt;
+  return (
+    <span className="ws-credit">
+      Data by CoinGecko API{last ? ` · Updated ${formatClock(last)}` : ''}
+    </span>
   );
 }

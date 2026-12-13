@@ -4,31 +4,32 @@ import { marks } from './density';
 import type { LensPayload } from '@contracts';
 import type { Annotation, Data, Layout, LayoutAxis, Shape } from 'plotly.js-dist-min';
 import { fmtNum } from './format';
-/** Categorical slots in fixed order. Validated (dark, on #12161c): CVD and normal-vision separation pass; the brand tokens sit above the lightness band. */
-export const CATEGORICAL = ['#5aa9ff', '#ffb547', '#b794f6', '#34d399'] as const;
+import { CATEGORICAL } from './theme';
+/** Categorical slots in fixed order (see theme.ts). */
+export { CATEGORICAL };
 /** Secondary encoding so identity is never colour alone. */
 export const SYMBOLS = ['circle', 'diamond', 'square', 'triangle-up'] as const;
 /** Known groups keep their colour whatever else is in the payload (colour follows the entity). */
 const NAMED_SLOT: Record<string, number> = { calm: 2, normal: 0, stressed: 1 };
 
-const SURFACE = '#12161c';
-const GRID = '#222933';
-const AXIS = '#2c3440';
-const TEXT = '#a3acba';
-const TEXT_STRONG = '#e6eaf0';
-const MUTED_MARK = '#5c6675';
-const WARN = '#ffb547';
+const SURFACE = '#ffffff';
+const GRID = '#eef0ed';
+const AXIS = '#d5dad5';
+const TEXT = '#5c6862';
+const TEXT_STRONG = '#202a26';
+const MUTED_MARK = '#a7b0aa';
+const WARN = '#a36630';
 /** One-hue sequential ramp for magnitude on a dark surface (low = near surface, high = light). */
 export const SEQUENTIAL: [number, string][] = [
-  [0, '#16304d'],
-  [0.5, '#3477c4'],
-  [1, '#8cc4ff'],
+  [0, '#edf6f2'],
+  [0.5, '#5f9c84'],
+  [1, '#1f4a3c'],
 ];
 /** Diverging: orange (negative) – neutral gray – blue (positive). */
 export const DIVERGING: [number, string][] = [
-  [0, '#ffb547'],
-  [0.5, '#2c3440'],
-  [1, '#5aa9ff'],
+  [0, '#a36630'],
+  [0.5, '#f1f2ef'],
+  [1, '#285d4c'],
 ];
 
 export type Figure =
@@ -57,8 +58,8 @@ function baseLayout(extra: Partial<Layout> = {}): Partial<Layout> {
     plot_bgcolor: 'rgba(0,0,0,0)',
     font: { family: MONO, size: 10, color: TEXT },
     margin: { l: 44, r: 12, t: 8, b: 36 },
-    hoverlabel: { bgcolor: '#20262f', bordercolor: AXIS, font: { color: TEXT_STRONG, family: MONO, size: 11 } },
-    legend: { orientation: 'h', x: 0, y: -0.18, font: { color: '#a3acba', size: 10 } },
+    hoverlabel: { bgcolor: '#ffffff', bordercolor: AXIS, font: { color: TEXT_STRONG, family: MONO, size: 11 } },
+    legend: { orientation: 'h', x: 0, y: -0.18, font: { color: '#5c6862', size: 10 } },
     xaxis: axis(),
     yaxis: axis(),
     ...extra,
@@ -368,14 +369,14 @@ function heatmap(d: Record<string, unknown>): Figure {
         y: L,
         z: faint,
         colorscale: [
-          [0, '#1c222b'],
-          [1, '#1c222b'],
+          [0, '#e9ece8'],
+          [1, '#e9ece8'],
         ],
         showscale: false,
         xgap: 2,
         ygap: 2,
         hovertemplate: '%{y} × %{x}<br>%{z:.2f} (not significant)<extra></extra>',
-        ...(text ? { texttemplate: '%{z:.2f}', textfont: { color: '#7d8798', size: 9 } } : {}),
+        ...(text ? { texttemplate: '%{z:.2f}', textfont: { color: '#737d77', size: 9 } } : {}),
       } as Data,
       {
         type: 'heatmap',
