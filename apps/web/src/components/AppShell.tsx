@@ -1,8 +1,9 @@
 'use client';
 
-// App shell (UI-02, v4 design): the page scrolls. A header with the logo, the page navigation, the search and
-// command bar, live status, the Sample badge and the wallet; on workspace pages a second row with the workspace tabs
-// and the data credit. A footer with sources, last refresh, API calls and freshness, and the chart library credit.
+// App shell (UI-02), as in the Flowstep screens (docs/design/v4): the page scrolls. A top bar with the logo, the page
+// navigation, the search and command bar, live status, the Sample badge, the wallet and the light/dark toggle; on
+// workspace pages a row of workspace tabs with the data credit. A footer with sources, last refresh, API calls and
+// freshness, and the chart library credit.
 import type { SourceHealth } from '@contracts';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -10,7 +11,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api, describeError } from '@/lib/api';
 import { staleItems } from '@/lib/freshness';
 import { anySample, feedLabel, hasCoinGecko, plainError, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
-import { formatClock } from '@/lib/time';
+import { formatClock, formatDay } from '@/lib/time';
+import { setThemeMode, useThemeMode } from '@/lib/themeMode';
 import { ApiCallsButton } from './ApiCallsPanel';
 import { useProvenance, useProvenanceUsage } from './ProvenanceProvider';
 import { WalletButton } from './WalletButton';
@@ -20,19 +22,24 @@ function Logo() {
   return (
     <Link href="/" className="logo" aria-label="Lattice home">
       <span className="logo-mark" aria-hidden="true">
-        L
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <circle cx="6" cy="6" r="2.5" />
+          <circle cx="18" cy="6" r="2.5" />
+          <circle cx="12" cy="18" r="2.5" />
+          <path d="M6 8.5v1.5a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8.5M12 13v2.5" />
+        </svg>
       </span>
       Lattice
     </Link>
   );
 }
 
-/** The page navigation, in the design's order. Workstation covers every workspace except On-chain. */
+/** The page navigation, in the design's order. Workstation covers every workspace except On-chain. The Notebook is
+ * on the roadmap, so its tab is hidden; the Ledger has no tab in the design and sits after Backtest. */
 export const NAV = [
   { href: '/app', label: 'Workstation' },
   { href: '/backtest', label: 'Backtest' },
   { href: '/ledger', label: 'Ledger' },
-  { href: '/notebook', label: 'Notebook' },
   { href: '/lab', label: 'Lab' },
   { href: '/app/regime-map', label: 'Regime map' },
   { href: '/app/onchain', label: 'On-chain' },
@@ -68,7 +75,7 @@ function CommandBarPlaceholder() {
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="cmd-icon">
         <path d="M5 12h14M13 6l6 6-6 6" />
       </svg>
-      <input aria-label="Command bar" placeholder="Search series or commands in a workspace" disabled />
+      <input aria-label="Command bar" placeholder="Search series, studies…" disabled title="Search works inside a workspace" />
     </label>
   );
 }
@@ -78,8 +85,14 @@ function CommandBarPlaceholder() {
 function LiveStatus() {
   const [sources, setSources] = useState<SourceHealth[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // In snapshot mode the API serves a recorded capture: the sources read as degraded because they are not live.
+  const [snapshotAt, setSnapshotAt] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
+    api
+      .health()
+      .then((h) => alive && setSnapshotAt(h.dataMode === 'snapshot' && h.snapshotAt ? h.snapshotAt : null))
+      .catch(() => undefined);
     const load = () =>
       api
         .sources()
@@ -109,6 +122,13 @@ function LiveStatus() {
       <span className="live muted">
         <span className="dot dot-idle" aria-hidden="true" />
         Checking…
+      </span>
+    );
+  if (snapshotAt)
+    return (
+      <span className="live" title={`The API serves a recorded snapshot of CoinGecko and FRED data captured ${formatDay(snapshotAt, false)} ${formatClock(snapshotAt)}. No live requests are made.`}>
+        <span className="dot dot-idle" aria-hidden="true" />
+        Snapshot · {formatDay(snapshotAt, false)}
       </span>
     );
   const s = summarizeSources(sources);
@@ -207,12 +227,15 @@ export function AppShell({
             <LiveStatus />
             <SampleBadge />
             <WalletButton />
+            <ThemeToggle />
           </div>
         </div>
         {workspace && (
           <div className="header-ws">
-            <WorkspaceSwitcher active={workspace} />
-            <DataCredit />
+            <div className="header-ws-inner">
+              <WorkspaceSwitcher active={workspace} />
+              <DataCredit />
+            </div>
           </div>
         )}
       </header>
@@ -230,7 +253,31 @@ function DataCredit() {
   for (const p of provs) if (!last || Date.parse(p.fetchedAt) > Date.parse(last)) last = p.fetchedAt;
   return (
     <span className="ws-credit">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+        <ellipse cx="12" cy="5" rx="8" ry="3" />
+        <path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" />
+      </svg>
       Data by CoinGecko API{last ? ` · Updated ${formatClock(last)}` : ''}
     </span>
+  );
+}
+
+/** Light and dark: starts from the system setting; a click switches and remembers the choice. */
+function ThemeToggle() {
+  const mode = useThemeMode();
+  const next = mode === 'dark' ? 'light' : 'dark';
+  return (
+    <button type="button" className="theme-toggle" onClick={() => setThemeMode(next)} aria-label={`Switch to ${next} mode`} title={`Switch to ${next} mode`}>
+      {mode === 'dark' ? (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+        </svg>
+      ) : (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />
+        </svg>
+      )}
+    </button>
   );
 }

@@ -6,6 +6,16 @@ import type { LedgerRun } from './api';
 /** The level a workspace-corrected q must clear to "survive correction". */
 export const ALPHA = 0.05;
 
+/** The API's derived weekend series, by name, where an instrument lookup finds nothing. */
+export const DERIVED_NAMES: Record<string, string> = { nvdax_monday_gap: 'NVDA Monday gap', nvdax_weekend_move: 'NVDAx weekend move' };
+
+/** Replaces the derived series ids inside API text with their names. */
+export function plainIds(text: string): string {
+  let out = text;
+  for (const [id, name] of Object.entries(DERIVED_NAMES)) out = out.split(id).join(name);
+  return out;
+}
+
 const PASS = new Set(['significant', 'passes']);
 
 /** One test per study, parameters, statistic and corrected q: re-running the same test adds a run, not a test (the

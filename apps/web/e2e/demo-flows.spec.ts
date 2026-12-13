@@ -1,38 +1,63 @@
 // QA-02: the two demo flows, end to end in the browser against the API in fixture mode.
 import { expect, test, type Page } from '@playwright/test';
 
-/** Waits for the workstation page to show a fitted model: the headline answer, the linked panes with their
- * companion charts, and the coefficients in the details tabs. */
+// Scripted runs go to a separate research ledger ("qa"), never the one the user reads.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem('lattice.ledgerWorkspace', 'qa'));
+});
+
+/** Waits for the workstation model page: the headline strip, the scatter beside the time panes, and the details
+ * tabs with the Diagnostics tab open. */
 async function expectFittedModel(page: Page) {
-  // The model page is the "Time series" view (Macro opens on "Charts and tests").
-  await page.getByRole('tab', { name: 'Time series' }).click();
-  await expect(page.getByRole('region', { name: 'Headline answer' }).getByText('pass-through')).toBeVisible({ timeout: 150_000 });
-  await expect(page.locator('.mf-panes svg').first()).toBeVisible();
-  await expect(page.getByRole('img', { name: /Companion charts/ })).toBeVisible();
+  // Macro opens on "Charts and tests"; the "Model" tab returns to the model page.
+  await expect(page.locator('.mw, .mf-tabs').first()).toBeVisible({ timeout: 150_000 });
+  const back = page.getByRole('tab', { name: 'Model', exact: true });
+  if (await back.isVisible()) await back.click();
+  await expect(page.getByRole('region', { name: 'Answer' }).getByText(/^Tracks /)).toBeVisible({ timeout: 150_000 });
+  await expect(page.getByRole('region', { name: 'Pass-through scatter' }).locator('svg')).toBeVisible();
+  await expect(page.locator('.mw-time .mf-panes svg').first()).toBeVisible();
   const details = page.getByRole('region', { name: 'Model details' });
-  await expect(details.getByRole('tab', { name: 'Coefficients', selected: true })).toBeVisible();
-  await expect(details.locator('tbody tr').first()).toBeVisible();
+  await expect(details.getByRole('tab', { name: 'Diagnostics', selected: true })).toBeVisible();
   await expect(page.getByText('Data by CoinGecko API').filter({ visible: true }).first()).toBeVisible();
   return details;
 }
 
-/** Opens the "Fit & diagnostics" tab: the four diagnostic charts and the table of checks. */
-async function openDiagnostics(details: ReturnType<Page['locator']>) {
-  await details.getByRole('tab', { name: 'Fit & diagnostics' }).click();
+/** The Diagnostics tab: six diagnostic figures and the table of checks. */
+async function expectDiagnostics(page: Page, details: ReturnType<Page['locator']>) {
+  const cards = page.locator('.mf-diag figure');
+  await expect(cards).toHaveCount(6);
+  await expect(cards.first().getByRole('img')).toBeVisible();
+  const checks = details.locator('table.mr-diag');
+  await checks.scrollIntoViewIfNeeded();
+  await expect(checks.locator('tbody tr').first()).toBeVisible();
 }
 
 test('Weekend gap: the workspace loads, the model fits, diagnostics show and Share as Blink returns a link', async ({ page }) => {
   await page.goto('/app/weekend');
   const details = await expectFittedModel(page);
+  await expectDiagnostics(page, details);
 
-  // Diagnostics: the four charts and the checks, in the details tabs.
-  await openDiagnostics(details);
-  const cards = page.locator('.mf-diag figure');
-  await expect(cards).toHaveCount(4);
-  await expect(cards.first().getByRole('img')).toBeVisible();
-  const checks = details.locator('table.mr-diag');
-  await checks.scrollIntoViewIfNeeded();
-  await expect(checks.locator('tbody tr').first()).toBeVisible();
+  // A point in the scatter opens that weekend's values, provenance and cleaning steps.
+  // By keyboard: focus a point and press Enter.
+  const point = page.getByRole('region', { name: 'Pass-through scatter' }).getByRole('button').first();
+  await point.focus();
+  await page.keyboard.press('Enter');
+  const drawer = page.getByRole('dialog', { name: /^weekend of / });
+  await expect(drawer.getByRole('heading', { name: 'Provenance' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+
+  // The top row: the asset selector lists the API's assets with weekend counts; the title names the selection.
+  await expect(page.getByLabel('Asset').locator('option').first()).toContainText(/\d+ weekends/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Weekend gap · \S+$/);
+  // "⋯" holds Model settings, Compare runs and Copy as Python; Model settings opens as a panel.
+  await page.getByRole('button', { name: 'More actions' }).click();
+  const menu = page.getByRole('menu', { name: 'More actions' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Model settings', 'Compare runs', 'Copy as Python']);
+  await menu.getByRole('menuitem', { name: 'Model settings' }).click();
+  await expect(page.getByRole('dialog', { name: 'Model settings' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Model settings' })).toBeHidden();
 
   // Share as Blink: test the claim, save the result, get the link.
   await page.getByRole('button', { name: 'Share as Blink' }).click();
@@ -45,8 +70,8 @@ test('Weekend gap: the workspace loads, the model fits, diagnostics show and Sha
 
 test('Macro liquidity: the workspace loads, the model fits, and the Regime map renders with its significance note', async ({ page }) => {
   await page.goto('/app/macro');
-  await openDiagnostics(await expectFittedModel(page));
-  await expect(page.locator('.mf-diag figure')).toHaveCount(4);
+  const details = await expectFittedModel(page);
+  await expectDiagnostics(page, details);
 
   await page.getByRole('link', { name: 'Regime map' }).first().click();
   await expect(page).toHaveURL(/\/app\/regime-map/);

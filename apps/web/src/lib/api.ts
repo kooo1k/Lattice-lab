@@ -99,14 +99,52 @@ export interface SeriesQuery {
   to?: Iso;
 }
 
+/** Scripted checks (e2e, screenshots) set this so their runs go to a separate research ledger, never the user's. */
+export const LEDGER_OVERRIDE_KEY = 'lattice.ledgerWorkspace';
+export function ledgerOverride(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const v = window.localStorage.getItem(LEDGER_OVERRIDE_KEY);
+    return v && /^[A-Za-z0-9._-]{1,100}$/.test(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+const inLedger = <T extends { workspaceId?: string }>(req: T): T => {
+  const ws = ledgerOverride();
+  return ws ? { ...req, workspaceId: ws } : req;
+};
+
+/** A tokenized stock with weekend trading, as GET /weekend/assets lists it. */
+export interface WeekendAsset {
+  asset: string;
+  symbol: string;
+  name: string;
+  underlying: string;
+  weekendCount: number;
+  activeWeekendCount: number;
+  eligible: boolean;
+  strongVerdictReady: boolean;
+  ineligibleReason: string | null;
+  provenance?: { asOf?: string; fetchedAt?: string };
+}
+export interface WeekendAssets {
+  minWeekends: number;
+  strongVerdictMinWeekends: number;
+  asOf: string | null;
+  eligibleCount: number;
+  assets: WeekendAsset[];
+}
+
 export const api = {
-  health: () => request<{ ok: boolean; version: string }>('/health'),
+  health: () => request<{ ok: boolean; version: string; dataMode?: 'live' | 'fixtures' | 'snapshot' | string; snapshotAt?: string | null }>('/health'),
   instruments: () => request<Instrument[]>('/instruments'),
   studies: () => request<StudyDef[]>('/studies'),
   runStudy: (req: RunRequest) =>
-    request<StudyResult>('/studies/run', { method: 'POST', body: JSON.stringify(req) }),
+    request<StudyResult>('/studies/run', { method: 'POST', body: JSON.stringify(inLedger(req)) }),
   runBatch: (items: RunRequest[]) =>
-    request<StudyResult[]>('/studies/run-batch', { method: 'POST', body: JSON.stringify({ items }) }),
+    request<StudyResult[]>('/studies/run-batch', { method: 'POST', body: JSON.stringify(inLedger({ items } as { items: RunRequest[]; workspaceId?: string })) }),
+  weekendAssets: () => request<WeekendAssets>('/weekend/assets'),
   series: (q: SeriesQuery) => {
     const p = new URLSearchParams({ ids: q.ids.join(','), field: q.field, freq: q.freq });
     if (q.from) p.set('from', q.from);
@@ -114,7 +152,10 @@ export const api = {
     return request<Series[]>('/series?' + p.toString());
   },
   sources: () => request<SourceHealth[]>('/sources'),
-  onchainScreen: (query: string) => request<StudyResult>(`/onchain/screen?${query}`),
+  onchainScreen: (query: string) => {
+    const ws = ledgerOverride();
+    return request<StudyResult>(`/onchain/screen?${query}${ws ? `&workspaceId=${encodeURIComponent(ws)}` : ''}`);
+  },
   sourceCalls: (screen: string) =>
     request<LoggedCall[]>(`/sources/calls?screen=${encodeURIComponent(screen)}`),
   parseHypothesis: (claim: string) =>
@@ -122,9 +163,9 @@ export const api = {
   authSolana: (body: { wallet: string; message: string; signature: string }) =>
     request<{ token: string }>('/auth/solana', { method: 'POST', body: JSON.stringify(body) }),
   runHypothesis: (spec: HypothesisSpec) =>
-    request<HypothesisResult>('/hypothesis/run', { method: 'POST', body: JSON.stringify(spec) }),
+    request<HypothesisResult>(`/hypothesis/run${ledgerOverride() ? `?workspaceId=${encodeURIComponent(ledgerOverride()!)}` : ''}`, { method: 'POST', body: JSON.stringify(spec) }),
   /** Every recorded run in a workspace, newest first, with its workspace-corrected q (RL-02). */
-  ledger: (workspaceId: string, limit = 500) => request<LedgerResponse>(`/ledger?workspaceId=${encodeURIComponent(workspaceId)}&limit=${limit}`),
+  ledger: (workspaceId: string, limit = 500) => request<LedgerResponse>(`/ledger?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}&limit=${limit}`),
   /** The archived result saved under a reproducibility key. */
   rerun: (reproducibilityKey: string) => request<StudyResult>('/studies/rerun', { method: 'POST', body: JSON.stringify({ reproducibilityKey }) }),
 };

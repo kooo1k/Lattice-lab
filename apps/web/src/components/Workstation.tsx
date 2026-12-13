@@ -5,20 +5,23 @@ import { plainError } from '@/lib/provenance';
 import { estimationOf, regimesOf } from '@/lib/model';
 import { Workbench } from './Workbench';
 import { CenterTabs, ModelCentre, ModelRail, type CenterView } from './ModelFitView';
-import { CopyPython, Headline, ModelDetails, PageHead, RelationshipHead, TakeItFurther, updatedLine } from './ModelPage';
+import { asOfOf, RelationshipHead } from './ModelPage';
 import Link from 'next/link';
-import { recordedVars, WEEKEND_MODEL, withOutcomeLabel } from '@/lib/modelFit';
+import { recordedVars, WEEKEND_MODEL, weekendModel, withOutcomeLabel } from '@/lib/modelFit';
+import { hypothesisFor, saveHypothesis } from '@/lib/hypothesisNotes';
 import { SAMPLE_MODEL, useModelFit } from './useModelFit';
 import { WeekendVerdict } from './WeekendVerdict';
+import { ModelWorkspace } from './ModelWorkspace';
+import { useRegimeFits } from './useRegimeFits';
 import { BlinkShareButton } from './BlinkShare';
-import { pairClaim, WEEKEND_CLAIM } from '@/lib/blink';
+import { pairClaim, weekendClaim } from '@/lib/blink';
 import { weekendContrast } from '@/lib/weekend';
 import { OnchainScreen } from './OnchainScreen';
 import { observedFreq } from '@/lib/freshness';
 import type { Instrument, ModelPayload, Placement, Series, StudyResult } from '@contracts';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { API_URL, api, describeError, type Range } from '@/lib/api';
+import { API_URL, api, describeError, type Range, type WeekendAssets } from '@/lib/api';
 import { failureSummary } from '@/lib/states';
 import { createHoverStore } from '@/lib/bottomTabs';
 import { buildChartModel, seriesToPane, unionTimes, type ChartPane, type OverlaySource, type PaneSource } from '@/lib/chartModel';
@@ -267,15 +270,40 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const preset = doc?.model === 'weekend_gap';
   const [modelSeq, setModelSeq] = useState(0);
   const labelOf = useCallback((id: string) => instruments.find((i) => i.id === id)?.name ?? id, [instruments]);
+  // Weekend gap: the tokenized stocks the API lists (GET /weekend/assets); the selected one is the weekend-gap
+  // study's asset parameter, and the model is that asset's Monday gap on its weekend move.
+  const [weekendAssets, setWeekendAssets] = useState<WeekendAssets | null>(null);
+  const [assetsError, setAssetsError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!preset) return;
+    let live = true;
+    api
+      .weekendAssets()
+      .then((r) => live && setWeekendAssets(r))
+      .catch((e: unknown) => live && setAssetsError(describeError(e)));
+    return () => {
+      live = false;
+    };
+  }, [preset]);
+  const gapItem = items.find((i) => i.source === 'study' && i.studyId === 'weekend_gap');
+  const assetId = gapItem && gapItem.source === 'study' && typeof gapItem.params.asset === 'string' ? gapItem.params.asset : null;
+  const assetRow = weekendAssets?.assets.find((a) => a.asset === assetId) ?? null;
+  const assetSymbol = assetRow?.symbol ?? (assetId ? instruments.find((i) => i.id === assetId)?.symbol ?? null : null);
+  const fixedModel = useMemo(
+    () => (preset && assetId ? weekendModel(assetId, { symbol: assetRow?.symbol ?? assetSymbol ?? assetId, underlying: assetRow?.underlying ?? assetSymbol ?? assetId }) : null),
+    [preset, assetId, assetRow, assetSymbol],
+  );
   // Live fits by default; the example model from contracts/fixtures only when the API cannot be reached.
-  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: preset ? WEEKEND_MODEL : null, labelOf, workspaceId });
+  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: fixedModel, labelOf, workspaceId });
   const offline = fit.run.status === 'error' && fit.run.offline;
-  const yLabel = preset ? WEEKEND_MODEL.yLabel : fit.y ? labelOf(fit.y) : '';
+  const yLabel = preset ? (fixedModel?.yLabel ?? WEEKEND_MODEL.yLabel) : fit.y ? labelOf(fit.y) : '';
   const modelResult = useMemo(
     () => (fit.run.status === 'ok' ? withOutcomeLabel(fit.run.result, yLabel) : offline ? SAMPLE_MODEL : null),
     [fit.run, offline, yLabel],
   );
   const modelIsSample = modelResult === SAMPLE_MODEL;
+  // The user's hypothesis, kept with the run's reproducibility keys (model fit and weekend-gap study).
+  const [hypothesis, setHypothesis] = useState('');
   // Weekend gap: the verdict's contrast, from the workspace's weekend-gap study and the live model fit.
   const gapRun = useMemo(() => {
     if (!preset) return null;
@@ -283,6 +311,27 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     const run = item ? runs[item.key] : undefined;
     return run?.status === 'ok' && run.value.kind === 'study' ? run.value.result : run?.status === 'error' ? 'error' : 'loading';
   }, [preset, items, runs]);
+  const runKeys = useMemo(
+    () => [modelIsSample ? null : modelResult?.params?.reproducibilityKey, gapRun && gapRun !== 'error' && gapRun !== 'loading' ? gapRun.params?.reproducibilityKey : null].map((k) => (typeof k === 'string' ? k : null)),
+    [modelResult, modelIsSample, gapRun],
+  );
+  const hypRef = useRef(hypothesis);
+  hypRef.current = hypothesis;
+  useEffect(() => {
+    // A new run keeps the hypothesis on screen; opening a run that has one shows it.
+    if (hypRef.current.trim()) saveHypothesis(runKeys, hypRef.current);
+    else {
+      const saved = runKeys.map(hypothesisFor).find(Boolean);
+      if (saved) setHypothesis(saved);
+    }
+  }, [runKeys]);
+  const onHypothesis = useCallback(
+    (t: string) => {
+      setHypothesis(t);
+      saveHypothesis(runKeys, t);
+    },
+    [runKeys],
+  );
   const contrast = useMemo(
     () => (gapRun && gapRun !== 'error' && gapRun !== 'loading' ? weekendContrast(gapRun, modelIsSample ? null : modelResult) : null),
     [gapRun, modelResult, modelIsSample],
@@ -294,6 +343,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
       {gapRun === 'error' ? 'The out-of-sample test did not run; see the weekend-gap lens for the reason.' : 'Testing forecasts against the pre-open price…'}
     </div>
   );
+  // Calm and stressed fits of the same model, for the regime shading (Weekend gap only).
+  const regimeFits = useRegimeFits(preset && centerView !== 'charts' && fit.run.status === 'ok' ? fit.request : null);
   const modelGroups = useMemo(() => (modelResult ? [{ usedBy: modelIsSample ? 'Example model (offline)' : preset ? 'Weekend gap model' : 'Model fit', provenance: modelResult.provenance }] : []), [modelResult, modelIsSample, preset]);
   useReportProvenance('workstation-model', modelGroups);
   const lensTabs = useMemo<LensTab[]>(
@@ -433,15 +484,6 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const pageMode = centerView === 'series' || centerView === 'table';
   const unitWord: [string, string] = preset ? ['weekend', 'weekends'] : ['day', 'days'];
   const workspaceName = entry?.name ?? 'Workstation';
-  const mp = modelResult?.payload.kind === 'model' ? (modelResult.payload as ModelPayload) : null;
-  const question = preset
-    ? 'Does weekend trading in tokenized NVIDIA predict where NVIDIA opens on Monday?'
-    : fit.y && fit.regressors.length
-      ? `Does ${fit.regressors.map((id) => labelOf(id)).join(' and ')} explain ${labelOf(fit.y)}?`
-      : 'Which driver explains this market?';
-  const sampleLine = mp
-    ? `${preset ? 'A weekly pass-through model' : 'A daily regression'} on ${mp.fit.n}${preset ? ' matched' : ''} ${mp.fit.n === 1 ? unitWord[0] : unitWord[1]} · ${mp.series[0] ? formatDay(mp.series[0].date) : ''} – ${mp.series.length ? formatDay(mp.series[mp.series.length - 1].date) : ''}`
-    : undefined;
   const bench = (
       <Workbench
         instruments={instruments}
@@ -469,7 +511,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
         }}
         onAnalysis={() => openCatalogue()}
         running={running || fit.run.status === 'loading'}
-        share={pageMode ? undefined : <BlinkShareButton claim={preset ? WEEKEND_CLAIM : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />}
+        share={pageMode ? undefined : <BlinkShareButton claim={preset ? (assetSymbol ? weekendClaim(assetSymbol) : null) : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />}
         fixedModel={
           preset ? { y: WEEKEND_MODEL.yLabel, terms: WEEKEND_MODEL.terms.map((t) => t.label ?? t.id), onLeave: () => dispatch({ type: 'clearModel' }) } : undefined
         }
@@ -550,48 +592,86 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   return shell(
     <div className="ws">
       {pageMode ? (
-        <div className="wsp">
-          <PageHead
-            kicker={[workspaceName, updatedLine(modelResult)].filter(Boolean).join(' · ')}
-            title={question}
-            sub={modelResult ? sampleLine : undefined}
-            actions={
-              <>
-                <CopyPython snippet={modelResult?.pythonSnippet} />
-                <Link className="action-button" href="/notebook">
-                  Open notebook
-                </Link>
-                <Link className="action-button" href="/backtest">
-                  Backtest
-                </Link>
-                <BlinkShareButton claim={preset ? WEEKEND_CLAIM : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />
-              </>
-            }
-          />
-          <div className="wsp-top">
-            <section className="card wsp-spec" aria-label="Model specification">
-              <span className="eyebrow">Model specification</span>
-              {bench}
-            </section>
-            {modelResult ? (
-              <Headline result={modelResult} sample={modelIsSample} unitWord={unitWord} />
+        <ModelWorkspace
+          title={preset ? `${workspaceName} · ${assetSymbol ?? '…'}` : `${workspaceName} · ${fit.y ? labelOf(fit.y) : 'no outcome yet'}`}
+          outcome={yLabel || 'the outcome'}
+          asOf={asOfOf(modelResult)}
+          asset={
+            preset ? (
+              <label className="mw-select">
+                <span className="sr-only">Asset</span>
+                <select
+                  value={assetId ?? ''}
+                  onChange={(e) => {
+                    setHypothesis('');
+                    dispatch({ type: 'params', set: { asset: e.target.value } });
+                  }}
+                  disabled={!weekendAssets}
+                  title={assetsError ? `The asset list did not load: ${assetsError}` : weekendAssets ? `Eligible with at least ${weekendAssets.minWeekends} weekends; ${weekendAssets.strongVerdictMinWeekends} for a firm verdict` : 'Loading the assets…'}
+                >
+                  {!weekendAssets && assetId && <option value={assetId}>{assetSymbol ?? assetId}</option>}
+                  {weekendAssets?.assets.map((a) => (
+                    <option key={a.asset} value={a.asset} disabled={!a.eligible} title={a.ineligibleReason ?? undefined}>
+                      {a.symbol} · {a.weekendCount} weekends{a.eligible ? '' : ` · ${a.ineligibleReason ?? 'not eligible'}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
             ) : (
-              <section className="card wsp-headline" aria-label="Headline answer">
-                <span className="eyebrow">Headline answer</span>
-                <p className="dim">{fit.run.status === 'loading' ? 'Fitting the model…' : fit.run.status === 'error' ? 'No answer: the model could not be fitted.' : 'Pick an outcome and a driver.'}</p>
-              </section>
-            )}
-          </div>
-          {verdictBlock}
-          <div className={inspector ? 'wsp-main has-inspector' : 'wsp-main'}>
-            <section className="card wsp-rel" aria-label="Observed relationship">
-              {centre}
-            </section>
-            {inspector}
-          </div>
-          {modelResult && <ModelDetails result={modelResult} cleaning={cleaning} onInspect={() => setFocus('model')} />}
-          <TakeItFurther />
-        </div>
+              <span className="mw-select-static">Outcome · {fit.y ? labelOf(fit.y) : 'none yet'}</span>
+            )
+          }
+          settings={bench}
+          python={modelResult?.pythonSnippet}
+          actions={
+            <>
+              <Link className="action-button" href={preset && assetId ? `/backtest?asset=${encodeURIComponent(assetId)}` : '/backtest'}>
+                Backtest
+              </Link>
+              <BlinkShareButton claim={preset ? (assetSymbol ? weekendClaim(assetSymbol) : null) : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />
+            </>
+          }
+          hypothesis={hypothesis}
+          onHypothesis={onHypothesis}
+          onRun={() => {
+            retry();
+            setModelSeq((n) => n + 1);
+          }}
+          running={running || fit.run.status === 'loading'}
+          result={modelResult}
+          gap={gapRun && gapRun !== 'error' && gapRun !== 'loading' ? gapRun : null}
+          contrast={contrast}
+          fits={regimeFits}
+          cleaning={cleaning}
+          workspaceId={workspaceId}
+          unitWord={unitWord}
+          studyName={(id) => studyName(reg, id)}
+          instrumentName={labelOf}
+          onCharts={() => setCenterView('charts')}
+          state={
+            fit.run.status === 'idle' ? (
+              <State kind="empty" title="Pick an outcome and a driver to fit a model">
+                Open Model settings: the outcome on the left of ~, the driver on the right.
+              </State>
+            ) : fit.run.status === 'loading' ? (
+              <State kind="loading" title="Fitting the model…" />
+            ) : fit.run.status === 'error' && !offline ? (
+              <State kind="error" title="The model could not be fitted" error={fit.run.error} action={{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }} />
+            ) : undefined
+          }
+          banner={
+            modelIsSample ? (
+              <div className="mf-banner" role="status">
+                <span>
+                  <b>Offline.</b> The API cannot be reached, so this is the example model recorded with the app, not a live fit.
+                </span>
+                <button type="button" className="wb-link" onClick={() => setModelSeq((n) => n + 1)}>
+                  Retry
+                </button>
+              </div>
+            ) : undefined
+          }
+        />
       ) : (
       <>
       {bench}

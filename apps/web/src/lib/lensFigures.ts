@@ -4,7 +4,7 @@ import { marks } from './density';
 import type { LensPayload } from '@contracts';
 import type { Annotation, Data, Layout, LayoutAxis, Shape } from 'plotly.js-dist-min';
 import { fmtNum } from './format';
-import { CATEGORICAL } from './theme';
+import { CATEGORICAL, resolveColor, withAlpha } from './theme';
 /** Categorical slots in fixed order (see theme.ts). */
 export { CATEGORICAL };
 /** Secondary encoding so identity is never colour alone. */
@@ -12,25 +12,33 @@ export const SYMBOLS = ['circle', 'diamond', 'square', 'triangle-up'] as const;
 /** Known groups keep their colour whatever else is in the payload (colour follows the entity). */
 const NAMED_SLOT: Record<string, number> = { calm: 2, normal: 0, stressed: 1 };
 
-const SURFACE = '#ffffff';
-const GRID = '#eef0ed';
-const AXIS = '#d5dad5';
-const TEXT = '#5c6862';
-const TEXT_STRONG = '#202a26';
-const MUTED_MARK = '#a7b0aa';
-const WARN = '#a36630';
-/** One-hue sequential ramp for magnitude on a dark surface (low = near surface, high = light). */
-export const SEQUENTIAL: [number, string][] = [
-  [0, '#edf6f2'],
-  [0.5, '#5f9c84'],
-  [1, '#1f4a3c'],
-];
-/** Diverging: orange (negative) – neutral gray – blue (positive). */
-export const DIVERGING: [number, string][] = [
-  [0, '#a36630'],
-  [0.5, '#f1f2ef'],
-  [1, '#285d4c'],
-];
+// Colours come from the theme tokens, resolved when a figure is built (Plotly draws on a canvas and needs values).
+let SURFACE = '';
+let GRID = '';
+let AXIS = '';
+let TEXT = '';
+let TEXT_STRONG = '';
+let MUTED_MARK = '';
+let WARN = '';
+let CAT: string[] = [];
+/** One-hue sequential ramp for magnitude: surface to accent to ink. */
+export const SEQUENTIAL: [number, string][] = [];
+/** Diverging: warning (negative) – neutral grey – accent (positive). */
+export const DIVERGING: [number, string][] = [];
+
+function applyPalette() {
+  SURFACE = resolveColor('var(--chart-surface)');
+  GRID = resolveColor('var(--chart-grid)');
+  AXIS = resolveColor('var(--chart-axis)');
+  TEXT = resolveColor('var(--chart-tick)');
+  TEXT_STRONG = resolveColor('var(--text)');
+  MUTED_MARK = resolveColor('var(--chart-3)');
+  WARN = resolveColor('var(--chart-highlight)');
+  CAT = CATEGORICAL.map(resolveColor);
+  SEQUENTIAL.splice(0, SEQUENTIAL.length, [0, resolveColor('var(--surface)')], [0.5, withAlpha('var(--chart-1)', 0.55)], [1, resolveColor('var(--chart-1)')]);
+  DIVERGING.splice(0, DIVERGING.length, [0, WARN], [0.5, resolveColor('var(--surface)')], [1, CAT[0]]);
+}
+applyPalette();
 
 export type Figure =
   | { kind: 'plot'; data: Data[]; layout: Partial<Layout> }
@@ -54,22 +62,19 @@ function axis(title?: string): Partial<LayoutAxis> {
 
 function baseLayout(extra: Partial<Layout> = {}): Partial<Layout> {
   return {
-    paper_bgcolor: 'rgba(0,0,0,0)',
-    plot_bgcolor: 'rgba(0,0,0,0)',
+    paper_bgcolor: 'transparent',
+    plot_bgcolor: 'transparent',
     font: { family: MONO, size: 10, color: TEXT },
     margin: { l: 44, r: 12, t: 8, b: 36 },
-    hoverlabel: { bgcolor: '#ffffff', bordercolor: AXIS, font: { color: TEXT_STRONG, family: MONO, size: 11 } },
-    legend: { orientation: 'h', x: 0, y: -0.18, font: { color: '#5c6862', size: 10 } },
+    hoverlabel: { bgcolor: SURFACE, bordercolor: AXIS, font: { color: TEXT_STRONG, family: MONO, size: 11 } },
+    legend: { orientation: 'h', x: 0, y: -0.18, font: { color: TEXT, size: 10 } },
     xaxis: axis(),
     yaxis: axis(),
     ...extra,
   };
 }
 
-function rgba(hex: string, a: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
-}
+const rgba = (c: string, a: number) => withAlpha(c, a);
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isNumArr = (v: unknown): v is number[] => Array.isArray(v) && v.every(isNum);
@@ -83,16 +88,16 @@ export function groupStyles(groups: readonly string[]): Map<string, { color: str
     const slot = NAMED_SLOT[g.toLowerCase()];
     if (slot != null && !used.has(slot)) {
       used.add(slot);
-      out.set(g, { color: CATEGORICAL[slot], symbol: SYMBOLS[slot] });
+      out.set(g, { color: CAT[slot], symbol: SYMBOLS[slot] });
     }
   }
   let next = 0;
   for (const g of groups) {
     if (out.has(g)) continue;
-    while (used.has(next % CATEGORICAL.length) && used.size < CATEGORICAL.length) next++;
-    const slot = next % CATEGORICAL.length;
+    while (used.has(next % CAT.length) && used.size < CAT.length) next++;
+    const slot = next % CAT.length;
     used.add(slot);
-    out.set(g, { color: CATEGORICAL[slot], symbol: SYMBOLS[slot] });
+    out.set(g, { color: CAT[slot], symbol: SYMBOLS[slot] });
     next++;
   }
   return out;
@@ -186,7 +191,7 @@ function distribution(d: Record<string, unknown>): Figure {
       x: bins.map((b) => (b.lo + b.hi) / 2),
       y: bins.map((b) => b.count),
       slot: bins.map((b) => b.hi - b.lo),
-      color: CATEGORICAL[0],
+      color: CAT[0],
       opacity: 0.8,
       customdata: bins.map((b) => [b.lo, b.hi]),
       hovertemplate: '[%{customdata[0]:.3f}, %{customdata[1]:.3f})<br>count %{y}<extra></extra>',
@@ -195,14 +200,14 @@ function distribution(d: Record<string, unknown>): Figure {
   // Fitted densities are on a different scale from counts: they get their own panel on the same x, not a second y-axis.
   fits.forEach((f, i) => {
     const pts = f.points.filter((p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]));
-    const slot = (i + 1) % CATEGORICAL.length;
+    const slot = (i + 1) % CAT.length;
     data.push({
       type: 'scatter',
       mode: 'lines',
       name: `${f.name} (density)`,
       x: pts.map((p) => p[0]),
       y: pts.map((p) => p[1]),
-      line: { color: CATEGORICAL[slot], width: 2, dash: i === 0 ? 'solid' : 'dash' },
+      line: { color: CAT[slot], width: 2, dash: i === 0 ? 'solid' : 'dash' },
       hovertemplate: `${f.name}<br>x %{x:.3f}<br>density %{y:.4f}<extra></extra>`,
       xaxis: 'x',
       yaxis: 'y2',
@@ -249,7 +254,7 @@ function surface3d(d: Record<string, unknown>): Figure {
   if (!Array.isArray(x) || !isNumArr(y) || !isMatrix(z)) return { kind: 'error', message: 'surface3d: x, y or z missing' };
   if (z.length !== y.length || z.some((row) => row.length !== x.length))
     return { kind: 'error', message: `surface3d: z is ${z.length}×${z[0]?.length ?? 0}, expected ${y.length}×${x.length}` };
-  const scene = (t: string) => ({ title: { text: t, font: { size: 10, color: TEXT } }, gridcolor: GRID, zerolinecolor: AXIS, backgroundcolor: 'rgba(0,0,0,0)', showbackground: false, tickfont: { size: 9, color: TEXT, family: MONO }, color: TEXT });
+  const scene = (t: string) => ({ title: { text: t, font: { size: 10, color: TEXT } }, gridcolor: GRID, zerolinecolor: AXIS, backgroundcolor: 'transparent', showbackground: false, tickfont: { size: 9, color: TEXT, family: MONO }, color: TEXT });
   return {
     kind: 'plot',
     data: [
@@ -285,7 +290,7 @@ function eigen(d: Record<string, unknown>): Figure {
   const dens = (Array.isArray(d.mpDensity) ? d.mpDensity : []).filter((p): p is [number, number] => Array.isArray(p) && isNum(p[0]) && isNum(p[1]));
   const sorted = [...ev].sort((a, b) => b - a);
   const above = sorted.filter((v) => v > edge).length;
-  const colors = sorted.map((v) => (v > edge ? CATEGORICAL[0] : MUTED_MARK));
+  const colors = sorted.map((v) => (v > edge ? CAT[0] : MUTED_MARK));
   const data: Data[] = [
     {
       ...densityBars({ name: `eigenvalues (${above} above the noise edge)`, x: sorted.map((_, i) => i + 1), y: sorted, color: colors, hovertemplate: 'rank %{x}<br>λ %{y:.3f}<extra></extra>' })[0],
@@ -369,14 +374,14 @@ function heatmap(d: Record<string, unknown>): Figure {
         y: L,
         z: faint,
         colorscale: [
-          [0, '#e9ece8'],
-          [1, '#e9ece8'],
+          [0, GRID],
+          [1, GRID],
         ],
         showscale: false,
         xgap: 2,
         ygap: 2,
         hovertemplate: '%{y} × %{x}<br>%{z:.2f} (not significant)<extra></extra>',
-        ...(text ? { texttemplate: '%{z:.2f}', textfont: { color: '#737d77', size: 9 } } : {}),
+        ...(text ? { texttemplate: '%{z:.2f}', textfont: { color: TEXT, size: 9 } } : {}),
       } as Data,
       {
         type: 'heatmap',
@@ -410,7 +415,7 @@ function fan(d: Record<string, unknown>): Figure {
   if (!Array.isArray(t) || keys.some((k) => !isNumArr(d[k]) || (d[k] as number[]).length !== t.length))
     return { kind: 'error', message: 'fan: t or quantile arrays missing or of different length' };
   const q = (k: (typeof keys)[number]) => d[k] as number[];
-  const c = CATEGORICAL[0];
+  const c = CAT[0];
   const band = (lo: number[], hi: number[], name: string, a: number): Data[] => [
     { type: 'scatter', mode: 'lines', x: t, y: lo, line: { width: 0 }, showlegend: false, hoverinfo: 'skip' },
     { type: 'scatter', mode: 'lines', x: t, y: hi, fill: 'tonexty', fillcolor: rgba(c, a), line: { width: 0 }, name, hoverinfo: 'skip' },
@@ -448,7 +453,7 @@ function leadlag(d: Record<string, unknown>): Figure {
         name: 'cross-correlation',
         x: lags,
         y: corr,
-        color: corr.map((v) => (b != null && Math.abs(v) > b ? CATEGORICAL[0] : MUTED_MARK)),
+        color: corr.map((v) => (b != null && Math.abs(v) > b ? CAT[0] : MUTED_MARK)),
         hovertemplate: 'lag %{x}<br>ρ %{y:.3f}<extra></extra>',
       }),
     ],
@@ -515,6 +520,7 @@ export function densityBars(o: {
 }
 
 export function lensFigure(p: LensPayload): Figure {
+  applyPalette();
   const d = (p.data ?? {}) as Record<string, unknown>;
   switch (p.lens) {
     case 'scatter':

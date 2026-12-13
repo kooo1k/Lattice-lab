@@ -26,8 +26,9 @@ export async function weekendExample(waitMs = 8000): Promise<WeekendExample> {
     try {
       const [model, gap] = await Promise.race([
         Promise.all([
-          api.runStudy(modelRequest(WEEKEND_MODEL.y, WEEKEND_MODEL.terms, { lags: WEEKEND_MODEL.lags, window: WEEKEND_MODEL.window, range })),
-          api.runStudy({ studyId: 'weekend_gap', params: { asset: 'nvdax' }, range }),
+          // The landing page's own ledger: rendering it (by visitors or scripted checks) never adds tests to a research workspace.
+          api.runStudy({ ...modelRequest(WEEKEND_MODEL.y, WEEKEND_MODEL.terms, { lags: WEEKEND_MODEL.lags, window: WEEKEND_MODEL.window, range }), workspaceId: 'landing' }),
+          api.runStudy({ studyId: 'weekend_gap', params: { asset: 'nvdax' }, range, workspaceId: 'landing' }),
         ]),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('timeout')), waitMs);

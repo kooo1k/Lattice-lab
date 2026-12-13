@@ -78,8 +78,7 @@ function niceTicks(lo: number, hi: number, n = 3): number[] {
 
 export type { CenterView };
 const VIEWS: [CenterView, string][] = [
-  ['series', 'Time series'],
-  ['table', 'Data table'],
+  ['series', 'Model'],
   ['charts', 'Charts and tests'],
 ];
 
@@ -174,6 +173,13 @@ const PANES = [
   { id: 'resid', height: 150 },
   { id: 'beta', height: 170 },
 ] as const;
+/** The evidence row's heights: the same four panes, shorter, beside the scatter. */
+const COMPACT_INPUT_H = 92;
+const COMPACT_PANES = [
+  { id: 'fit', height: 132 },
+  { id: 'resid', height: 84 },
+  { id: 'beta', height: 96 },
+] as const;
 /** The market regime of each weekend, from the per-regime fits (row 5). */
 const REGIME_H = 84;
 /** Below this width the companions drop out and the time series take the full row. */
@@ -182,10 +188,31 @@ const COMPANION_GAP = 20;
 
 type Units = ReturnType<typeof modelUnits>;
 
-function Panes({ p, u, linked, title, fits }: { p: ModelPayload; u: Units; linked: boolean; title: string; fits?: Record<'calm' | 'stressed', RegimeFit> }) {
+export function Panes({
+  p,
+  u,
+  linked,
+  title,
+  fits,
+  compact = false,
+  breakAt = null,
+  onPick,
+}: {
+  p: ModelPayload;
+  u: Units;
+  linked: boolean;
+  title: string;
+  fits?: Record<'calm' | 'stressed', RegimeFit>;
+  /** The evidence row: shorter panes, no companion charts and no regime row (the scatter sits beside them). */
+  compact?: boolean;
+  /** The API's detected structural break, drawn as a dashed line across every pane. */
+  breakAt?: { date: string; p: number | null } | null;
+  /** A click on the panes picks the weekend under the crosshair. */
+  onPick?: (row: ModelRow) => void;
+}) {
   const unit = u.y;
   const [ref, { w: W }] = useSize<HTMLDivElement>();
-  const split = W >= SPLIT_AT;
+  const split = !compact && W >= SPLIT_AT;
   const w = split ? Math.round((W - COMPANION_GAP) * 0.67) : W;
   const cw = split ? W - w - COMPANION_GAP : 0;
   const [hover, setHover] = useState<{ i: number; pane: number } | null>(null);
@@ -219,8 +246,9 @@ function Panes({ p, u, linked, title, fits }: { p: ModelPayload; u: Units; linke
   const titleH = 20;
   const gap = 12;
   let y = M.t;
-  const showRegime = !!fits && p.spec.terms.filter((t) => t.role === 'regressor').length === 1;
-  const boxes = [...inputs.map((_, g) => ({ id: `in${g}`, height: INPUT_H })), ...PANES, ...(showRegime ? [{ id: 'regime', height: REGIME_H }] : [])].map((pane) => {
+  const showRegime = !compact && !!fits && p.spec.terms.filter((t) => t.role === 'regressor').length === 1;
+  const inputH = compact ? COMPACT_INPUT_H : INPUT_H;
+  const boxes = [...inputs.map((_, g) => ({ id: `in${g}`, height: inputH })), ...(compact ? COMPACT_PANES : PANES), ...(showRegime ? [{ id: 'regime', height: REGIME_H }] : [])].map((pane) => {
     const top = y + titleH;
     y = top + pane.height + gap;
     return { ...pane, top };
@@ -367,8 +395,17 @@ function Panes({ p, u, linked, title, fits }: { p: ModelPayload; u: Units; linke
           aria-label={`${K + 3} linked panes for ${formatDay(row.date)}: ${reg?.label ?? 'regressor'} ${fmtX(reg ? row.x[reg.id] : null)}, actual ${fmtV(row.y)}, fitted ${fmtV(row.fitted)}. Use the arrow keys to move the crosshair.`}
           onMouseMove={onMove}
           onMouseLeave={() => setHover(null)}
-          onKeyDown={onKey}
+          onKeyDown={(e) => {
+            if (onPick && (e.key === 'Enter' || e.key === ' ') && hover) {
+              e.preventDefault();
+              onPick(rows[hover.i]);
+              return;
+            }
+            onKey(e);
+          }}
           onBlur={() => setHover(null)}
+          onClick={onPick ? () => hover && onPick(rows[hover.i]) : undefined}
+          style={onPick ? { cursor: 'pointer' } : undefined}
         >
           <title>{title}</title>
           {boxes.map((b, k) => (
@@ -573,6 +610,26 @@ function Panes({ p, u, linked, title, fits }: { p: ModelPayload; u: Units; linke
               );
             })()}
 
+          {/* the detected structural break, across every pane */}
+          {breakAt &&
+            (() => {
+              const tb = Date.parse(breakAt.date);
+              if (!(tb >= t0 && tb <= t1)) return null;
+              const bx = sx(tb);
+              const label = `break ${formatDay(breakAt.date, false)}${breakAt.p != null ? ` · p ${fmtP(breakAt.p)}` : ''}`;
+              const right = bx + 4 + textWidth(label) <= w - M.r;
+              return (
+                <g aria-hidden="true">
+                  {boxes.map((b) => (
+                    <line key={b.id} x1={bx} x2={bx} y1={b.top} y2={b.top + b.height} className="mf-break" />
+                  ))}
+                  <text x={right ? bx + 4 : bx - 4} y={boxes[0].top + 10} className="mf-break-label" textAnchor={right ? 'start' : 'end'}>
+                    {label}
+                  </text>
+                </g>
+              );
+            })()}
+
           {/* time axis and crosshair */}
           {axisTicks.map((tm, k) => (
             <text key={k} x={sx(tm)} y={h - 6} className="mf-tick" textAnchor={k === 0 ? 'start' : k === axisTicks.length - 1 ? 'end' : 'middle'}>
@@ -648,7 +705,7 @@ function MiniCard({ title, stat, pass, children, label }: { title: string; stat:
   );
 }
 
-export function DiagnosticRow({ p, unit }: { p: ModelPayload; unit: Unit }) {
+export function DiagnosticRow({ p, unit, extended = false }: { p: ModelPayload; unit: Unit; extended?: boolean }) {
   const W = CARD_W;
   const H = CARD_H;
   const m = { l: 22, r: 8, t: 8, b: 22 };
@@ -685,9 +742,24 @@ export function DiagnosticRow({ p, unit }: { p: ModelPayload; unit: Unit }) {
   const px = sxF(...pd);
   const bw = (W - m.l - m.r) / bins;
   const placeboD = diagnostic(p, 'placebo');
+  // Break statistic: the API's best single break (Bai–Perron), on the outcome over time.
+  const bp = diagnostic(p, 'bai_perron');
+  const bpDate = bp?.detail.match(/(\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2}))/)?.[1] ?? null;
+  const tt = p.series.map((r) => Date.parse(r.date));
+  const td: [number, number] = tt.length ? [tt[0], tt[tt.length - 1] || tt[0] + 1] : [0, 1];
+  const tx = sxF(...td);
+  const yd = extent(p.series.map((r) => r.y), 0.05);
+  const yy = syF(...yd);
+  // Coefficient stability: the API's rolling β and its interval, against the full-sample β.
+  const reg = firstRegressor(p);
+  const slope = p.coefficients.find((c) => c.term === reg?.id);
+  const rb = p.series.map((r, i) => ({ t: tt[i], b: r.rollingBeta, lo: r.rollingLow, hi: r.rollingHigh })).filter((r): r is { t: number; b: number; lo: number; hi: number } => r.b != null && r.lo != null && r.hi != null);
+  const bd = extent([...rb.flatMap((r) => [r.lo, r.hi]), slope?.estimate ?? 0], 0.08);
+  const by = syF(...bd);
+  const bandPath = rb.length > 1 ? `${rb.map((r, i) => `${i ? 'L' : 'M'}${tx(r.t).toFixed(1)},${by(r.hi).toFixed(1)}`).join('')}${rb.slice().reverse().map((r) => `L${tx(r.t).toFixed(1)},${by(r.lo).toFixed(1)}`).join('')}Z` : '';
 
   return (
-    <div className="mf-diag">
+    <div className={extended ? 'mf-diag mf-diag-6' : 'mf-diag'}>
       <MiniCard title="Normal shape" stat={pTxt('jarque_bera').text} pass={pTxt('jarque_bera').pass} label="Standardized misses against normal quantiles">
         <line x1={qx(qd[0])} y1={qy(qd[0])} x2={qx(qd[1])} y2={qy(qd[1])} className="mf-ref" />
         {qq.map((q, i) => (
@@ -743,6 +815,36 @@ export function DiagnosticRow({ p, unit }: { p: ModelPayload; unit: Unit }) {
           fit with shuffled timing ({sh.length})
         </text>
       </MiniCard>
+      {extended && bp && (
+        <MiniCard title="Break statistic" stat={bp.p != null ? `p ${fmtP(bp.p)}` : '—'} pass={bp.pass} label={`Outcome over time with the best single break${bpDate ? ` on ${formatDay(bpDate, false)}` : ''}`}>
+          {bpDate && Date.parse(bpDate) >= td[0] && (
+            <rect x={tx(Date.parse(bpDate))} y={m.t} width={Math.max(0, W - m.r - tx(Date.parse(bpDate)))} height={H - m.t - m.b} className="mf-after-break" />
+          )}
+          <line x1={m.l} x2={W - m.r} y1={yy(0)} y2={yy(0)} className="mf-zero" />
+          {p.series.map((r, i) => (
+            <line key={i} x1={tx(tt[i])} x2={tx(tt[i])} y1={yy(0)} y2={yy(r.y)} stroke={C.resid} strokeWidth={1.2} />
+          ))}
+          {bpDate && <line x1={tx(Date.parse(bpDate))} x2={tx(Date.parse(bpDate))} y1={m.t} y2={H - m.b} className="mf-break" />}
+          <text x={W / 2} y={H - 4} className="mf-tick" textAnchor="middle">
+            {bpDate ? `break ${formatDay(bpDate, false)} · stat ${fmtNum(bp.stat, 2)}` : `stat ${fmtNum(bp.stat, 2)}`}
+          </text>
+        </MiniCard>
+      )}
+      {extended && rb.length > 1 && (
+        <MiniCard title="Coefficient stability" stat={slope ? `β ${signed(slope.estimate, 2)}` : '—'} pass={null} label="Rolling β with its 95% interval against the full-sample β">
+          <path d={bandPath} className="mf-beta-band" />
+          <path d={rb.map((r, i) => `${i ? 'L' : 'M'}${tx(r.t).toFixed(1)},${by(r.b).toFixed(1)}`).join('')} className="mf-beta" />
+          {slope && <line x1={m.l} x2={W - m.r} y1={by(slope.estimate)} y2={by(slope.estimate)} className="mf-ref" />}
+          {niceTicks(...bd, 2).map((v) => (
+            <text key={v} x={m.l - 3} y={by(v) + 3.5} className="mf-tick" textAnchor="end">
+              {fmtNum(v, 1)}
+            </text>
+          ))}
+          <text x={W / 2} y={H - 4} className="mf-tick" textAnchor="middle">
+            rolling β, {rb.length} windows
+          </text>
+        </MiniCard>
+      )}
     </div>
   );
 }

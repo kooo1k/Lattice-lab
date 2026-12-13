@@ -6,22 +6,27 @@
 // trade list on demand. When the API refuses, the page says why in its words; it never fills in numbers.
 import type { StudyResult } from '@contracts';
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, describeError } from '@/lib/api';
 import {
   BACKTEST_POOLS,
   backtestData,
   backtestRequest,
   COST_SCENARIO,
+  costLabel,
   costReading,
   costRequest,
   deflationWords,
+  tradeReturnsPct,
+  type BreakSplit,
+  type SplitSide,
   refusalWords,
   STRATEGY,
   type BacktestData,
   type EquityPoint,
   type MonteCarlo,
 } from '@/lib/backtest';
+import { fmtNum, fmtP } from '@/lib/format';
 import { formatClock, formatDay } from '@/lib/time';
 import { V4 } from '@/lib/theme';
 import { verdictPill } from './ModelPage';
@@ -62,57 +67,35 @@ export function BacktestPage() {
 
   return (
     <div className="page bt">
-      <header className="page-head">
-        <div>
+      <header className="mw-top bt-top">
+        <div className="mw-title">
           <p className="page-kicker">Backtest · walk-forward, no look-ahead</p>
-          <h1 className="page-title">Backtest · {STRATEGY.name}</h1>
+          <h1 className="page-title">{STRATEGY.name}</h1>
           <p className="page-sub">
             NVDA Monday gap ~ NVDAx weekend move · weekends since {formatDay(STRATEGY.from)} · traded in {BACKTEST_POOLS[0].label}
           </p>
         </div>
-        <div className="page-credit">
-          <b>Data by CoinGecko API</b>
-          <br />
-          Pool records from Solana DEX trades
+        <div className="mw-actions">
+          <Link className="action-button" href="/app/weekend">
+            Weekend model
+          </Link>
+          <Link className="action-button" href="/ledger">
+            Research ledger
+          </Link>
+          <button type="button" className="btn-primary mw-run" onClick={() => setSeq((n) => n + 1)} disabled={run.status === 'loading'}>
+            {run.status === 'loading' ? 'Running…' : 'Run backtest'}
+          </button>
         </div>
       </header>
 
-      <section className="card bt-strategy" aria-label="Strategy">
-        <div>
-          <span className="eyebrow">Strategy, in plain words</span>
-          <p>{STRATEGY.words}</p>
-          <div className="bt-tags">
-            <span className="pill no-dot">Walk-forward only</span>
-            <span className="pill no-dot">Signal known before entry</span>
-            {data?.fixedCostBps != null ? (
-              <span className="pill no-dot pill-warn">Fixed cost scenario: {data.fixedCostBps} bp per leg</span>
-            ) : (
-              <span className="pill no-dot">Costs dated before the first trade</span>
-            )}
-          </div>
-        </div>
-        <div className="bt-verdict">
-          <span className="eyebrow">Verdict</span>
-          {run.status === 'loading' ? (
-            <p className="dim">Running the backtest…</p>
-          ) : data && result ? (
-            <>
-              {verdictPill(result.verdict)}
-              <p>{data.finding}</p>
-              <ReproKey result={result} />
-            </>
-          ) : (
-            <>
-              <span className="pill pill-ns">Not run</span>
-              <p>No verdict: the API did not run the backtest (reason below).</p>
-            </>
-          )}
-        </div>
-      </section>
+      <div className="mw-formula bt-rule">
+        <span className="dim">Strategy</span>
+        <span className="bt-words">{STRATEGY.words}</span>
+      </div>
 
       {run.status === 'loading' && <State kind="loading" title="Running the walk-forward backtest…" />}
       {run.status === 'error' && <Refused error={run.error} onRetry={() => setSeq((n) => n + 1)} />}
-      {data && result && <Results data={data} />}
+      {data && result && <Results data={data} result={result} />}
 
       <PoolCosts />
 
@@ -149,93 +132,143 @@ function Refused({ error, onRetry }: { error: string; onRetry: () => void }) {
   );
 }
 
-function Results({ data }: { data: BacktestData }) {
-  const [tab, setTab] = useState<'costs' | 'trades'>('costs');
+function Cell({ k, children }: { k: string; children: ReactNode }) {
+  return (
+    <div className="mw-cell">
+      <span className="mw-k">{k}</span>
+      {children}
+    </div>
+  );
+}
+
+function Results({ data, result }: { data: BacktestData; result: StudyResult }) {
+  const mc = data.monteCarlo;
+  const note = data.evidenceNote;
+  const label = costLabel(data);
   return (
     <>
-      <section className="card bt-stats" aria-label="Statistics">
-        <Stat
-          label="Total return after costs"
-          value={pct(data.totalReturnPct)}
-          sub={`${data.totalReturnCi ? `95% interval ${pct(data.totalReturnCi[0])} to ${pct(data.totalReturnCi[1])} · ` : ''}${data.heldOut} held-out of ${data.sampleSize ?? '—'} weekends`}
-        />
-        <Stat
-          label="Annualised Sharpe"
-          value={data.sharpe != null ? data.sharpe.toFixed(2) : '—'}
-          sub={data.sharpeCi ? `95% interval ${data.sharpeCi[0].toFixed(2)} to ${data.sharpeCi[1].toFixed(2)}` : 'Interval not returned'}
-        />
-        <Stat
-          label="Deflated Sharpe"
-          value={data.deflatedSharpe != null ? data.deflatedSharpe.toFixed(2) : '—'}
-          sub={`${deflationWords(data.variantCount)} · ${data.variantCount > 1 ? 'probability the Sharpe beats the best of them by chance' : 'probability the Sharpe is above zero'}`}
-        />
-        <Stat
-          label="Profitable trades"
-          value={data.hitRate != null ? `${(data.hitRate * 100).toFixed(1)}%` : '—'}
-          sub={data.hitRateCi ? `95% interval ${Math.round(data.hitRateCi[0] * 100)}% to ${Math.round(data.hitRateCi[1] * 100)}%` : 'No trades'}
-        />
-        <Stat label="Trades" value={String(data.trades.length)} sub={`Turnover ${data.turnover.toFixed(1)}× equity`} />
+      {/* Verdict first: the answer, its numbers with intervals, and what would change it. */}
+      <section className="card mw-strip bt-strip" aria-label="Verdict">
+        <Cell k="Verdict">
+          <span>{verdictPill(result.verdict)}</span>
+          <span className="mw-note">{data.finding}</span>
+          <ReproKey result={result} />
+        </Cell>
+        <Cell k="Total return after costs">
+          <span className="mw-big">{pct(data.totalReturnPct)}</span>
+          {data.totalReturnCi && (
+            <span className="mw-sub">
+              95% interval {pct(data.totalReturnCi[0])} to {pct(data.totalReturnCi[1])}
+            </span>
+          )}
+          <span className="mw-sub">
+            {data.heldOut} held-out of {data.sampleSize ?? '—'} weekends · {data.trades.length} trades
+          </span>
+        </Cell>
+        <Cell k="Annualised Sharpe">
+          <span className="mw-mid">{data.sharpe != null ? data.sharpe.toFixed(2) : '—'}</span>
+          <span className="mw-sub">{data.sharpeCi ? `95% interval ${data.sharpeCi[0].toFixed(2)} to ${data.sharpeCi[1].toFixed(2)}` : 'Interval not returned'}</span>
+          <span className="mw-sub">
+            {data.hitRate != null ? `profitable trades ${(data.hitRate * 100).toFixed(1)}%` : ''}
+            {data.hitRateCi ? ` [${Math.round(data.hitRateCi[0] * 100)}–${Math.round(data.hitRateCi[1] * 100)}%]` : ''}
+          </span>
+        </Cell>
+        <Cell k="Deflated Sharpe">
+          <span className="mw-mid">{data.deflatedSharpe != null ? data.deflatedSharpe.toFixed(2) : '—'}</span>
+          <span className="mw-sub">{data.deflationNote ?? deflationWords(data.variantCount)}</span>
+          <span className="mw-sub">{data.variantCount > 1 ? 'probability the Sharpe beats the best variant by chance' : 'probability the Sharpe is above zero'}</span>
+        </Cell>
+        <Cell k="Chance of ending with a loss">
+          {mc ? (
+            <>
+              <span className="mw-mid">{(mc.lossProbability * 100).toFixed(1)}%</span>
+              <span className="mw-sub">
+                {mc.lossProbabilityCi ? `95% interval ${(mc.lossProbabilityCi[0] * 100).toFixed(1)}–${(mc.lossProbabilityCi[1] * 100).toFixed(1)}% · ` : ''}
+                {mc.paths.toLocaleString('en-US')} resampled paths
+              </span>
+            </>
+          ) : (
+            <span className="dim">Not returned</span>
+          )}
+        </Cell>
+        <Cell k="What would change the verdict">
+          {note ? (
+            <>
+              <span className="mw-note">{note.text}</span>
+              {note.closestCheck && (
+                <span className="mw-sub">
+                  {note.closestCheck.label}: {fmtNum(note.closestCheck.value, 2)}, needs {note.closestCheck.direction === 'at_least' ? 'at least' : 'at most'} {fmtNum(note.closestCheck.threshold, 2)}
+                </span>
+              )}
+              {typeof note.additionalObservations === 'number' && <span className="mw-sub">about {note.additionalObservations} more weekends</span>}
+            </>
+          ) : (
+            <span className="dim">Not returned for this result</span>
+          )}
+        </Cell>
       </section>
 
       <section className="card bt-chart" aria-label="Equity and drawdown">
-        <div className="bt-chart-head">
-          <h2>{data.monteCarlo ? 'Equity, with resampled paths' : 'Equity'}</h2>
-          <span className="dim small">Stepwise: equity changes only when a trade closes · $10,000 start · {data.fixedCostBps != null ? `${data.fixedCostBps} bp per leg` : 'measured costs'}</span>
+        <div className="mw-card-head">
+          <h2>{mc ? 'Equity over resampled paths' : 'Equity'}</h2>
+          <span className="dim">stepwise: equity changes only when a trade closes · $10,000 start · {label}</span>
         </div>
-        <EquityChart points={data.equity} mc={data.monteCarlo ?? null} />
-        <div className="bt-chart-head">
+        <EquityChart points={data.equity} mc={mc} />
+        <div className="mw-card-head">
           <h2>Drawdown</h2>
-          <span className="dim small">From the running peak</span>
+          <span className="dim">from the running peak</span>
         </div>
         <DrawdownChart points={data.equity} />
-        {data.monteCarlo ? (
-          <MonteCarloSummary mc={data.monteCarlo} />
-        ) : (
-          <p className="small dim">The API returned no resampled paths for this backtest (it resamples weekly backtests only).</p>
-        )}
       </section>
 
-      <section className="card bt-detail" aria-label="Costs and trades">
-        <div className="tabs-v4" role="tablist" aria-label="Costs and trades">
-          <button type="button" role="tab" aria-selected={tab === 'costs'} onClick={() => setTab('costs')}>
-            Cost sensitivity
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'trades'} onClick={() => setTab('trades')}>
-            Trade list · {data.trades.length}
-          </button>
-        </div>
-        <div className="bt-tabpanel" role="tabpanel">
-          {tab === 'costs' ? (
-            <div className="bt-costs">
-              <table className="table-v4">
-                <thead>
-                  <tr>
-                    <th>Cost scenario</th>
-                    <th className="n">Total return</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.sensitivity.map((s) => (
-                    <tr key={s.costMultiplier} className={s.costMultiplier === 1 ? 'bt-row-main' : undefined}>
-                      <td>{scenarioName(s.costMultiplier, data.fixedCostBps)}</td>
-                      <td className="n">{pct(s.totalReturnPct, 2)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <aside>
-                <span className="eyebrow">Cost assumptions</span>
-                <p>
-                  <b>{data.costMethod}.</b>{' '}
-                  {data.costBasis ?? (data.costAsOf ? `Calibrated on ${formatDay(data.costAsOf)}, before the first held-out entry.` : '')}{' '}
-                  {data.costCoverage ? 'Every trade size is within the calibration.' : 'The costs are a scenario, not a measured pool calibration for every trade.'}
-                </p>
-              </aside>
-            </div>
+      <div className="bt-pair">
+        <section className="card" aria-label="Maximum drawdown across resampled paths">
+          <div className="mw-card-head">
+            <h2>Maximum drawdown</h2>
+            <span className="dim">{mc ? `across ${mc.maxDrawdownPct.samples.length.toLocaleString('en-US')} resampled paths` : 'not returned'}</span>
+          </div>
+          {mc ? <Histogram values={mc.maxDrawdownPct.samples} unit="%" marker={{ value: mc.maxDrawdownPct.median, label: `median ${mc.maxDrawdownPct.median.toFixed(1)}%` }} xLabel="largest fall from a peak, %" tone="neg" /> : <p className="dim bt-pad">The API returned no resampled paths.</p>}
+          {mc?.detail && <p className="dim small bt-pad">{mc.detail}</p>}
+        </section>
+        <section className="card" aria-label="Per-trade returns">
+          <div className="mw-card-head">
+            <h2>Per-trade return</h2>
+            <span className="dim">{data.trades.length} trades · net of both legs&rsquo; costs</span>
+          </div>
+          {data.trades.length ? (
+            <Histogram values={tradeReturnsPct(data.trades)} unit="%" marker={{ value: 0, label: 'break-even' }} xLabel="return per trade after costs, %" signed />
           ) : (
-            <TradeList data={data} />
+            <p className="dim bt-pad">No trades: the strategy stayed in cash.</p>
           )}
+        </section>
+      </div>
+
+      <div className="bt-pair">
+        <section className="card" aria-label="Cost sensitivity">
+          <div className="mw-card-head">
+            <h2>Cost sensitivity</h2>
+            <span className="dim">total return with its 95% interval at each cost level</span>
+          </div>
+          <Sensitivity rows={data.sensitivity} bps={data.fixedCostBps} />
+          <p className="small bt-pad">
+            <b>{label}.</b> <span className="dim">{data.costBasis ?? ''}</span>
+          </p>
+        </section>
+        <section className="card" aria-label="Before and after the break">
+          <div className="mw-card-head">
+            <h2>Before and after the break</h2>
+            <span className="dim">{data.breakSplit ? `break ${formatDay(data.breakSplit.date, false)}${data.breakSplit.p != null ? ` · p ${fmtP(data.breakSplit.p)}` : ''}` : 'no break detected'}</span>
+          </div>
+          {data.breakSplit ? <Split s={data.breakSplit} /> : <p className="dim bt-pad">The weekend model found no structural break, so the run is not split.</p>}
+        </section>
+      </div>
+
+      <section className="card bt-detail" aria-label="Trade list">
+        <div className="mw-card-head">
+          <h2>Trade list</h2>
+          <span className="dim">{data.trades.length} trades · each forecast uses only weekends before its entry</span>
         </div>
+        <TradeList data={data} />
       </section>
     </>
   );
@@ -247,20 +280,137 @@ function scenarioName(m: number, bps: number | null): string {
   return m === 0 ? 'No costs (0×)' : `${m * bps} bp per leg (${m}×)`;
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+/** Total return at each cost level as a dot with its 95% interval, against zero. */
+function Sensitivity({ rows, bps }: { rows: BacktestData['sensitivity']; bps: number | null }) {
+  if (!rows.length) return <p className="dim bt-pad">Not returned.</p>;
+  const W2 = 560;
+  const rowH = 44;
+  const M = { l: 150, r: 24, t: 8, b: 28 };
+  const H2 = M.t + rows.length * rowH + M.b;
+  const vals = rows.flatMap((r) => [r.totalReturnPct, ...(r.totalReturnCi ?? [])]).concat(0);
+  const lo0 = Math.min(...vals);
+  const hi0 = Math.max(...vals);
+  const pad = (hi0 - lo0) * 0.08 || 1;
+  const [lo, hi] = [lo0 - pad, hi0 + pad];
+  const sx = (v: number) => M.l + ((v - lo) / (hi - lo)) * (W2 - M.l - M.r);
   return (
-    <div className="bt-stat">
-      <span className="bt-stat-label">{label}</span>
-      <b className="mono">{value}</b>
-      <span className="bt-stat-sub">{sub}</span>
+    <svg viewBox={`0 0 ${W2} ${H2}`} className="bt-svg bt-pad" role="img" aria-label="Total return at 0×, 1× and 2× costs with 95% intervals">
+      {ticks(lo, hi, 5).map((v) => (
+        <g key={v}>
+          <line x1={sx(v)} x2={sx(v)} y1={M.t} y2={H2 - M.b} className={v === 0 ? 'mf-zero' : 'mf-grid'} />
+          <text x={sx(v)} y={H2 - 8} className="mf-tick" textAnchor="middle">
+            {pct(v, 0)}
+          </text>
+        </g>
+      ))}
+      {rows.map((r, i) => {
+        const y = M.t + i * rowH + rowH / 2;
+        const main = r.costMultiplier === 1;
+        return (
+          <g key={r.costMultiplier}>
+            <text x={0} y={y + 4} className={main ? 'mf-tick mf-strong' : 'mf-tick'}>
+              {scenarioName(r.costMultiplier, bps)}
+            </text>
+            {r.totalReturnCi && <line x1={sx(r.totalReturnCi[0])} x2={sx(r.totalReturnCi[1])} y1={y} y2={y} stroke={V4.fit} strokeWidth={main ? 6 : 4} strokeLinecap="round" opacity={0.35} />}
+            <circle cx={sx(r.totalReturnPct)} cy={y} r={main ? 6 : 5} fill={V4.fit} stroke={V4.surface} strokeWidth={2} />
+            <text x={sx(r.totalReturnPct)} y={y - 11} className="mf-tick mf-strong" textAnchor="middle">
+              {pct(r.totalReturnPct)}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** Each side of the break: held-out weekends and trades, and the returns when both sides have enough trades. */
+function Split({ s }: { s: BreakSplit }) {
+  const rows: [string, (x: SplitSide) => string][] = [
+    ['Held-out weekends', (x) => String(x.observations)],
+    ['Trades', (x) => String(x.trades)],
+    ['Total return after costs', (x) => (x.totalReturnPct != null ? `${pct(x.totalReturnPct)}${x.totalReturnCi ? ` [${pct(x.totalReturnCi[0])}, ${pct(x.totalReturnCi[1])}]` : ''}` : '—')],
+    ['Annualised Sharpe', (x) => (x.sharpe != null ? `${x.sharpe.toFixed(2)}${x.sharpeCi ? ` [${x.sharpeCi[0].toFixed(2)}, ${x.sharpeCi[1].toFixed(2)}]` : ''}` : '—')],
+    ['Profitable trades', (x) => (x.hitRate != null ? `${(x.hitRate * 100).toFixed(0)}%${x.hitRateCi ? ` [${Math.round(x.hitRateCi[0] * 100)}–${Math.round(x.hitRateCi[1] * 100)}%]` : ''}` : '—')],
+  ];
+  return (
+    <div className="bt-pad">
+      <table className="mw-kv">
+        <thead>
+          <tr>
+            <th />
+            <th>Before {formatDay(s.date, false)}</th>
+            <th>From {formatDay(s.date, false)}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([k, f]) => (
+            <tr key={k}>
+              <th>{k}</th>
+              <td>{f(s.before)}</td>
+              <td>{f(s.after)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className={`small ${s.sufficient ? '' : 'bt-warn'}`}>{s.text}{!s.sufficient && ' Each side needs at least 10 trades before returns are reported.'}</p>
     </div>
   );
 }
 
-function TradeList({ data }: { data: BacktestData }) {
-  if (!data.trades.length) return <p className="dim">No trades: every held-out forecast was zero or negative, so the strategy stayed in cash.</p>;
+/** A histogram of API values (the bins only count them), with one labelled reference line. */
+function Histogram({ values, marker, xLabel, signed = false, tone = 'base' }: { values: number[]; unit: string; marker: { value: number; label: string }; xLabel: string; signed?: boolean; tone?: 'base' | 'neg' }) {
+  const W2 = 560;
+  const H2 = 210;
+  const M = { l: 40, r: 16, t: 22, b: 40 };
+  const lo0 = Math.min(...values, signed ? marker.value : 0);
+  const hi0 = Math.max(...values, marker.value);
+  const bins = 24;
+  const width = (hi0 - lo0) / bins || 1;
+  const counts = Array.from({ length: bins }, (_, i) => values.filter((v) => (i === bins - 1 ? v >= lo0 + i * width : v >= lo0 + i * width && v < lo0 + (i + 1) * width)).length);
+  const max = Math.max(...counts, 1);
+  const sx = (v: number) => M.l + ((v - lo0) / (hi0 - lo0 || 1)) * (W2 - M.l - M.r);
+  const sy = (c: number) => H2 - M.b - (c / max) * (H2 - M.t - M.b);
+  const bw = (W2 - M.l - M.r) / bins;
   return (
-    <div className="bt-trades">
+    <svg viewBox={`0 0 ${W2} ${H2}`} className="bt-svg bt-pad" role="img" aria-label={`Histogram of ${values.length} values: ${xLabel}`}>
+      {ticks(0, max, 3).map((c) => (
+        <g key={c}>
+          <line x1={M.l} x2={W2 - M.r} y1={sy(c)} y2={sy(c)} className={c === 0 ? 'mf-zero' : 'mf-grid'} />
+          <text x={M.l - 6} y={sy(c) + 4} className="mf-tick" textAnchor="end">
+            {c}
+          </text>
+        </g>
+      ))}
+      {counts.map((c, i) => {
+        const mid = lo0 + (i + 0.5) * width;
+        const fill = tone === 'neg' ? V4.stressLine : signed && mid < 0 ? V4.barNeg : V4.fit;
+        return c ? <rect key={i} x={M.l + i * bw + 1} y={sy(c)} width={Math.max(1, bw - 2)} height={sy(0) - sy(c)} rx={1.5} fill={fill} opacity={0.85} /> : null;
+      })}
+      {ticks(lo0, hi0, 5).map((v) => (
+        <text key={v} x={sx(v)} y={H2 - M.b + 14} className="mf-tick" textAnchor="middle">
+          {signed ? pct(v, 0) : `${v.toFixed(0)}%`}
+        </text>
+      ))}
+      <line x1={sx(marker.value)} x2={sx(marker.value)} y1={M.t - 6} y2={H2 - M.b} stroke={V4.crosshair} strokeDasharray="4 3" />
+      <text x={sx(marker.value) + 4} y={M.t - 8} className="mf-tick mf-strong">
+        {marker.label}
+      </text>
+      <text x={(M.l + W2 - M.r) / 2} y={H2 - 6} className="mf-axis-label" textAnchor="middle">
+        {xLabel}
+      </text>
+      <text x={10} y={(M.t + H2 - M.b) / 2} className="mf-axis-label" textAnchor="middle" transform={`rotate(-90 10 ${(M.t + H2 - M.b) / 2})`}>
+        count
+      </text>
+    </svg>
+  );
+}
+
+function TradeList({ data }: { data: BacktestData }) {
+  const [all, setAll] = useState(false);
+  if (!data.trades.length) return <p className="dim bt-pad">No trades: every held-out forecast was zero or negative, so the strategy stayed in cash.</p>;
+  const shown = all ? data.trades : data.trades.slice(-12).reverse();
+  return (
+    <div className="bt-trades bt-pad">
       <table className="table-v4">
         <thead>
           <tr>
@@ -275,7 +425,7 @@ function TradeList({ data }: { data: BacktestData }) {
           </tr>
         </thead>
         <tbody>
-          {data.trades.map((t) => (
+          {shown.map((t) => (
             <tr key={t.entry}>
               <td>
                 {formatDay(t.entry)} {formatClock(t.entry)}
@@ -291,6 +441,11 @@ function TradeList({ data }: { data: BacktestData }) {
           ))}
         </tbody>
       </table>
+      {data.trades.length > 12 && (
+        <button type="button" className="wb-link" onClick={() => setAll((a) => !a)}>
+          {all ? 'Show the latest 12' : `Show all ${data.trades.length} trades, oldest first`}
+        </button>
+      )}
     </div>
   );
 }
@@ -387,8 +542,8 @@ function EquityChart({ points, mc }: { points: EquityPoint[]; mc: MonteCarlo | n
       {pts[0] && <line x1={PAD.l} x2={W - PAD.r} y1={sy(pts[0].equity)} y2={sy(pts[0].equity)} stroke={V4.axis} strokeDasharray="4 4" />}
       {fan.length > 0 && (
         <>
-          <path d={band('p05', 'p95')} fill={V4.band} opacity={0.6} />
-          <path d={band('p25', 'p75')} fill={V4.band} />
+          <path d={band('p05', 'p95')} fill="var(--chart-fan-outer)" />
+          <path d={band('p25', 'p75')} fill="var(--chart-fan-inner)" />
           <path d={stepPath(fx, fan.map((r) => sy(r.median)))} fill="none" stroke={V4.grey} strokeWidth={1.5} strokeDasharray="5 3" />
         </>
       )}
@@ -450,51 +605,6 @@ function DrawdownChart({ points }: { points: EquityPoint[] }) {
   );
 }
 
-function MonteCarloSummary({ mc }: { mc: MonteCarlo }) {
-  const dd = mc.maxDrawdownPct.samples;
-  const hi = Math.max(...dd, 1);
-  const bins = 20;
-  const width = hi / bins;
-  const counts = Array.from({ length: bins }, (_, i) => dd.filter((v) => v >= i * width && (i === bins - 1 ? v <= hi : v < (i + 1) * width)).length);
-  const max = Math.max(...counts, 1);
-  const median = mc.maxDrawdownPct.median;
-  return (
-    <div className="bt-mc">
-      <div>
-        <span className="eyebrow">Probability of ending with a loss</span>
-        <b className="mono">{(mc.lossProbability * 100).toFixed(1)}%</b>
-        <span className="dim small">
-          {mc.lossProbabilityCi ? `95% interval ${(mc.lossProbabilityCi[0] * 100).toFixed(1)}% to ${(mc.lossProbabilityCi[1] * 100).toFixed(1)}%` : 'Interval not returned'} ·{' '}
-          {mc.paths.toLocaleString('en-US')} paths
-        </span>
-        {mc.detail && <span className="dim small">{mc.detail}</span>}
-      </div>
-      <figure>
-        <figcaption className="eyebrow">Maximum drawdown across {dd.length.toLocaleString('en-US')} paths</figcaption>
-        <svg viewBox="0 0 320 90" role="img" aria-label="Histogram of maximum drawdown across resampled paths">
-          {counts.map((c, i) => (
-            <rect key={i} x={10 + i * 15} y={78 - (c / max) * 66} width={13} height={(c / max) * 66} rx={1.5} fill={V4.stressLine} opacity={0.8} />
-          ))}
-          {Number.isFinite(median) && (
-            <g>
-              <line x1={10 + (median / hi) * 300} x2={10 + (median / hi) * 300} y1={8} y2={78} stroke={V4.crosshair} strokeDasharray="3 2" />
-              <text x={12 + (median / hi) * 300} y={10} className="mf-tick">
-                median {median.toFixed(1)}%
-              </text>
-            </g>
-          )}
-          <text x={10} y={89} className="mf-tick">
-            0%
-          </text>
-          <text x={310} y={89} className="mf-tick" textAnchor="end">
-            {hi.toFixed(0)}%
-          </text>
-        </svg>
-      </figure>
-    </div>
-  );
-}
-
 // ---------- cost method per pool ----------
 
 function PoolCosts() {
@@ -502,22 +612,22 @@ function PoolCosts() {
     <section className="card bt-pools" aria-label="Cost method per pool">
       <div className="bt-chart-head">
         <h2>Cost method per pool</h2>
-        <span className="dim small">A $1,000 trade, from each pool&rsquo;s recorded reserves or trades</span>
+        <span className="dim small">A $1,000 trade, from each pool&rsquo;s recorded reserves and trades. The backtest&rsquo;s 1× cost is the fee alone.</span>
       </div>
       <table className="table-v4">
         <colgroup>
           <col style={{ width: '18%' }} />
           <col style={{ width: '18%' }} />
-          <col style={{ width: '13%' }} />
-          <col style={{ width: '15%' }} />
+          <col style={{ width: '9%' }} />
+          <col style={{ width: '17%' }} />
           <col />
         </colgroup>
         <thead>
           <tr>
             <th>Pool</th>
             <th>Method</th>
-            <th className="n">Estimated cost</th>
-            <th className="n">95% interval</th>
+            <th className="n">Pool fee</th>
+            <th className="n">Price impact, $1,000</th>
             <th>State</th>
           </tr>
         </thead>
@@ -553,10 +663,16 @@ function PoolCostRow({ address, label }: { address: string; label: string }) {
       ) : reading ? (
         <>
           <td>{reading.method}</td>
+          <td className="n">{reading.feeBps != null ? `${reading.feeBps} bp` : <span className="dim">not read</span>}</td>
           <td className="n">
-            {reading.costUsd != null ? usd(reading.costUsd) : '—'} <span className="dim">({reading.impactPct != null ? `${reading.impactPct.toFixed(3)}%` : '—'})</span>
+            {reading.impactPct != null ? (
+              <>
+                {reading.impactPct.toFixed(3)}%{reading.ciPct && <span className="dim"> [{reading.ciPct[0].toFixed(3)}, {reading.ciPct[1].toFixed(3)}]</span>}
+              </>
+            ) : (
+              reading.boundLabel ?? '—'
+            )}
           </td>
-          <td className="n">{reading.ciPct ? `${reading.ciPct[0].toFixed(3)}% to ${reading.ciPct[1].toFixed(3)}%` : '—'}</td>
           <td>
             {reading.states.map((s) => (
               <div key={s.kind} className={`bt-state bt-state-${s.kind}`}>

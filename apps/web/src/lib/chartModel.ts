@@ -73,7 +73,7 @@ export interface OverlaySource {
   provenance?: Provenance[];
 }
 
-export const PRIMARY_COLORS = [CATEGORICAL[0], CATEGORICAL[2], CATEGORICAL[3], '#6f7f78', '#8a948f'];
+export const PRIMARY_COLORS = [CATEGORICAL[0], CATEGORICAL[2], CATEGORICAL[3], 'var(--muted)', 'var(--chart-axis)'];
 export const COMPARE_COLOR = CATEGORICAL[1];
 
 /** Ascending, unique times, finite values only (Lightweight Charts rejects anything else). Last value wins on duplicate times. */

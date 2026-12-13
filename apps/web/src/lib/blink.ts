@@ -66,3 +66,5 @@ export function pairClaim(driver: string, outcome: string): string {
 }
 
 export const WEEKEND_CLAIM = 'Weekend trading in tokenized NVIDIA predicts Monday’s open';
+/** The weekend claim for one tokenized stock, named by its symbol as the API lists it. */
+export const weekendClaim = (symbol: string) => `Weekend trading in ${symbol} predicts Monday’s open`;

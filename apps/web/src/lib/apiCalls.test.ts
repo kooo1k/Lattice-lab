@@ -47,8 +47,11 @@ describe('API calls panel (UI-11)', () => {
     ];
     const rows = callRows(usages, log);
     expect(rows.find((r) => r.endpoint === cg)).toMatchObject({ count: 3, failed: 1 });
-    expect(logTotals(log)).toEqual({ calls: 23, failed: 13 });
+    expect(logTotals(log)).toEqual({ calls: 23, failed: 13, replayed: 0 });
     expect(logTotals(null)).toBeNull();
+    // Snapshot mode: calls replayed from the recorded archive answered; none of them failed.
+    const snap = [{ source: 'coingecko', endpoint: '/coins/{id}/market_chart/range', count: 2, calls: [{ time: 't', status: 'snapshot', fed: 'model_fit' }, { time: 't', status: 'snapshot', fed: 'model_fit' }] }];
+    expect(logTotals(snap as never)).toEqual({ calls: 2, failed: 0, replayed: 2 });
     expect(offScreenCalls(log, rows)).toEqual([
       { source: 'coingecko', endpoint: '/onchain/networks/solana/tokens/{address}/info', count: 20, failed: 12, lastFailure: '404', feeds: ['On-chain screen'] },
     ]);

@@ -126,7 +126,7 @@ export function PassThrough({ b, p, xKey, xName, ux, uy, idx }: { b: Box; p: Mod
             cx={f.sx(r.x[xKey])}
             cy={f.sy(r.y)}
             r={out ? mk.dotR + 0.6 : Math.min(mk.dotR, 2.6)}
-            fill={out ? '#fff' : V4.observedStroke}
+            fill={out ? V4.surface : V4.observedStroke}
             stroke={out ? V4.copper : V4.observedStroke}
             strokeWidth={out ? 1.4 : 0}
             opacity={mk.dotOpacity}

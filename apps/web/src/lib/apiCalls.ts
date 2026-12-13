@@ -37,7 +37,10 @@ export interface LoggedCall {
   calls?: { time: string; status: string | number; fed: string }[];
 }
 
-const failures = (c: LoggedCall) => (c.calls ? c.calls.filter((x) => String(x.status) !== 'ok').length : String(c.status ?? 'ok') === 'ok' ? 0 : 1);
+/** A call that answered: live ('ok') or replayed from the recorded demo snapshot ('snapshot'). */
+const answered = (status: string | number | undefined) => status == null || status === 'ok' || status === 'snapshot';
+const failures = (c: LoggedCall) => (c.calls ? c.calls.filter((x) => !answered(x.status)).length : answered(c.status) ? 0 : 1);
+const replays = (c: LoggedCall) => (c.calls ? c.calls.filter((x) => x.status === 'snapshot').length : c.status === 'snapshot' ? c.count || 1 : 0);
 const feeds = (c: LoggedCall) => [...new Set((c.calls ?? []).map((x) => x.fed).filter(Boolean))];
 
 export interface OffScreenCall {
@@ -57,16 +60,16 @@ export function offScreenCalls(log: readonly LoggedCall[] | null, rows: readonly
   return log
     .filter((c) => !NOT_A_CALL.has(c.source) && !on.has(`${c.source} ${c.endpoint}`))
     .map((c) => {
-      const bad = (c.calls ?? []).find((x) => String(x.status) !== 'ok');
+      const bad = (c.calls ?? []).find((x) => !answered(x.status));
       return { source: c.source, endpoint: c.endpoint, count: c.count, failed: failures(c), lastFailure: bad ? String(bad.status) : null, feeds: feeds(c) };
     })
     .sort((a, b) => b.failed - a.failed || b.count - a.count);
 }
 
 /** Totals across the log: every logged upstream request for the screen, and how many failed. */
-export function logTotals(log: readonly LoggedCall[] | null): { calls: number; failed: number } | null {
+export function logTotals(log: readonly LoggedCall[] | null): { calls: number; failed: number; replayed: number } | null {
   if (!log) return null;
-  return { calls: log.reduce((n, c) => n + (Number.isFinite(c.count) ? c.count : 0), 0), failed: log.reduce((n, c) => n + failures(c), 0) };
+  return { calls: log.reduce((n, c) => n + (Number.isFinite(c.count) ? c.count : 0), 0), failed: log.reduce((n, c) => n + failures(c), 0), replayed: log.reduce((n, c) => n + replays(c), 0) };
 }
 
 /** Sources that are not an upstream API call: Lattice's own computations. */

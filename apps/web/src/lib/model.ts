@@ -4,7 +4,7 @@ import type { ItemRef } from './workspace';
 import { CATEGORICAL, V4 } from './theme';
 
 /** Colour per model slot: y orange, then blue, purple, green (validated categorical order). */
-export const TERM_COLORS = [V4.barPos, CATEGORICAL[2], CATEGORICAL[3], V4.grey] as const;
+export const TERM_COLORS = [V4.barPos, CATEGORICAL[3], CATEGORICAL[1], V4.grey] as const;
 export const Y_COLOR = V4.outcome;
 
 export function termColor(i: number): string {
@@ -78,7 +78,7 @@ export function regimeLabel(r: RegimeSettings): string {
 }
 
 /** The settings each param name maps to; only items that already take that param are changed. */
-export function applyParams(items: readonly ItemRef[], set: { window?: string; maxlags?: number; state?: string }, key: (studyId: string, params: Record<string, string | number>) => string): { items: ItemRef[]; renamed: Map<string, string> } {
+export function applyParams(items: readonly ItemRef[], set: { window?: string; maxlags?: number; state?: string; asset?: string }, key: (studyId: string, params: Record<string, string | number>) => string): { items: ItemRef[]; renamed: Map<string, string> } {
   const renamed = new Map<string, string>();
   const out: ItemRef[] = [];
   for (const i of items) {
@@ -96,6 +96,10 @@ export function applyParams(items: readonly ItemRef[], set: { window?: string; m
       }
       if (set.state && typeof params.state === 'string') {
         params.state = set.state;
+        touched = true;
+      }
+      if (set.asset && typeof params.asset === 'string' && params.asset !== set.asset) {
+        params.asset = set.asset;
         touched = true;
       }
       if (touched) next = { ...i, params, key: key(i.studyId, params) };

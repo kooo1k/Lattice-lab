@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
-import { DM_Mono, Inter } from 'next/font/google';
+import Script from 'next/script';
+import { Geist_Mono, Inter } from 'next/font/google';
 import { ProvenanceProvider } from '@/components/ProvenanceProvider';
 import { WalletContext } from '@/components/WalletContext';
+import { THEME_BOOT } from '@/lib/themeBoot';
 import './globals.css';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
-const mono = DM_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono', display: 'swap' });
+const mono = Geist_Mono({ subsets: ['latin'], variable: '--font-mono', display: 'swap' });
 
 export const metadata: Metadata = {
   title: 'Lattice',
@@ -14,8 +16,12 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${mono.variable}`}>
+    // The theme attribute is set before the first paint by THEME_BOOT, so the server's markup differs from it.
+    <html lang="en" className={`${inter.variable} ${mono.variable}`} suppressHydrationWarning>
       <body>
+        <Script id="theme-boot" strategy="beforeInteractive">
+          {THEME_BOOT}
+        </Script>
         <WalletContext>
           <ProvenanceProvider>{children}</ProvenanceProvider>
         </WalletContext>

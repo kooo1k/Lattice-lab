@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, describeError, type LedgerResponse, type LedgerRun } from '@/lib/api';
 import { fmtP } from '@/lib/format';
-import { ALPHA, fmtQ, latestTests, paramWords, pipeline, survivors, type Stage } from '@/lib/ledger';
+import { ALPHA, DERIVED_NAMES, fmtQ, latestTests, paramWords, pipeline, survivors, type Stage } from '@/lib/ledger';
 import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
 import { ReproKeyRun } from './ReproKey';
@@ -16,7 +16,6 @@ import { State } from './State';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
 /** The API's derived weekend series, which are not in the instrument catalogue. */
-const DERIVED: Record<string, string> = { nvdax_monday_gap: 'NVDA Monday gap', nvdax_weekend_move: 'NVDAx weekend move' };
 
 type Load<T> = { status: 'loading' } | { status: 'ok'; value: T } | { status: 'error'; error: string };
 
@@ -44,7 +43,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
   const [insts] = useLoad<Instrument[]>(() => api.instruments(), 'instruments');
   const [open, setOpen] = useState<number | null>(null);
   const studyName = (id: string) => (defs.status === 'ok' ? defs.value.find((d) => d.id === id)?.name : null) ?? id.replace(/_/g, ' ');
-  const nameOf = (id: string) => (insts.status === 'ok' ? insts.value.find((i) => i.id === id)?.name : null) ?? DERIVED[id] ?? id;
+  const nameOf = (id: string) => (insts.status === 'ok' ? insts.value.find((i) => i.id === id)?.name : null) ?? DERIVED_NAMES[id] ?? id;
   const data = ledger.status === 'ok' ? ledger.value : null;
   const survive = useMemo(() => (data ? Math.min(survivors(data.runs), data.testCount) : 0), [data]);
   const tests = useMemo(() => (data ? latestTests(data.runs).length : 0), [data]);

@@ -58,7 +58,13 @@ export function WalletButton() {
         onClick={() => setOpen((o) => !o)}
         title={connected && address ? address : 'Connect a Solana wallet, read-only'}
       >
-        {wallet?.adapter.icon && connected && <WalletIcon src={wallet.adapter.icon} size={14} />}
+        {wallet?.adapter.icon && connected ? (
+          <WalletIcon src={wallet.adapter.icon} size={14} />
+        ) : (
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+            <path d="M19 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-4a2 2 0 0 0 0 4h4v2a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6" />
+          </svg>
+        )}
         <span className="mono">{label}</span>
         {session && <span className="wallet-signed">signed in</span>}
       </button>
