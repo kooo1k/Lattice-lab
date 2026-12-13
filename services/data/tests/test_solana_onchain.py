@@ -120,9 +120,9 @@ def test_execution_cost_from_recorded_nvdax_and_sol_usdc_pool_trades() -> None:
     provider = DataProvider([CoinGeckoAdapter(client, now_fn=lambda: as_of)], fixture_mode=True)
     evaluator = StudyEvaluator()
 
-    for pool_addr, min_trades in (
-        ("49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6", 100),  # NVDAx/USDC Raydium CLMM
-        ("8sLbNZoA1cfnvMJLPfp98ZLAnFSYCFApfJKMbiXNLwxj", 40),   # SOL/USDC Raydium CLMM
+    for pool_addr, min_trades, reason in (
+        ("49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6", 100, "not distinguishable from zero"),
+        ("8sLbNZoA1cfnvMJLPfp98ZLAnFSYCFApfJKMbiXNLwxj", 40, "insufficient trade sizes"),
     ):
         res = evaluator.run(
             provider,
@@ -134,10 +134,18 @@ def test_execution_cost_from_recorded_nvdax_and_sol_usdc_pool_trades() -> None:
         assert validated.study_id == "execution_cost"
         assert validated.method.model == "Concentrated liquidity from pool trades"
         assert validated.payload.kind == "lens"
-        assert validated.payload.data["trades"] >= min_trades
-        assert validated.stats[0].ci is not None
-        lo, hi = validated.stats[0].ci
-        assert 0.0 <= lo <= validated.stats[0].value <= hi
+        data = validated.payload.data
+        assert data["trades"] >= min_trades
+        assert data["unavailableReason"] == reason
+        assert 0 < data["smallestTradeUsd"] <= data["largestTradeUsd"]
+        if reason == "insufficient trade sizes":
+            assert data["largestTradeUsd"] < 1000
+        row = dict(zip(data["columns"], data["rows"][0], strict=True))
+        assert row["impactPct"] is None and row["costUsd"] is None
+        assert row["ciLowPct"] is None and row["ciHighPct"] is None
+        bound, = validated.stats
+        assert bound.name == "Full-range reserve scenario cap (%)"
+        assert bound.value == row["upperBoundPct"] > 0 and bound.ci is None
         endpoints = {p.endpoint for p in validated.provenance}
         assert {
             "/onchain/networks/solana/pools/{address}",

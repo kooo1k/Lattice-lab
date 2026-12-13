@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import statsmodels.api as sm
-from scipy.stats import norm
+from scipy.stats import binomtest, norm
 from statsmodels.stats.proportion import proportion_confint
 
 from lattice_quant.registry import get
@@ -81,6 +81,20 @@ def test_equity_costs_and_uncertainty_match_reference(context):
     ref = StationaryBootstrap(3, weekly_returns, seed=0).conf_int(
         lambda r: 100 * (np.prod(1 + r) - 1), reps=399, method="percentile")
     assert data["totalReturnCi"] == pytest.approx(ref[:, 0])
+    mc = data["monteCarlo"]
+    assert mc["paths"] == 2000 and mc["blockLengthWeeks"] == 3
+    bootstrap = StationaryBootstrap(3, weekly_returns, seed=25)
+    growth = bootstrap.apply(lambda r: np.cumprod(1 + r), reps=2000)
+    reference = np.column_stack([np.ones(2000), growth])
+    expected = np.quantile(reference * equity[0], [.05, .25, .5, .75, .95], axis=0).T
+    fields = ["p05", "p25", "median", "p75", "p95"]
+    np.testing.assert_allclose([[row[name] for name in fields] for row in mc["equityFan"]], expected)
+    assert [row["date"] for row in mc["equityFan"]] == [row["date"] for row in data["equity"]]
+    losses = np.count_nonzero(reference[:, -1] < 1)
+    assert mc["lossProbability"] == losses / 2000
+    assert mc["lossProbabilityCi"] == pytest.approx(binomtest(losses, 2000).proportion_ci(method="wilson"))
+    max_drawdowns = 100 * (1 - reference / np.maximum.accumulate(reference, axis=1)).max(axis=1)
+    np.testing.assert_allclose(mc["maxDrawdownPct"]["samples"], np.sort(max_drawdowns), atol=1e-11)
 
 
 def test_deflated_sharpe_penalizes_the_actual_number_of_trials():

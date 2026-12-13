@@ -1,7 +1,8 @@
 """Walk-forward long-or-cash signal evaluation with dated execution costs."""
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from arch.bootstrap import StationaryBootstrap
 import numpy as np
 import pandas as pd
 from lattice_contracts.models import Assumption, LensPayload, MethodInfo, Range, Stat, StudyDef, StudyInput, StudyResult
@@ -81,6 +82,33 @@ def _simulate(forecasts: list[Forecast], cost_rate: Callable[[float], float], ca
 def _sharpe(values: np.ndarray) -> float:
     mean, spread = float(values.mean()), float(values.std(ddof=1))
     return mean / spread if spread > 0 else 0. if mean == 0 else float("nan")
+
+
+def weekly_monte_carlo(returns: np.ndarray, dates: Sequence[str], capital: float) -> dict:
+    """Bootstrap net weekly strategy returns, including weeks spent in cash."""
+    if len(returns) < 3 or len(dates) != len(returns) + 1:
+        raise ValueError("Monte Carlo requires at least three weekly returns and an initial equity date")
+    paths, block, seed = 2000, 3, 25
+    bootstrap = StationaryBootstrap(block, returns, seed=seed)
+    sampled = np.stack([draw[0][0] for draw in bootstrap.bootstrap(paths)])
+    values = np.column_stack((np.full(paths, capital), capital * np.cumprod(1 + sampled, axis=1)))
+    losses = int(np.count_nonzero(values[:, -1] < capital))
+    loss_ci = proportion_confint(losses, paths, method="wilson")
+    drawdown = 100 * (1 - values / np.maximum.accumulate(values, axis=1))
+    worst = drawdown.max(axis=1)
+    percentiles = [5, 25, 50, 75, 95]
+    names = ["p05", "p25", "median", "p75", "p95"]
+    equity_fan = np.percentile(values, percentiles, axis=0).T
+    return {
+        "paths": paths, "blockLengthWeeks": block, "seed": seed, "horizonWeeks": len(returns),
+        "equityFan": [{"date": date, **dict(zip(names, row.tolist(), strict=True))}
+                      for date, row in zip(dates, equity_fan, strict=True)],
+        "lossProbability": losses / paths, "lossProbabilityCi": [float(x) for x in loss_ci],
+        "maxDrawdownPct": {**dict(zip(names, np.percentile(worst, percentiles).tolist(), strict=True)),
+                           "samples": np.sort(worst).tolist()},
+        "detail": "Stationary block bootstrap of held-out net weekly returns at 1× costs. The 95% Wilson interval "
+                  "measures simulation uncertainty conditional on those returns and the specified cost model.",
+    }
 
 
 def deflated_sharpe(sharpe: float, n: int, skewness: float, excess_kurtosis: float, variants: int) -> float | None:
@@ -210,6 +238,8 @@ def run(ctx: ModelContext) -> StudyResult:
                        "Deflated Sharpe uses the ledger trial count, independent trials and a null Sharpe standard error."),
         ]),
     )
+    if weekly:
+        result.payload.data["monteCarlo"] = weekly_monte_carlo(returns, [row["date"] for row in path], capital)
     apply_deflation(result, 1)
     return result
 
