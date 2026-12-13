@@ -21,6 +21,8 @@ class CostCurve:
     trades: int = 0
     largest_trade: float | None = None
     smallest_trade: float | None = None
+    impact_points: tuple[dict, ...] = ()
+    impact_band: tuple[dict, ...] = ()
 
     def interval_upper_rate(self, size: float) -> float | None:
         if self.slope_ci is None or not self.smallest_trade <= size <= self.largest_trade:
@@ -103,8 +105,15 @@ def fit_execution_cost(raw: dict, *, allow_reserve_only: bool = False) -> CostCu
     p = float(fit.pvalues[1])
     if not np.isfinite([fit.params[1], lo, hi, p]).all():
         raise ValueError("pool trades do not support a finite impact interval")
+    sizes = np.linspace(volume[1:].min(), volume[1:].max(), 50)
+    predictions = fit.get_prediction(sm.add_constant(sizes / 1000, has_constant="add"))
+    points = tuple({"tradeSizeUsd": float(size), "impactBps": float(10_000 * move), "side": int(sign)}
+                   for size, move, sign in zip(volume[1:], moves, side[1:], strict=True))
+    band = tuple({"tradeSizeUsd": float(size), "fitBps": float(10_000 * mean),
+                  "ciLowBps": float(10_000 * low), "ciHighBps": float(10_000 * high)}
+                 for size, mean, (low, high) in zip(sizes, predictions.predicted_mean, predictions.conf_int(), strict=True))
     return CostCurve("Concentrated liquidity from pool trades", reserve, fee, float(fit.params[1] / 1000),
-                     (float(lo), float(hi)), p, len(moves), float(volume[1:].max()), float(volume[1:].min()))
+                     (float(lo), float(hi)), p, len(moves), float(volume[1:].max()), float(volume[1:].min()), points, band)
 
 
 def run(ctx: ModelContext) -> StudyResult:
@@ -157,6 +166,7 @@ def run(ctx: ModelContext) -> StudyResult:
             "reserveBoundBps": cap * 10_000, "impactBoundBps": impact_bound * 10_000,
             "appliedCostBoundBps": None if total_bound is None else total_bound * 10_000,
             "boundLabel": bound_label, "costLabel": cost_label,
+            "impactPoints": list(curve.impact_points), "impactBand": list(curve.impact_band),
             "trades": curve.trades, "smallestTradeUsd": curve.smallest_trade, "largestTradeUsd": curve.largest_trade,
             "feeBps": None if fee is None else fee * 10_000, "feeKnown": fee is not None,
             "feeReason": (raw.get("feeReason") or "Pool fee unavailable") if fee is None else None,

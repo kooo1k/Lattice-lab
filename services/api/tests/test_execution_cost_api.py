@@ -23,7 +23,7 @@ BASE = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh"
 @pytest.mark.parametrize("constant", [False, True])
 def test_execution_cost_endpoint_matches_independent_reference(monkeypatch, constant):
     recorded = make_recorded_coingecko_transport()
-    trades = json.loads((Path(__file__).parent / "fixtures/coingecko_pool_trades.json").read_text())
+    trades = json.loads((Path(__file__).parent / "fixtures/coingecko_pool_trades.json").read_text(encoding="utf-8"))
     assert trades["sample"]
     reads = []
 
@@ -56,6 +56,7 @@ def test_execution_cost_endpoint_matches_independent_reference(monkeypatch, cons
         assert quote["impactPct"] == pytest.approx(100 * (quote_sell(pool, amount).impact - pool.fee))
         assert result.payload.data["appliedCostBoundBps"] == pytest.approx(10_000 * quote_sell(pool, amount).impact)
         assert quote["method"] == "Constant product from reserves"
+        assert result.payload.data["impactPoints"] == result.payload.data["impactBand"] == []
         assert not reads
     else:
         points = [row["attributes"] for row in reversed(trades["data"])]
@@ -68,6 +69,17 @@ def test_execution_cost_endpoint_matches_independent_reference(monkeypatch, cons
             cov_type="HAC", cov_kwds={"maxlags": 3, "use_correction": True}, use_t=False)
         assert result.stats[1].value == pytest.approx(reference.params[1])
         assert result.stats[1].ci == pytest.approx(reference.conf_int()[1])
+        scatter = result.payload.data["impactPoints"]
+        assert [row["tradeSizeUsd"] for row in scatter] == pytest.approx(volume[1:])
+        assert [row["impactBps"] for row in scatter] == pytest.approx(
+            10_000 * side[1:] * (prices[1:] / prices[:-1] - 1))
+        band = result.payload.data["impactBand"]
+        sizes = np.array([row["tradeSizeUsd"] for row in band])
+        assert sizes[[0, -1]] == pytest.approx([volume[1:].min(), volume[1:].max()])
+        prediction = reference.get_prediction(sm.add_constant(sizes))
+        assert [row["fitBps"] for row in band] == pytest.approx(prediction.predicted_mean * 10_000)
+        assert np.array([(row["ciLowBps"], row["ciHighBps"]) for row in band]) == pytest.approx(
+            prediction.conf_int() * 10_000)
         assert quote["ciLowPct"] <= quote["impactPct"] <= quote["ciHighPct"] <= quote["upperBoundPct"]
         assert quote["method"] == "Concentrated liquidity from pool trades"
         assert reads == [f"/api/v3/onchain/networks/solana/pools/{POOL}/trades"]
