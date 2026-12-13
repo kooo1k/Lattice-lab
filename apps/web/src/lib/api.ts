@@ -85,8 +85,10 @@ export interface Range {
 
 export interface RunRequest {
   studyId: string;
-  params: Record<string, string | number>;
+  params: Record<string, unknown>;
   range: Range;
+  /** The workspace whose research ledger records this run (workspace-corrected q values, backtest variants). */
+  workspaceId?: string;
 }
 
 export interface SeriesQuery {

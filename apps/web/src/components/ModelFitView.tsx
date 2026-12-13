@@ -34,7 +34,10 @@ import { inputPanes } from '@/lib/modelFit';
 import { modelUnits, UNIT_SUFFIX } from '@/lib/units';
 import { formatDay } from '@/lib/time';
 import { V4 } from '@/lib/theme';
+import { ActualVsFitted, Note, PassThrough, RegimeBetas, RegimeShare, regimeReason, ResidualHistogram, type RegimeFit } from './Companions';
 import type { CenterView } from '@/lib/workspace';
+import type { RunRequest } from '@/lib/api';
+import { useRegimeFits } from './useRegimeFits';
 
 const C = { x: V4.barPos, y: V4.outcome, fit: V4.fit, resid: V4.residual, beta: V4.fit, out: V4.copper };
 
@@ -102,7 +105,16 @@ export function ModelCentre({
   state,
   banner,
   pools = false,
+  request = null,
+  head,
+  diagnostics = true,
 }: {
+  /** A card header above the view tabs (the v4 page's "Observed relationship"). */
+  head?: ReactNode;
+  /** The four diagnostic charts under the panes; the v4 page shows them in its details tabs instead. */
+  diagnostics?: boolean;
+  /** The fit's request, to fit the same model on calm and stressed weekends alone. */
+  request?: RunRequest | null;
   view: Exclude<CenterView, 'charts' | 'pools'>;
   pools?: boolean;
   onView: (v: CenterView) => void;
@@ -113,14 +125,20 @@ export function ModelCentre({
   const [linked, setLinked] = useState(true);
   const p = result?.payload.kind === 'model' ? (result.payload as ModelPayload) : null;
   const u = useMemo(() => modelUnits(result), [result]);
+  const fits = useRegimeFits(p && view === 'series' ? request : null);
   return (
     <div className="mf">
+      {head}
       <CenterTabs view={view} onView={onView} pools={pools}>
         {view === 'series' && p && (
           <div className="mf-legend">
             <span>
-              <i className="sw-regime" />
-              Stressed regime
+              <i className="sw-x" />
+              {termLabel(firstRegressor(p)?.label ?? 'Driver')}
+            </span>
+            <span>
+              <i className="sw-y" />
+              {p.spec.y}
             </span>
             <span>
               <i className="sw-out" />
@@ -138,8 +156,8 @@ export function ModelCentre({
         (p && result ? (
           view === 'series' ? (
             <>
-              <Panes p={p} u={u} linked={linked} title={provenanceTitle(result.provenance)} />
-              <DiagnosticRow p={p} unit={u.y} />
+              <Panes p={p} u={u} linked={linked} title={provenanceTitle(result.provenance)} fits={fits} />
+              {diagnostics && <DiagnosticRow p={p} unit={u.y} />}
             </>
           ) : (
             <DataTable p={p} u={u} />
@@ -156,14 +174,38 @@ const PANES = [
   { id: 'resid', height: 150 },
   { id: 'beta', height: 170 },
 ] as const;
+/** The market regime of each weekend, from the per-regime fits (row 5). */
+const REGIME_H = 84;
+/** Below this width the companions drop out and the time series take the full row. */
+const SPLIT_AT = 860;
+const COMPANION_GAP = 20;
 
 type Units = ReturnType<typeof modelUnits>;
 
-function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boolean; title: string }) {
+function Panes({ p, u, linked, title, fits }: { p: ModelPayload; u: Units; linked: boolean; title: string; fits?: Record<'calm' | 'stressed', RegimeFit> }) {
   const unit = u.y;
-  const [ref, { w }] = useSize<HTMLDivElement>();
+  const [ref, { w: W }] = useSize<HTMLDivElement>();
+  const split = W >= SPLIT_AT;
+  const w = split ? Math.round((W - COMPANION_GAP) * 0.67) : W;
+  const cw = split ? W - w - COMPANION_GAP : 0;
   const [hover, setHover] = useState<{ i: number; pane: number } | null>(null);
-  const rows = p.series;
+  // Each weekend's regime, from the calm and stressed fits' own samples (the full-sample fit carries none).
+  const regimeByDate = useMemo(() => {
+    const m = new Map<string, 'calm' | 'stressed'>();
+    for (const k of ['calm', 'stressed'] as const) {
+      const f = fits?.[k];
+      if (f?.status === 'ok' && f.result.payload.kind === 'model') for (const r of (f.result.payload as ModelPayload).series) m.set(r.date, k);
+    }
+    return m;
+  }, [fits]);
+  // Calm weekends are known once the calm fit answers; the rest split into normal and stressed only when the stressed
+  // fit answers too (it is refused when too few weekends are stressed), otherwise they stay unlabelled.
+  const regimesKnown = !!fits && fits.calm.status === 'ok';
+  const stressedKnown = !!fits && fits.stressed.status === 'ok';
+  const rows = useMemo(
+    () => (regimesKnown ? p.series.map((r) => ({ ...r, regime: regimeByDate.get(r.date) ?? (stressedKnown ? ('normal' as const) : null) })) : p.series),
+    [p.series, regimeByDate, regimesKnown, stressedKnown],
+  );
   const reg = firstRegressor(p);
   const slope = p.coefficients.find((c) => c.term === reg?.id);
   const spans = useMemo(() => regimeSpans(rows), [rows]);
@@ -177,7 +219,8 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
   const titleH = 20;
   const gap = 12;
   let y = M.t;
-  const boxes = [...inputs.map((_, g) => ({ id: `in${g}`, height: INPUT_H })), ...PANES].map((pane) => {
+  const showRegime = !!fits && p.spec.terms.filter((t) => t.role === 'regressor').length === 1;
+  const boxes = [...inputs.map((_, g) => ({ id: `in${g}`, height: INPUT_H })), ...PANES, ...(showRegime ? [{ id: 'regime', height: REGIME_H }] : [])].map((pane) => {
     const top = y + titleH;
     y = top + pane.height + gap;
     return { ...pane, top };
@@ -254,6 +297,44 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
         <span className="dim">not yet: needs a full window</span>
       )}
     </>,
+    ...(showRegime
+      ? [
+          <>
+            Market regime{' '}
+            {regimesKnown ? (
+              <>
+                <b style={{ color: row.regime === 'stressed' ? C.out : row.regime === 'calm' ? C.fit : V4.grey }}>{row.regime ?? 'not calm'}</b>
+                {fits?.stressed.status === 'error' && <span className="dim"> · stressed weekends not separated: {regimeError(fits)}</span>}
+                {fits?.stressed.status === 'loading' && <span className="dim"> · fitting the stressed sample…</span>}
+              </>
+            ) : fits?.calm.status === 'error' ? (
+              <span className="dim">unavailable: {regimeError(fits)}</span>
+            ) : (
+              <span className="dim">fitting the calm and stressed samples…</span>
+            )}
+          </>,
+        ]
+      : []),
+  ];
+  // Companion titles, one per row: only the first input pane has one.
+  const xKey = reg?.id ?? '';
+  const cTitles: (ReactNode | null)[] = [
+    ...inputs.map((_, g) =>
+      g === 0 && reg ? (
+        <>
+          Pass-through fit{' '}
+          {slope && (
+            <span className="dim">
+              β <b style={{ color: C.fit }}>{signed(slope.estimate, 2)}</b> [{signed(slope.ciLow, 2)}, {signed(slope.ciHigh, 2)}] · 95% prediction band
+            </span>
+          )}
+        </>
+      ) : null,
+    ),
+    <>Actual against fitted</>,
+    <>Misses against the normal shape</>,
+    <>Pass-through by regime, 95% intervals</>,
+    ...(showRegime ? [<>Share of weekends per regime</>] : []),
   ];
   const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
     const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
@@ -277,6 +358,7 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
   return (
     <div className="mf-panes" ref={ref} style={{ height: h + 6 }}>
       {w > 0 && (
+        <div className="mf-rows">
         <svg
           width={w}
           height={h}
@@ -460,6 +542,37 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
             );
           })()}
 
+          {/* row 5: each weekend's market regime, from the per-regime fits */}
+          {showRegime &&
+            (() => {
+              const rb = boxes[K + 3];
+              if (!regimesKnown) return null;
+              const slot = (w - M.l - M.r) / Math.max(1, rows.length);
+              return (
+                <g>
+                  {rows.map((r, i) => (
+                    <rect
+                      key={i}
+                      x={sx(t[i]) - Math.max(1, slot * 0.35)}
+                      y={rb.top + (r.regime === 'stressed' ? 8 : r.regime === 'calm' ? rb.height * 0.55 : rb.height * 0.32)}
+                      width={Math.max(1.5, slot * 0.7)}
+                      height={r.regime === 'stressed' ? rb.height * 0.22 : rb.height * 0.22}
+                      rx={1.5}
+                      fill={r.regime === 'stressed' ? C.out : r.regime === 'calm' ? C.fit : V4.grey}
+                      opacity={i === idx && hover ? 1 : 0.8}
+                    />
+                  ))}
+                  {(stressedKnown ? (['stressed', 'normal', 'calm'] as const) : (['', 'other', 'calm'] as const)).map((k, j) =>
+                    k ? (
+                      <text key={k} x={w - M.r + 6} y={rb.top + [8, rb.height * 0.32, rb.height * 0.55][j] + rb.height * 0.11 + 3.5} className="mf-tick">
+                        {k}
+                      </text>
+                    ) : null,
+                  )}
+                </g>
+              );
+            })()}
+
           {/* time axis and crosshair */}
           {axisTicks.map((tm, k) => (
             <text key={k} x={sx(tm)} y={h - 6} className="mf-tick" textAnchor={k === 0 ? 'start' : k === axisTicks.length - 1 ? 'end' : 'middle'}>
@@ -479,9 +592,38 @@ function Panes({ p, u, linked, title }: { p: ModelPayload; u: Units; linked: boo
             </g>
           )}
         </svg>
+        {split && cw > 0 && (
+          <svg width={cw} height={h} className="mf-companions" role="img" aria-label="Companion charts: pass-through fit, actual against fitted, misses against the normal shape, pass-through by regime">
+            {boxes.map((b, k) =>
+              cTitles[k] ? (
+                <foreignObject key={b.id} x={0} y={b.top - titleH} width={cw} height={titleH}>
+                  <div className="mf-pane-title">{cTitles[k]}</div>
+                </foreignObject>
+              ) : null,
+            )}
+            {(() => {
+              const bx = (k: number) => ({ x: 0, top: boxes[k].top, width: cw, height: boxes[k].height });
+              const hi = hover ? idx : null;
+              return (
+                <>
+                  {reg && inputs.length > 0 && <PassThrough b={bx(0)} p={{ ...p, series: rows }} xKey={xKey} xName={termLabel(reg.label)} ux={xUnit} uy={unit} idx={hi} />}
+                  <ActualVsFitted b={bx(K)} p={{ ...p, series: rows }} uy={unit} idx={hi} />
+                  <ResidualHistogram b={bx(K + 1)} p={{ ...p, series: rows }} idx={hi} />
+                  {fits && reg ? <RegimeBetas b={bx(K + 2)} all={p} fits={fits} xKey={xKey} /> : <Note b={bx(K + 2)}>{reg ? 'Pass-through by regime is fitted for the Weekend gap model, where each weekend carries a calm or stressed label. For this model, the rolling β on the left shows how the slope moves over time.' : 'Pass-through by regime needs a model with a driver.'}</Note>}
+                  {showRegime && fits && <RegimeShare b={bx(K + 3)} total={p.fit.n} fits={fits} />}
+                </>
+              );
+            })()}
+          </svg>
+        )}
+        </div>
       )}
     </div>
   );
+}
+
+function regimeError(fits: Record<'calm' | 'stressed', RegimeFit>): string {
+  return regimeReason(fits.calm.status === 'error' ? fits.calm.error : fits.stressed.status === 'error' ? fits.stressed.error : '');
 }
 
 // ---------- diagnostic row ----------
@@ -506,7 +648,7 @@ function MiniCard({ title, stat, pass, children, label }: { title: string; stat:
   );
 }
 
-function DiagnosticRow({ p, unit }: { p: ModelPayload; unit: Unit }) {
+export function DiagnosticRow({ p, unit }: { p: ModelPayload; unit: Unit }) {
   const W = CARD_W;
   const H = CARD_H;
   const m = { l: 22, r: 8, t: 8, b: 22 };
@@ -605,7 +747,7 @@ function DiagnosticRow({ p, unit }: { p: ModelPayload; unit: Unit }) {
   );
 }
 
-function DataTable({ p, u }: { p: ModelPayload; u: Units }) {
+export function DataTable({ p, u }: { p: ModelPayload; u: Units }) {
   const unit = u.y;
   return (
     <div className="mf-table-wrap">
@@ -660,13 +802,10 @@ function DataTable({ p, u }: { p: ModelPayload; u: Units }) {
 // ---------- right rail ----------
 
 export function ModelRail({ result, name, sample, onInspect }: { result: StudyResult; name: string; sample: boolean; onInspect: () => void }) {
-  const unit = modelUnits(result).y;
   const p = result.payload as ModelPayload;
   const eq = equation(p);
   const v = result.verdict ? VERDICT[result.verdict] : null;
-  const note = comparisonNote(p);
   const [copied, setCopied] = useState(false);
-  const qOf = (label: string) => result.stats.find((s) => s.name === label)?.q ?? null;
   const exportCsv = () => {
     const blob = new Blob([modelCsv(p)], { type: 'text/csv' });
     const a = document.createElement('a');
@@ -699,169 +838,20 @@ export function ModelRail({ result, name, sample, onInspect }: { result: StudyRe
 
       <section>
         <h3>Coefficients</h3>
-        <table className="mt mr-table">
-          <thead>
-            <tr>
-              <th scope="col" style={{ width: '24%' }}>
-                Term
-              </th>
-              <th scope="col" className="n" style={{ width: '14%' }}>
-                Est.
-              </th>
-              <th scope="col" className="n mr-opt" style={{ width: '12%' }}>
-                SE
-              </th>
-              <th scope="col" className="n mr-opt" style={{ width: '11%' }}>
-                t
-              </th>
-              <th scope="col" className="n" style={{ width: '14%' }}>
-                p
-              </th>
-              <th scope="col" className="n" style={{ width: '24%' }}>
-                95% CI
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {p.coefficients.map((c, i) => {
-              const q = qOf(c.label);
-              const sig = c.term !== 'intercept' && (q ?? c.p) < 0.05;
-              return (
-                <tr key={c.term}>
-                  <th scope="row" title={c.label}>
-                    <i className="mr-sym">{symbolOf(i)}</i> {c.term === 'intercept' ? 'constant' : termLabel(c.label)}
-                  </th>
-                  <td className="n">{signed(c.estimate)}</td>
-                  <td className="n mr-opt">{fmtNum(c.se, 3)}</td>
-                  <td className="n mr-opt">{fmtNum(c.t, 2)}</td>
-                  <td className={`n${sig ? ' mr-sig' : ''}`} title={q != null ? `q ${fmtP(q)} after adjusting for the other slopes` : undefined}>
-                    {fmtP(c.p)}
-                  </td>
-                  <td className="n dim2">
-                    [{signed(c.ciLow, 2)}, {signed(c.ciHigh, 2)}]
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        <p className="mr-note">{p.finding}</p>
+        <CoefficientsTable result={result} />
       </section>
-
       <section>
         <h3>Fit</h3>
-        <div className="mr-fit">
-          <div>
-            <span>Rows</span>
-            <b>{p.fit.n}</b>
-          </div>
-          <div>
-            <span>R²</span>
-            <b>{p.fit.r2.toFixed(3)}</b>
-          </div>
-          <div>
-            <span>Adjusted R²</span>
-            <b>{p.fit.adjR2.toFixed(3)}</b>
-          </div>
-          <div title="The typical size of a miss">
-            <span>Typical miss</span>
-            <b>{fmtMove(p.fit.sigma, unit).replace('+', '')}</b>
-          </div>
-          <div title="Lower is better; compare only models fitted on the same rows">
-            <span>AIC</span>
-            <b>{p.fit.aic.toFixed(1)}</b>
-          </div>
-          <div title="Like AIC, with a larger penalty per term">
-            <span>BIC</span>
-            <b>{p.fit.bic.toFixed(1)}</b>
-          </div>
-        </div>
+        <FitSummary result={result} />
       </section>
-
       <section>
         <h3>Diagnostics and robustness</h3>
-        <table className="mt mr-table mr-diag">
-          <colgroup>
-            <col style={{ width: '52%' }} />
-            <col />
-            <col />
-            <col style={{ width: '22%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col">Check</th>
-              <th scope="col" className="n">
-                Stat.
-              </th>
-              <th scope="col" className="n">
-                p
-              </th>
-              <th scope="col" className="n">
-                Result
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {p.diagnostics.map((d) => {
-              const words = checkWords(d);
-              const res = checkResult(d);
-              return (
-                <tr key={d.id}>
-                  <th scope="row">
-                    {words.name}
-                    {words.asks && <small>{words.asks}</small>}
-                  </th>
-                  <td className="n">{checkStat(d, p)}</td>
-                  <td className="n">{d.p != null ? fmtP(d.p) : '—'}</td>
-                  <td className="n">
-                    <span className={`pill pill-${res.tone}`}>{res.text}</span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <DiagnosticsTable p={p} />
       </section>
-
       <section>
         <h3>Model comparison</h3>
-        <table className="mt mr-table">
-          <colgroup>
-            <col style={{ width: '46%' }} />
-            <col />
-            <col />
-            <col />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col">Model</th>
-              <th scope="col" className="n">
-                R²
-              </th>
-              <th scope="col" className="n">
-                AIC
-              </th>
-              <th scope="col" className="n">
-                ΔAIC
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {p.comparison.map((c) => (
-              <tr key={c.model} className={c.deltaAic === 0 ? 'mr-best' : undefined}>
-                <th scope="row" title={c.terms.length ? c.terms.map((id) => termLabel(p.spec.terms.find((t) => t.id === id)?.label ?? id)).join(' + ') : 'No terms'}>
-                  {c.model}
-                </th>
-                <td className="n">{c.r2.toFixed(3)}</td>
-                <td className="n">{c.aic.toFixed(1)}</td>
-                <td className="n">{`+${c.deltaAic.toFixed(2)}`}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {note && <p className="mr-note">{note}</p>}
+        <ComparisonTable p={p} />
       </section>
-
       <div className="mr-actions">
         <button
           type="button"
@@ -885,5 +875,190 @@ export function ModelRail({ result, name, sample, onInspect }: { result: StudyRe
         </button>
       </div>
     </aside>
+  );
+}
+
+
+// ---------- tables, shared by the rail and the v4 details tabs ----------
+
+export function CoefficientsTable({ result }: { result: StudyResult }) {
+  const p = result.payload as ModelPayload;
+  const qOf = (label: string) => result.stats.find((s) => s.name === label)?.q ?? null;
+  return (
+    <>
+    <table className="mt mr-table">
+      <thead>
+        <tr>
+          <th scope="col" style={{ width: '24%' }}>
+            Term
+          </th>
+          <th scope="col" className="n" style={{ width: '14%' }}>
+            Est.
+          </th>
+          <th scope="col" className="n mr-opt" style={{ width: '12%' }}>
+            SE
+          </th>
+          <th scope="col" className="n mr-opt" style={{ width: '11%' }}>
+            t
+          </th>
+          <th scope="col" className="n" style={{ width: '14%' }}>
+            p
+          </th>
+          <th scope="col" className="n" style={{ width: '24%' }}>
+            95% CI
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {p.coefficients.map((c, i) => {
+          const q = qOf(c.label);
+          const sig = c.term !== 'intercept' && (q ?? c.p) < 0.05;
+          return (
+            <tr key={c.term}>
+              <th scope="row" title={c.label}>
+                <i className="mr-sym">{symbolOf(i)}</i> {c.term === 'intercept' ? 'constant' : termLabel(c.label)}
+              </th>
+              <td className="n">{signed(c.estimate)}</td>
+              <td className="n mr-opt">{fmtNum(c.se, 3)}</td>
+              <td className="n mr-opt">{fmtNum(c.t, 2)}</td>
+              <td className={`n${sig ? ' mr-sig' : ''}`} title={q != null ? `q ${fmtP(q)} after adjusting for the other slopes` : undefined}>
+                {fmtP(c.p)}
+              </td>
+              <td className="n dim2">
+                [{signed(c.ciLow, 2)}, {signed(c.ciHigh, 2)}]
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+    <p className="mr-note">{p.finding}</p>
+  
+    </>
+  );
+}
+
+export function FitSummary({ result }: { result: StudyResult }) {
+  const p = result.payload as ModelPayload;
+  const unit = modelUnits(result).y;
+  return (
+    <div className="mr-fit">
+      <div>
+        <span>Rows</span>
+        <b>{p.fit.n}</b>
+      </div>
+      <div>
+        <span>R²</span>
+        <b>{p.fit.r2.toFixed(3)}</b>
+      </div>
+      <div>
+        <span>Adjusted R²</span>
+        <b>{p.fit.adjR2.toFixed(3)}</b>
+      </div>
+      <div title="The typical size of a miss">
+        <span>Typical miss</span>
+        <b>{fmtMove(p.fit.sigma, unit).replace('+', '')}</b>
+      </div>
+      <div title="Lower is better; compare only models fitted on the same rows">
+        <span>AIC</span>
+        <b>{p.fit.aic.toFixed(1)}</b>
+      </div>
+      <div title="Like AIC, with a larger penalty per term">
+        <span>BIC</span>
+        <b>{p.fit.bic.toFixed(1)}</b>
+      </div>
+    </div>
+  
+  );
+}
+
+export function DiagnosticsTable({ p }: { p: ModelPayload }) {
+  return (
+    <table className="mt mr-table mr-diag">
+      <colgroup>
+        <col style={{ width: '52%' }} />
+        <col />
+        <col />
+        <col style={{ width: '22%' }} />
+      </colgroup>
+      <thead>
+        <tr>
+          <th scope="col">Check</th>
+          <th scope="col" className="n">
+            Stat.
+          </th>
+          <th scope="col" className="n">
+            p
+          </th>
+          <th scope="col" className="n">
+            Result
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {p.diagnostics.map((d) => {
+          const words = checkWords(d);
+          const res = checkResult(d);
+          return (
+            <tr key={d.id}>
+              <th scope="row">
+                {words.name}
+                {words.asks && <small>{words.asks}</small>}
+              </th>
+              <td className="n">{checkStat(d, p)}</td>
+              <td className="n">{d.p != null ? fmtP(d.p) : '—'}</td>
+              <td className="n">
+                <span className={`pill pill-${res.tone}`}>{res.text}</span>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  
+  );
+}
+
+export function ComparisonTable({ p }: { p: ModelPayload }) {
+  const note = comparisonNote(p);
+  return (
+    <>
+    <table className="mt mr-table">
+      <colgroup>
+        <col style={{ width: '46%' }} />
+        <col />
+        <col />
+        <col />
+      </colgroup>
+      <thead>
+        <tr>
+          <th scope="col">Model</th>
+          <th scope="col" className="n">
+            R²
+          </th>
+          <th scope="col" className="n">
+            AIC
+          </th>
+          <th scope="col" className="n">
+            ΔAIC
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {p.comparison.map((c) => (
+          <tr key={c.model} className={c.deltaAic === 0 ? 'mr-best' : undefined}>
+            <th scope="row" title={c.terms.length ? c.terms.map((id) => termLabel(p.spec.terms.find((t) => t.id === id)?.label ?? id)).join(' + ') : 'No terms'}>
+              {c.model}
+            </th>
+            <td className="n">{c.r2.toFixed(3)}</td>
+            <td className="n">{c.aic.toFixed(1)}</td>
+            <td className="n">{`+${c.deltaAic.toFixed(2)}`}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    {note && <p className="mr-note">{note}</p>}
+  
+    </>
   );
 }

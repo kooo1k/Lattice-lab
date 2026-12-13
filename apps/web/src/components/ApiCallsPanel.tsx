@@ -66,16 +66,26 @@ export function ApiCallsButton() {
   );
 }
 
-function ApiCallsPanel({ onClose, log }: { onClose: () => void; log: Log }) {
+/** The same list inline, for a page's own "API calls" tab. */
+export function ApiCallsInline() {
+  const usage = useProvenanceUsage();
+  const screen = screenOf(usePathname());
+  const version = useMemo(() => usage.map((u) => `${u.usedBy}@${u.provenance.fetchedAt}`).sort().join('|'), [usage]);
+  const log = useCallLog(screen, version, true);
+  return <ApiCallsPanel log={log} inline />;
+}
+
+function ApiCallsPanel({ onClose, log, inline = false }: { onClose?: () => void; log: Log; inline?: boolean }) {
   const usage = useProvenanceUsage();
   const ref = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    if (inline || !onClose) return;
     ref.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, inline]);
 
   const calls = log.status === 'ok' ? log.calls : null;
   const rows = useMemo(() => callRows(usage, calls), [usage, calls]);
@@ -85,7 +95,7 @@ function ApiCallsPanel({ onClose, log }: { onClose: () => void; log: Log }) {
   const derived = derivedCount(usage);
 
   return (
-    <section id="api-calls" className="calls" aria-label="API calls behind this screen" tabIndex={-1} ref={ref}>
+    <section id={inline ? undefined : 'api-calls'} className={inline ? 'calls calls-inline' : 'calls'} aria-label="API calls behind this screen" tabIndex={-1} ref={ref}>
       <div className="calls-head">
         <h2>API calls behind this screen</h2>
         <span className="muted">
@@ -93,9 +103,11 @@ function ApiCallsPanel({ onClose, log }: { onClose: () => void; log: Log }) {
           {bySource.map((s) => ` · ${sourceName({ source: s.source }).replace('Data by ', '')} ${s.n}`).join('')}
           {totals && ` · ${totals.calls} upstream ${totals.calls === 1 ? 'request' : 'requests'} logged${totals.failed ? `, ${totals.failed} failed` : ''}`}
         </span>
-        <button type="button" className="btn-x calls-close" onClick={onClose} aria-label="Close API calls">
-          ×
-        </button>
+        {!inline && onClose && (
+          <button type="button" className="btn-x calls-close" onClick={onClose} aria-label="Close API calls">
+            ×
+          </button>
+        )}
       </div>
       <div className="calls-table" role="table" aria-label="API calls">
         <div className="calls-row calls-row-head" role="row">

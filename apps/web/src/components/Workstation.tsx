@@ -5,6 +5,8 @@ import { plainError } from '@/lib/provenance';
 import { estimationOf, regimesOf } from '@/lib/model';
 import { Workbench } from './Workbench';
 import { CenterTabs, ModelCentre, ModelRail, type CenterView } from './ModelFitView';
+import { CopyPython, Headline, ModelDetails, PageHead, RelationshipHead, TakeItFurther, updatedLine } from './ModelPage';
+import Link from 'next/link';
 import { recordedVars, WEEKEND_MODEL, withOutcomeLabel } from '@/lib/modelFit';
 import { SAMPLE_MODEL, useModelFit } from './useModelFit';
 import { WeekendVerdict } from './WeekendVerdict';
@@ -141,14 +143,14 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
               if (!s || s.points.length === 0) throw new Error(`GET /series returned no points for ${item.instrumentId}`);
               return { kind: 'series', series: s };
             })
-          : api.runStudy({ studyId: item.studyId, params: item.params, range }).then((result) => ({ kind: 'study', result }));
+          : api.runStudy({ studyId: item.studyId, params: item.params, range, workspaceId }).then((result) => ({ kind: 'study', result }));
       p.then((value) => {
         if (wanted.current[item.key] === rk) setRuns((r) => ({ ...r, [item.key]: { status: 'ok', value, rangeKey: rk } }));
       }).catch((e) => {
         if (wanted.current[item.key] === rk) setRuns((r) => ({ ...r, [item.key]: { status: 'error', error: describeError(e), rangeKey: rk } }));
       });
     }
-  }, [doc, rerun]);
+  }, [doc, rerun, workspaceId]);
 
   const items = useMemo(() => doc?.items ?? [], [doc]);
 
@@ -266,7 +268,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const [modelSeq, setModelSeq] = useState(0);
   const labelOf = useCallback((id: string) => instruments.find((i) => i.id === id)?.name ?? id, [instruments]);
   // Live fits by default; the example model from contracts/fixtures only when the API cannot be reached.
-  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: preset ? WEEKEND_MODEL : null, labelOf });
+  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: preset ? WEEKEND_MODEL : null, labelOf, workspaceId });
   const offline = fit.run.status === 'error' && fit.run.offline;
   const yLabel = preset ? WEEKEND_MODEL.yLabel : fit.y ? labelOf(fit.y) : '';
   const modelResult = useMemo(
@@ -428,8 +430,19 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     return i.placement === 'test' && run?.status === 'error' ? [{ key: i.key, id: nameOf(i), error: run.error }] : [];
   });
 
-  return shell(
-    <div className="ws">
+  const pageMode = centerView === 'series' || centerView === 'table';
+  const unitWord: [string, string] = preset ? ['weekend', 'weekends'] : ['day', 'days'];
+  const workspaceName = entry?.name ?? 'Workstation';
+  const mp = modelResult?.payload.kind === 'model' ? (modelResult.payload as ModelPayload) : null;
+  const question = preset
+    ? 'Does weekend trading in tokenized NVIDIA predict where NVIDIA opens on Monday?'
+    : fit.y && fit.regressors.length
+      ? `Does ${fit.regressors.map((id) => labelOf(id)).join(' and ')} explain ${labelOf(fit.y)}?`
+      : 'Which driver explains this market?';
+  const sampleLine = mp
+    ? `${preset ? 'A weekly pass-through model' : 'A daily regression'} on ${mp.fit.n}${preset ? ' matched' : ''} ${mp.fit.n === 1 ? unitWord[0] : unitWord[1]} · ${mp.series[0] ? formatDay(mp.series[0].date) : ''} – ${mp.series.length ? formatDay(mp.series[mp.series.length - 1].date) : ''}`
+    : undefined;
+  const bench = (
       <Workbench
         instruments={instruments}
         y={pair.y}
@@ -456,7 +469,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
         }}
         onAnalysis={() => openCatalogue()}
         running={running || fit.run.status === 'loading'}
-        share={<BlinkShareButton claim={preset ? WEEKEND_CLAIM : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />}
+        share={pageMode ? undefined : <BlinkShareButton claim={preset ? WEEKEND_CLAIM : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />}
         fixedModel={
           preset ? { y: WEEKEND_MODEL.yLabel, terms: WEEKEND_MODEL.terms.map((t) => t.label ?? t.id), onLeave: () => dispatch({ type: 'clearModel' }) } : undefined
         }
@@ -484,6 +497,104 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
           </>
         }
       />
+  );
+  const centre = (
+            <ModelCentre
+              view={centerView === 'table' ? 'table' : 'series'}
+              onView={setCenterView}
+              pools={onchain}
+              result={modelResult}
+              request={preset ? fit.request : null}
+              diagnostics={false}
+              head={modelResult ? <RelationshipHead result={modelResult} unitWord={unitWord} /> : <div className="wsp-rel-head"><div className="wsp-rel-title"><h2>Observed relationship</h2></div></div>}
+              state={
+                fit.run.status === 'idle' ? (
+                  <State kind="empty" title="Pick an outcome and a driver to fit a model">
+                    Use the model field above: the outcome on the left of ~, the driver on the right.
+                  </State>
+                ) : fit.run.status === 'loading' ? (
+                  <State kind="loading" title="Fitting the model…" />
+                ) : fit.run.status === 'error' && !offline ? (
+                  <State kind="error" title="The model could not be fitted" error={fit.run.error} action={{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }} />
+                ) : null
+              }
+              banner={
+                <>
+                {modelIsSample ? (
+                  <div className="mf-banner" role="status">
+                    <span>
+                      <b>Offline.</b> The API cannot be reached, so this is the example model recorded with the app (
+                      {SAMPLE_MODEL.payload.kind === 'model' ? SAMPLE_MODEL.payload.spec.y : 'sample'}), not a live fit
+                      {preset ? '' : ` of ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`}.
+                    </span>
+                    <button type="button" className="wb-link" onClick={() => setModelSeq((n) => n + 1)}>
+                      Retry
+                    </button>
+                  </div>
+                ) : null}
+                </>
+              }
+            />
+  );
+  const inspector = inspectTarget ? (
+          <Inspector
+            target={inspectTarget}
+            layer={layer}
+            onLayer={setLayer}
+            onClose={closeInspector}
+            symbol={(id) => symbol(id)}
+            onRetry={focus ? () => retry([focus]) : undefined}
+          />
+  ) : null;
+
+  return shell(
+    <div className="ws">
+      {pageMode ? (
+        <div className="wsp">
+          <PageHead
+            kicker={[workspaceName, updatedLine(modelResult)].filter(Boolean).join(' · ')}
+            title={question}
+            sub={modelResult ? sampleLine : undefined}
+            actions={
+              <>
+                <CopyPython snippet={modelResult?.pythonSnippet} />
+                <Link className="action-button" href="/notebook">
+                  Open notebook
+                </Link>
+                <Link className="action-button" href="/backtest">
+                  Backtest
+                </Link>
+                <BlinkShareButton claim={preset ? WEEKEND_CLAIM : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />
+              </>
+            }
+          />
+          <div className="wsp-top">
+            <section className="card wsp-spec" aria-label="Model specification">
+              <span className="eyebrow">Model specification</span>
+              {bench}
+            </section>
+            {modelResult ? (
+              <Headline result={modelResult} sample={modelIsSample} unitWord={unitWord} />
+            ) : (
+              <section className="card wsp-headline" aria-label="Headline answer">
+                <span className="eyebrow">Headline answer</span>
+                <p className="dim">{fit.run.status === 'loading' ? 'Fitting the model…' : fit.run.status === 'error' ? 'No answer: the model could not be fitted.' : 'Pick an outcome and a driver.'}</p>
+              </section>
+            )}
+          </div>
+          {verdictBlock}
+          <div className={inspector ? 'wsp-main has-inspector' : 'wsp-main'}>
+            <section className="card wsp-rel" aria-label="Observed relationship">
+              {centre}
+            </section>
+            {inspector}
+          </div>
+          {modelResult && <ModelDetails result={modelResult} cleaning={cleaning} onInspect={() => setFocus('model')} />}
+          <TakeItFurther />
+        </div>
+      ) : (
+      <>
+      {bench}
 
       <div className="ws-body">
         <aside className="side" aria-label="Model, sample, watchlist and analyses">
@@ -562,40 +673,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
               </div>
             </>
           ) : centerView !== 'charts' ? (
-            <ModelCentre
-              view={centerView}
-              onView={setCenterView}
-              pools={onchain}
-              result={modelResult}
-              state={
-                fit.run.status === 'idle' ? (
-                  <State kind="empty" title="Pick an outcome and a driver to fit a model">
-                    Use the model field above: the outcome on the left of ~, the driver on the right.
-                  </State>
-                ) : fit.run.status === 'loading' ? (
-                  <State kind="loading" title="Fitting the model…" />
-                ) : fit.run.status === 'error' && !offline ? (
-                  <State kind="error" title="The model could not be fitted" error={fit.run.error} action={{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }} />
-                ) : null
-              }
-              banner={
-                <>
-                {verdictBlock}
-                {modelIsSample ? (
-                  <div className="mf-banner" role="status">
-                    <span>
-                      <b>Offline.</b> The API cannot be reached, so this is the example model recorded with the app (
-                      {SAMPLE_MODEL.payload.kind === 'model' ? SAMPLE_MODEL.payload.spec.y : 'sample'}), not a live fit
-                      {preset ? '' : ` of ${yName} ~ ${fit.regressors.map((id) => symbol(id)).join(' + ')}`}.
-                    </span>
-                    <button type="button" className="wb-link" onClick={() => setModelSeq((n) => n + 1)}>
-                      Retry
-                    </button>
-                  </div>
-                ) : null}
-                </>
-              }
-            />
+            centre
           ) : (
           <>
           <CenterTabs view={centerView} onView={setCenterView} pools={onchain} />
@@ -660,15 +738,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
           )}
         </main>
 
-        {inspectTarget ? (
-          <Inspector
-            target={inspectTarget}
-            layer={layer}
-            onLayer={setLayer}
-            onClose={closeInspector}
-            symbol={(id) => symbol(id)}
-            onRetry={focus ? () => retry([focus]) : undefined}
-          />
+        {inspector ? (
+          inspector
         ) : centerView !== 'charts' && centerView !== 'pools' && modelResult ? (
           <ModelRail result={modelResult} name={modelName} sample={modelIsSample} onInspect={() => setFocus('model')} />
         ) : (
@@ -683,6 +754,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
           />
         )}
       </div>
+      </>
+      )}
       <AnalysisCatalogue
         open={catalogue.open}
         initialCategory={catalogue.category}

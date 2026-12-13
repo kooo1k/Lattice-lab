@@ -188,7 +188,7 @@ function DataWindow({ model, hover, fallbackT }: { model: ChartPane[]; hover: Ho
   );
 }
 
-function CleaningLog({ log }: { log: ReturnType<typeof cleaningLog> }) {
+export function CleaningLog({ log }: { log: ReturnType<typeof cleaningLog> }) {
   if (log.rows.length === 0)
     return (
       <div className="muted small pad">

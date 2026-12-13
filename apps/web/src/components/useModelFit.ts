@@ -5,7 +5,7 @@
 // API cannot be reached does the page fall back to the example model shipped in contracts/fixtures, labelled.
 import type { StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
-import { api, ApiError, describeError } from '@/lib/api';
+import { api, ApiError, describeError, type RunRequest } from '@/lib/api';
 import { estimationOf } from '@/lib/model';
 import { modelRequest, withOutcomeLabel, type ModelTermSpec } from '@/lib/modelFit';
 import { seriesMetadata } from '@/lib/units';
@@ -30,6 +30,8 @@ export interface FixedModel {
   terms: ModelTermSpec[];
   lags?: number;
   window?: number;
+  /** Start of the model's default sample; otherwise the last 365 days. */
+  from?: string;
 }
 
 const iso = (sec: number) => new Date(sec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -39,7 +41,7 @@ export function useModelFit(
   terms: readonly string[],
   selection: SelectedRange | null,
   seq: number,
-  opts: { fixed?: FixedModel | null; labelOf?: (id: string) => string } = {},
+  opts: { fixed?: FixedModel | null; labelOf?: (id: string) => string; workspaceId?: string } = {},
 ) {
   const pair = useMemo(() => (items ? currentPair({ items: [...items] }) : { y: null, x: null }), [items]);
   const est = useMemo(() => (items ? estimationOf(items) : { window: null, lags: null }), [items]);
@@ -49,26 +51,31 @@ export function useModelFit(
   const labels = regressors.map((id) => labelOf?.(id) ?? id).join('|');
   const key = JSON.stringify([items != null, fixed, pair.y, regressors, labels, est, selection?.from, selection?.to, seq]);
   const [run, setRun] = useState<ModelRun>({ status: 'idle' });
+  const [request, setRequest] = useState<RunRequest | null>(null);
 
   useEffect(() => {
     if (!items || (!fixed && (!pair.y || !regressors.length))) {
       setRun({ status: 'idle' });
+      setRequest(null);
       return;
     }
     let alive = true;
     setRun({ status: 'loading' });
     const now = Math.floor(Date.now() / 86_400_000) * 86_400;
-    const range = selection ? { from: iso(selection.from), to: iso(selection.to) } : { from: iso(now - 365 * 86_400), to: iso(now) };
+    const range = selection
+      ? { from: iso(selection.from), to: iso(selection.to) }
+      : { from: fixed?.from ?? iso(now - 365 * 86_400), to: iso(now) };
     const window = est.window ? parseInt(est.window, 10) : undefined;
     const req = fixed
       ? modelRequest(fixed.y, fixed.terms, { window: fixed.window, lags: fixed.lags, range })
       : modelRequest(
           pair.y!,
           regressors.map((id) => ({ id, label: labelOf?.(id) ?? id })),
-          { window, lags: est.lags ?? undefined, range },
+          { window: window ?? 60, lags: est.lags ?? undefined, range },
         );
+    setRequest(req);
     api
-      .runStudy(req)
+      .runStudy({ ...req, ...(opts.workspaceId ? { workspaceId: opts.workspaceId } : {}) })
       .then((result) => alive && setRun(result.payload.kind === 'model' ? { status: 'ok', result } : { status: 'error', error: `The fit returned a ${result.payload.kind}, not a model.`, offline: false }))
       .catch((e) => alive && setRun({ status: 'error', error: describeError(e), offline: e instanceof ApiError && e.status === 0 }));
     return () => {
@@ -76,5 +83,5 @@ export function useModelFit(
     };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { run, y: fixed ? fixed.y : pair.y, regressors };
+  return { run, request, y: fixed ? fixed.y : pair.y, regressors };
 }

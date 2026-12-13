@@ -105,6 +105,13 @@ describe('model fit', () => {
     expect(withOutcomeLabel(result, p.spec.y)).toBe(result);
   });
 
+  it('fits the Weekend gap model on the full history and leaves the rolling window to the API', () => {
+    const req = modelRequest(WEEKEND_MODEL.y, WEEKEND_MODEL.terms, { lags: WEEKEND_MODEL.lags, window: WEEKEND_MODEL.window, range: { from: WEEKEND_MODEL.from, to: '2026-12-11T00:00:00Z' } });
+    expect(req.range.from).toBe('2025-06-01T00:00:00Z');
+    expect(req.params).not.toHaveProperty('rollingWindow');
+    expect(modelRequest('sol', ['btc'], { regime: 'calm', range: req.range }).params).toMatchObject({ regime: 'calm' });
+  });
+
   it('groups the inputs by unit: same unit one pane, the outcome paired with its unit, never a second axis', () => {
     const p = { spec: { y: 'gap', terms: [{ id: 'a', label: 'A (%)' }, { id: 'b', label: 'B (bp)' }, { id: 'c', label: 'C (%)' }] } } as unknown as Parameters<typeof inputPanes>[0];
     const units = { y: 'pct' as const, x: (t: string) => (t === 'b' ? ('bp' as const) : ('pct' as const)) };

@@ -179,7 +179,11 @@ export type ModelTermSpec =
   | { id: string; label?: string; role: 'regime'; state: 'calm' | 'normal' | 'stressed' };
 
 /** The request for a live fit: an outcome key and its terms (instrument ids, or the API's derived sources). */
-export function modelRequest(y: string, terms: readonly (string | ModelTermSpec)[], opts: { window?: number; lags?: number; range: { from: Iso; to: Iso } }) {
+export function modelRequest(
+  y: string,
+  terms: readonly (string | ModelTermSpec)[],
+  opts: { window?: number; lags?: number; regime?: 'all' | 'calm' | 'stressed'; range: { from: Iso; to: Iso } },
+) {
   return {
     studyId: 'model_fit',
     params: {
@@ -187,25 +191,28 @@ export function modelRequest(y: string, terms: readonly (string | ModelTermSpec)
       terms: JSON.stringify(terms.map((t) => (typeof t === 'string' ? { id: t } : t))),
       estimator: 'HAC',
       hacLags: opts.lags ?? 5,
-      regime: 'all',
-      rollingWindow: opts.window ?? 60,
+      regime: opts.regime ?? 'all',
+      // Left out, the API picks the standard window (for a long weekend sample: a third of it, at most 60).
+      ...(opts.window != null ? { rollingWindow: opts.window } : {}),
     },
     range: opts.range,
   };
 }
 
 /**
- * The Weekend gap model (BL-11): NVDA Monday gap ~ NVDAx weekend move, on the API's derived weekend series. The
- * stress × weekend interaction is left out: only 2 of the 14 weekends are stressed and the API refuses a regime
- * term with fewer than 3 weekends on each side (09eb5c2).
+ * The Weekend gap model (BL-11): NVDA Monday gap ~ NVDAx weekend move, on the API's derived weekend series, over the
+ * full history since the tokenized stocks launched (the API's own demo request starts there: 75 weekends). The
+ * rolling window is left to the API, which uses a third of a long weekend sample. The stress × weekend interaction is
+ * left out: the API refuses a regime term with fewer than 3 weekends on each side (09eb5c2).
  */
 export const WEEKEND_MODEL = {
   y: 'nvdax_monday_gap',
   yLabel: 'NVDA Monday gap',
   terms: [{ id: 'weekend', source: 'nvdax_weekend_move', label: 'NVDAx weekend move' }] as ModelTermSpec[],
   lags: 3,
-  // Rolling β over 8 weekends: a 30-row window is longer than the 14 weekends on record and draws nothing.
-  window: 8,
+  window: undefined as number | undefined,
+  /** The first weekend of tokenized NVIDIA trading the API records (its demo request starts here). */
+  from: '2025-06-01T00:00:00Z',
 };
 
 /** The result with a display name for its outcome (the API echoes the key, e.g. nvdax_monday_gap). */

@@ -19,7 +19,7 @@ const iso = (sec: number) => new Date(sec * 1000).toISOString().replace(/\.\d{3}
 
 export async function weekendExample(waitMs = 8000): Promise<WeekendExample> {
   const now = Math.floor(Date.now() / 86_400_000) * 86_400;
-  const range = { from: iso(now - 365 * 86_400), to: iso(now) };
+  const range = { from: WEEKEND_MODEL.from, to: iso(now) };
   // No API address (e.g. a build without one): use the recorded responses straight away.
   if (API_CONFIGURED) {
     let timer: ReturnType<typeof setTimeout> | undefined;
