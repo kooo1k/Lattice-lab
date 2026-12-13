@@ -1,14 +1,16 @@
 """Conditional regression slopes and HAC Wald tests across volatility states."""
 import numpy as np
+import pandas as pd
 import statsmodels.api as sm
-from lattice_contracts.models import Assumption, LensPayload, Stat, StudyInput, StudyResult
+from scipy.stats import norm
+from lattice_contracts.models import Assumption, LensPayload, Stat, StudyDef, StudyInput, StudyResult
 
 from lattice_quant.helpers import aligned_frame
-from lattice_quant.regimes import STATES, fit_regimes
+from lattice_quant.regimes import FILTER_CALIBRATION, STATES, causal_probabilities, fit_regimes
 from lattice_quant.registry import ModelContext
 from lattice_quant.study_helpers import pair
 from lattice_quant.test_support import definition, install, result
-from lattice_quant.verdicts import correct_stats
+from lattice_quant.verdicts import adjust_fdr, correct_stats
 
 QUESTION = "Does X sensitivity differ across the three volatility states?"
 
@@ -102,3 +104,98 @@ install(definition("regime_conditional", QUESTION, "Conditional OLS; HAC equal-s
 scatter_def = definition("regime_scatter", QUESTION, "Conditional OLS fits and 95% HAC intervals", extra)
 scatter_def.category, scatter_def.placement = "lens", "lens"
 install(scatter_def, scatter)
+
+
+def compare_pair(frame: pd.DataFrame, metric: str) -> dict:
+    """HAC delta-method intervals on a shared calendar, including the cross-state covariance."""
+    n = len(frame)
+    effects, scores, counts = [], np.zeros((n, len(STATES))), []
+    for index, state in enumerate(STATES):
+        mask = frame.state.to_numpy() == index
+        x, y = frame.loc[mask, ["x", "y"]].to_numpy().T
+        count = len(x)
+        counts.append(count)
+        if count < 10 or np.ptp(x) == 0 or (metric == "correlation" and np.ptp(y) == 0):
+            effects.append(None)
+            continue
+        x, y = x - x.mean(), y - y.mean()
+        if metric == "beta":
+            effect = np.dot(x, y) / np.dot(x, x)
+            score = x * (y - effect * x) / np.mean(x ** 2)
+        else:
+            x, y = x / x.std(), y / y.std()
+            effect = np.mean(x * y)
+            score = x * y - effect * (x ** 2 + y ** 2) / 2
+        effects.append(float(effect))
+        scores[mask, index] = score * n / count
+    lags = int(np.floor(4 * (n / 100) ** (2 / 9)))
+    # The sample mean covariance of zero-mean influence scores with Bartlett weights.
+    covariance = scores.T @ scores
+    for lag in range(1, lags + 1):
+        cross = scores[lag:].T @ scores[:-lag]
+        covariance += (1 - lag / (lags + 1)) * (cross + cross.T)
+    covariance /= max(1, n) ** 2
+    width = float(norm.isf(.025))
+    states = []
+    for i, name in enumerate(STATES):
+        value = effects[i]
+        error = float(np.sqrt(max(0, covariance[i, i])))
+        low, high = (None, None) if value is None else (value - width * error, value + width * error)
+        if value is not None and metric == "correlation":
+            low, high = max(-1., low), min(1., high)
+        states.append({"regime": name, "estimate": value, "n": counts[i], "ciLow": low, "ciHigh": high})
+    contrast = None
+    if effects[0] is not None and effects[2] is not None:
+        difference = effects[2] - effects[0]
+        error = float(np.sqrt(max(0, covariance[0, 0] + covariance[2, 2] - 2 * covariance[0, 2])))
+        if error > 0:
+            contrast = {"estimate": difference, "ciLow": difference - width * error, "ciHigh": difference + width * error,
+                        "p": float(2 * norm.sf(abs(difference / error)))}
+    return {"states": states, "stressedMinusCalm": contrast}
+
+
+def compare_regimes(ctx: ModelContext) -> StudyResult:
+    metric = str(ctx.params.get("metric", "beta"))
+    if metric not in {"beta", "correlation"}:
+        raise ValueError("metric must be beta or correlation")
+    pairs = ctx.params["pairs"]
+    source = str(ctx.params.get("regimeSource", pairs[0]["y"]))
+    provided = "state" in ctx.inputs
+    if provided:
+        labels = ctx.inputs["state"]
+    else:
+        regime_returns = ctx.inputs[source]
+        filtered, _, _, converged = causal_probabilities(regime_returns.to_numpy())
+        labels = pd.Series(filtered.argmax(axis=1), index=regime_returns.index[FILTER_CALIBRATION - 1:])
+    rows = []
+    for item in pairs:
+        x, y = item["x"], item["y"]
+        frame = pd.DataFrame({"x": ctx.inputs[x], "y": ctx.inputs[y], "state": labels}).dropna()
+        rows.append({"x": x, "y": y, **compare_pair(frame, metric)})
+    tests = [row["stressedMinusCalm"] for row in rows if row["stressedMinusCalm"] is not None]
+    for test, q in zip(tests, adjust_fdr([row["p"] for row in tests]), strict=True):
+        test["q"] = float(q)
+    title = "Does the relationship change in a stressed market?"
+    return StudyResult(
+        study_id="regime_comparison", range={"from": ctx.range_from, "to": ctx.range_to},
+        params={"metric": metric, "regimeSource": source},
+        stats=[Stat(name=f"{row['x']} and {row['y']}, stressed minus calm", value=test["estimate"],
+                    p=test["p"], q=test["q"], ci=(test["ciLow"], test["ciHigh"]))
+               for row in rows if (test := row["stressedMinusCalm"]) is not None],
+        verdict="conditional" if provided or converged else "unstable",
+        payload=LensPayload(lens="table", title=title,
+                            data={"metric": metric, "regimeSource": source, "pairs": rows, "testCount": len(tests)}),
+        method={"model": "regime_comparison", "version": "1", "formula": "stressed estimate minus calm estimate",
+                "assumptions": [{"name": "State assignment", "ok": provided,
+                                 "detail": "HAC intervals condition on assigned states. Estimated states use a causal "
+                                           "filter. BH correction covers all available calm–stressed tests in the request."}]},
+        provenance=ctx.provenance,
+    )
+
+
+install(StudyDef(id="regime_comparison", name="Compare calm and stressed markets", category="lens", placement="lens",
+                 question="Does the relationship change in a stressed market?",
+                 method="Regime estimate and HAC contrast; Benjamini–Hochberg",
+                 inputs=[StudyInput(name="regimeSource", kind="instrument",
+                          default="btc"), StudyInput(name="metric", kind="choice", default="beta",
+                          options=["beta", "correlation"])]), compare_regimes)

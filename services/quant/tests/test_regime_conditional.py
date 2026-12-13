@@ -64,3 +64,25 @@ def test_registered_scatter_test_and_fixture_consistency(context):
 def test_insufficient_state():
     with pytest.raises(ValueError, match="every state"):
         conditional_fit(np.arange(100.0), np.arange(100.0), np.zeros(100))
+
+
+@pytest.mark.parametrize("metric", ["beta", "correlation"])
+def test_pair_comparison_and_family_correction(context, metric):
+    x, y, state = synthetic()
+    other = np.random.default_rng(8).normal(size=len(state))
+    index = context.inputs["x"].index[:len(x)]
+    ctx = replace(context, inputs={key: pd.Series(values, index=index) for key, values in
+                  {"x": x, "y": y, "z": other, "state": state}.items()},
+                  params={"metric": metric, "pairs": [{"x": "x", "y": "y"}, {"x": "z", "y": "y"}]})
+    data = get("regime_comparison").run(ctx).payload.data
+    first = data["pairs"][0]
+    for i, row in enumerate(first["states"]):
+        mask = state == i
+        expected = (sm.OLS(y[mask], sm.add_constant(x[mask])).fit().params[1] if metric == "beta"
+                    else np.corrcoef(x[mask], y[mask])[0, 1])
+        assert row["estimate"] == pytest.approx(expected)
+        assert row["ciLow"] < expected < row["ciHigh"]
+        assert row["n"] == 120
+    tests = [row["stressedMinusCalm"] for row in data["pairs"]]
+    assert tests[0]["estimate"] == pytest.approx(first["states"][2]["estimate"] - first["states"][0]["estimate"])
+    assert [test["q"] for test in tests] == pytest.approx(multipletests([test["p"] for test in tests], method="fdr_bh")[1])
