@@ -82,7 +82,7 @@ These are the REST endpoints called by the application and its data adapters. [C
 
 - Normalize timestamps to UTC and align with trading calendars and data availability. FRED models use initial releases and restrict regressors to observations known by the forecast cutoff.
 - Track gaps and outliers in provenance. Chart series can fill short gaps. Point-in-time models use observed inputs and omit incomplete rows. Yield changes are measured in basis points, price moves in percent log returns, and macro-level changes in percent.
-- Use the observed Friday close and the Monday 09:35 ET tokenized opening target, with a bounded hourly proxy when finer observations are unavailable. The outcome measures an on-chain tokenized price.
+- Use the observed Friday 16:00 ET close and the Monday 10:00 ET hourly bar (30 minutes after the NYSE open) as the opening proxy. The outcome measures an on-chain tokenized price.
 - Screen pools for thin liquidity, suspicious activity, and honeypot flags where the source supplies enough information. Record cleaning rules and exclusions with the result.
 
 ## Roadmap

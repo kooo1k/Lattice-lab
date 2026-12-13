@@ -34,7 +34,7 @@ The ledger retains every completed study request. Workspace FDR uses the primary
 `LATTICE_FIXTURES=1` serves recorded data marked sample. `LATTICE_FIXTURES=0` uses live adapters. `LATTICE_SNAPSHOT=1` takes precedence and replays the read-only demo archive with its capture time. The API warms demo studies at startup; `GET /demo/studies` exposes the matching request bodies.
 
 ## Monday-open proxy
-The NVDAx study uses the Friday 16:00 ET close and the latest observed pre-open price before 09:30 ET. It targets the Monday 09:35 ET tokenized price with a bounded hourly fallback. NYSE holidays shift the sessions. The separate BTC and SOL weekend regressors use Monday 08:00 ET as their end anchor.
+The NVDAx study uses the Friday 16:00 ET close and the latest observed pre-open price before 09:30 ET. Its Monday-open proxy uses the 10:00 ET hourly bar, 30 minutes after the NYSE open. NYSE holidays shift the sessions. The separate BTC and SOL weekend regressors use Monday 08:00 ET as their end anchor.
 
 ## Running locally
 API: set `PYTHONPATH=contracts/python;services/data;services/quant;services/api` and `LATTICE_FIXTURES=1`, then `python -m uvicorn app.main:app --app-dir services/api --port 8000`. Web: `pnpm dev` in `apps/web` with `NEXT_PUBLIC_API_URL` set.

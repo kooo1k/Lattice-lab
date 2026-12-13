@@ -8,6 +8,9 @@ app = "lattice-api"
   LATTICE_DATA_DIR = "/data"
   LATTICE_SNAPSHOT_PATH = "/data/demo-snapshot.json.gz"
   LATTICE_TRUST_PROXY = "1"
+  LATTICE_STUDY_WORKERS = "4"
+  LATTICE_STUDY_MAX_QUEUE = "20"
+  LATTICE_STUDY_TIMEOUT_SECONDS = "45"
   OPENBLAS_NUM_THREADS = "1"
 
 [mounts]
@@ -15,12 +18,17 @@ app = "lattice-api"
   destination = "/data"
 
 [processes]
-  app = "python -m uvicorn app.actions:mounted_app --factory --host 0.0.0.0 --port 8080"
+  app = "python -m uvicorn app.actions:mounted_app --factory --host 0.0.0.0 --port 8080 --limit-concurrency 48 --timeout-keep-alive 5"
 
 [http_service]
   internal_port = 8080
   force_https = true
   auto_stop_machines = "off"
+
+  [http_service.concurrency]
+    type = "requests"
+    hard_limit = 48
+    soft_limit = 30
 
   [[http_service.checks]]
     method = "GET"

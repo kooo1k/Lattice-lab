@@ -153,7 +153,9 @@ def test_exact_0935_et_selection_when_5m_observations_exist() -> None:
     open_series = monday_open_proxy_series(series, metric="monday_open_price")
     assert open_series.points == [("2026-12-07T14:35:00Z", 103.0)]
     assert MONDAY_OPEN_ASSUMPTION.name == "Monday open proxy"
-    assert MONDAY_OPEN_ASSUMPTION.detail == "tokenized price at 09:35 ET; Friday close at 16:00 ET"
+    assert MONDAY_OPEN_ASSUMPTION.detail == (
+        "tokenized price at the 10:00 ET hourly bar (30 minutes after the NYSE open); Friday close at 16:00 ET"
+    )
 
 
 def test_good_friday_uses_thursday_1600_et_close() -> None:

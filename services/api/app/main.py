@@ -24,6 +24,7 @@ from lattice_contracts.models import StudyResult
 from app.provider import ApiError, get_provider, is_fixture_mode, is_snapshot_mode
 from app.auth import router as auth_router
 from app.demo import demo_requests, warm_demo
+from app.executor import STUDY_EXECUTOR, StudyQueueFullError, StudyTimeoutError
 from app.hypotheses import router as hypotheses_router
 from app.ledger import record_results, router as ledger_router, sanitize_hypothesis, workspace_id
 from app.refresh import refresh_interval_seconds, run_refresh_loop, should_enable_refresh
@@ -70,6 +71,7 @@ async def lifespan(_: FastAPI):
             refresh_task.cancel()
             with suppress(asyncio.CancelledError):
                 await refresh_task
+        STUDY_EXECUTOR.shutdown()
 
 
 app = FastAPI(title="Lattice API", version="0.1.0", lifespan=lifespan)
@@ -101,6 +103,30 @@ app.include_router(ledger_router)
 def handle_api_error(request: Request, exc: ApiError) -> JSONResponse:
     req_id = new_request_id(request)
     return error_response(exc.status_code, exc.code, exc.message, request_id=req_id)
+
+
+@app.exception_handler(StudyQueueFullError)
+def handle_study_queue_full(request: Request, exc: StudyQueueFullError) -> JSONResponse:
+    req_id = new_request_id(request)
+    return error_response(
+        503,
+        "study_queue_full",
+        str(exc),
+        request_id=req_id,
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
+
+@app.exception_handler(StudyTimeoutError)
+def handle_study_timeout(request: Request, exc: StudyTimeoutError) -> JSONResponse:
+    req_id = new_request_id(request)
+    return error_response(
+        504,
+        "study_timeout",
+        str(exc),
+        request_id=req_id,
+        headers={"Retry-After": str(exc.retry_after)},
+    )
 
 
 @app.exception_handler(Exception)
@@ -225,7 +251,7 @@ def _evaluate_study_item(body: dict[str, Any]) -> StudyResult:
 
 
 @app.get("/health")
-def health():
+async def health():
     status = {"ok": True, "version": app.version, "fixtures": is_fixture_mode()}
     if is_snapshot_mode():
         status.update(get_provider().snapshot_tags())
@@ -265,28 +291,36 @@ def default_demo_studies():
 
 
 @app.post("/studies/run")
-def run_study(body: dict[str, Any]):
+async def run_study(body: dict[str, Any]):
     workspace = workspace_id(body.get("workspaceId"))
     hypothesis = sanitize_hypothesis(body.get("hypothesis"))
-    result = _evaluate_study_item(body)
-    record_results(workspace, [(result, body.get("params"))], hypothesis=hypothesis)
-    return result.model_dump(by_alias=True, mode="json")
+
+    def _compute() -> dict[str, Any]:
+        result = _evaluate_study_item(body)
+        record_results(workspace, [(result, body.get("params"))], hypothesis=hypothesis)
+        return result.model_dump(by_alias=True, mode="json")
+
+    return await STUDY_EXECUTOR.run(_compute)
 
 
 @app.post("/studies/run-batch")
-def run_batch(body: dict[str, Any]):
+async def run_batch(body: dict[str, Any]):
     raw_items = body.get("items", [])
     if not isinstance(raw_items, list):
         raise ApiError(400, "invalid_params", "Field 'items' must be a list")
     workspace = workspace_id(body.get("workspaceId"))
     hypothesis = sanitize_hypothesis(body.get("hypothesis"))
-    runs = []
-    try:
-        for item in raw_items:
-            runs.append((_evaluate_study_item(item), item.get("params")))
-    finally:
-        record_results(workspace, runs, hypothesis=hypothesis)
-    return [result.model_dump(by_alias=True, mode="json") for result, _ in runs]
+
+    def _compute() -> list[dict[str, Any]]:
+        runs = []
+        try:
+            for item in raw_items:
+                runs.append((_evaluate_study_item(item), item.get("params")))
+        finally:
+            record_results(workspace, runs, hypothesis=hypothesis)
+        return [result.model_dump(by_alias=True, mode="json") for result, _ in runs]
+
+    return await STUDY_EXECUTOR.run(_compute)
 
 
 @app.get("/studies/code/{reproducibility_key}")
