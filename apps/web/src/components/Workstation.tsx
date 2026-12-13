@@ -558,9 +558,6 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
             actions={
               <>
                 <CopyPython snippet={modelResult?.pythonSnippet} />
-                <Link className="action-button" href="/notebook">
-                  Open notebook
-                </Link>
                 <Link className="action-button" href="/backtest">
                   Backtest
                 </Link>

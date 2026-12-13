@@ -212,7 +212,6 @@ export function TakeItFurther() {
       <span className="eyebrow">Take it further</span>
       <Link href="/backtest">Backtest this relationship →</Link>
       <Link href="/ledger">See every test in the research ledger →</Link>
-      <Link href="/notebook">Open in notebook →</Link>
       <span className="dim small">Statistical association is not a trading recommendation.</span>
     </nav>
   );

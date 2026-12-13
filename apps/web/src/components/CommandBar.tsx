@@ -73,14 +73,14 @@ export function CommandBar({ ctx, onRun }: { ctx: CommandContext; onRun: (cmds: 
         </svg>
         <input
           ref={inputRef}
-          className="mono"
           role="combobox"
           aria-label="Command bar"
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-          placeholder="add rolling beta BTC ~ US10Y_real 60D · test granger"
+          placeholder="Search series, studies…"
+          title="Search a series, or type a command: add rolling beta BTC ~ US10Y_real 60D · test granger"
           value={value}
           spellCheck={false}
           autoComplete="off"

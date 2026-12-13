@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { LensPayload, StudyResult } from '@contracts';
 import { CATEGORICAL, groupStyles, lensFigure, lensTable } from './lensFigures';
+import { resolveColor } from './theme';
 import { densityBars } from './lensFigures';
 
 const lensOf = (name: string) =>
@@ -24,7 +25,7 @@ describe('lens figures (BL-07)', () => {
     const b = groupStyles(['calm', 'other', 'stressed']);
     expect(a.get('stressed')).toEqual(b.get('stressed'));
     expect(a.get('calm')).toEqual(b.get('calm'));
-    expect(b.get('other')?.color).toBe(CATEGORICAL[0]);
+    expect(b.get('other')?.color).toBe(resolveColor(CATEGORICAL[0]));
     expect(new Set([...b.values()].map((s) => s.symbol)).size).toBe(3);
   });
 
@@ -68,7 +69,7 @@ describe('lens figures (BL-07)', () => {
   it('colours eigenvalues above the noise edge and sorts them by rank', () => {
     const { data } = traces(lens('eigen', { eigenvalues: [0.5, 3, 1.2], mpEdge: 1.5, mpDensity: [[0.5, 0.2], [1.5, 0]] }));
     expect(data[0].y).toEqual([3, 1.2, 0.5]);
-    expect((data[0].marker as { color: string[] }).color[0]).toBe(CATEGORICAL[0]);
+    expect((data[0].marker as { color: string[] }).color[0]).toBe(resolveColor(CATEGORICAL[0]));
     expect(data[0].name).toBe('eigenvalues (1 above the noise edge)');
   });
 

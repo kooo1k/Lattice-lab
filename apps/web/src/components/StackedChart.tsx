@@ -28,6 +28,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { allBreaks, unionTimes, valueAtOrBefore, type ChartLine, type ChartPane, type ChartPoint } from '@/lib/chartModel';
 import { fmtNum } from '@/lib/format';
 import { formatDay, nearestIndex, type Sec } from '@/lib/time';
+import { resolveColor, withAlpha } from '@/lib/theme';
+import { useThemeMode } from '@/lib/themeMode';
 
 export interface SelectedRange {
   from: Sec;
@@ -36,23 +38,29 @@ export interface SelectedRange {
 
 type DrawTarget = Parameters<IPrimitivePaneRenderer['draw']>[0];
 
-const C = {
-  bg: '#ffffff',
-  grid: '#eef0ed',
-  border: '#dfe3dd',
-  text: '#737d77',
-  crosshair: '#31443c',
-  select: 'rgba(40, 93, 76, 0.08)',
-  selectEdge: 'rgba(40, 93, 76, 0.6)',
-  brk: '#a36630',
-  event: '#737d77',
-  regime: {
-    calm: 'rgba(44, 117, 90, 0.05)',
-    normal: 'rgba(0,0,0,0)',
-    stressed: 'rgba(183, 122, 61, 0.1)',
-  } as Record<string, string>,
-  regimeLabel: { calm: '#1f624d', normal: '#737d77', stressed: '#87551f' } as Record<string, string>,
-};
+/** The chart's colours from the theme tokens, resolved for the canvas when the chart is built. */
+function themeColors() {
+  const r = resolveColor;
+  return {
+    bg: r('var(--chart-surface)'),
+    grid: r('var(--chart-grid)'),
+    border: r('var(--border)'),
+    axis: r('var(--chart-axis)'),
+    text: r('var(--chart-tick)'),
+    crosshair: r('var(--chart-crosshair)'),
+    select: r('var(--chart-select)'),
+    selectEdge: r('var(--chart-select-edge)'),
+    brk: r('var(--chart-highlight)'),
+    event: r('var(--chart-tick)'),
+    regime: {
+      calm: r('var(--chart-shade-calm)'),
+      normal: 'transparent',
+      stressed: r('var(--chart-shade)'),
+    } as Record<string, string>,
+    regimeLabel: { calm: r('var(--accent-text)'), normal: r('var(--muted)'), stressed: r('var(--warning)') } as Record<string, string>,
+  };
+}
+let C = themeColors();
 
 const ts = (t: Sec) => t as UTCTimestamp;
 
@@ -216,12 +224,6 @@ class BandFillPrimitive implements ISeriesPrimitive<Time> {
   }
 }
 
-function hexToRgba(hex: string, a: number): string {
-  const m = /^#([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return hex;
-  const n = parseInt(m[1], 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
-}
 
 function precisionFor(line: ChartLine): number {
   let max = 0;
@@ -275,11 +277,14 @@ export function StackedChart({
   const [dragging, setDragging] = useState(false);
 
   const times = useMemo(() => unionTimes(panes), [panes]);
+  // A theme change rebuilds the chart with the new colours.
+  const mode = useThemeMode();
 
   // Build the chart whenever the pane model changes.
   useEffect(() => {
     const el = containerRef.current;
     if (!el || panes.length === 0) return;
+    C = themeColors();
 
     const chart = createChart(el, {
       autoSize: true,
@@ -290,13 +295,13 @@ export function StackedChart({
         fontSize: 11,
         // No logo on the plot; the status bar credits TradingView Lightweight Charts with a link.
         attributionLogo: false,
-        panes: { separatorColor: C.border, separatorHoverColor: '#d5dad5', enableResize: true },
+        panes: { separatorColor: C.border, separatorHoverColor: C.axis, enableResize: true },
       },
       grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: C.crosshair, width: 1, style: LineStyle.Solid, labelBackgroundColor: '#31443c' },
-        horzLine: { color: '#d5dad5', labelBackgroundColor: '#31443c' },
+        vertLine: { color: C.crosshair, width: 1, style: LineStyle.Solid, labelBackgroundColor: C.crosshair },
+        horzLine: { color: C.axis, labelBackgroundColor: C.crosshair },
       },
       rightPriceScale: { borderColor: C.border, minimumWidth: 64 },
       leftPriceScale: { borderColor: C.border, visible: false },
@@ -318,7 +323,7 @@ export function StackedChart({
         const precision = pane.rebase ? 1 : precisionFor(line);
         const priceFormat = { type: 'price' as const, precision, minMove: 1 / 10 ** precision };
         if (line.band) {
-          const bandColor = hexToRgba(line.color, 0.35);
+          const bandColor = withAlpha(line.color, 0.35);
           for (const pts of [line.band.lo, line.band.hi]) {
             const s = chart.addSeries(
               LineSeries,
@@ -339,7 +344,7 @@ export function StackedChart({
         const series = chart.addSeries(
           LineSeries,
           {
-            color: line.color,
+            color: resolveColor(line.color),
             lineWidth: line.role === 'compare' ? 1 : 2,
             lineStyle: line.role === 'compare' ? LineStyle.Dashed : LineStyle.Solid,
             priceScaleId: line.scale,
@@ -353,14 +358,14 @@ export function StackedChart({
           paneIndex,
         );
         series.setData(line.points.map((p) => ({ time: ts(p.time), value: p.value })));
-        if (line.band) series.attachPrimitive(new BandFillPrimitive(line.band.lo, line.band.hi, hexToRgba(line.color, 0.16)));
+        if (line.band) series.attachPrimitive(new BandFillPrimitive(line.band.lo, line.band.hi, withAlpha(line.color, 0.16)));
         if (pane.rebase) rebased.push({ line, series, base: null });
         if (!first) {
           first = series;
           for (const r of pane.refLines) {
             series.createPriceLine({
               price: r.value,
-              color: '#c3cac4',
+              color: C.axis,
               lineWidth: 1,
               lineStyle: LineStyle.Dashed,
               axisLabelVisible: false,
@@ -545,7 +550,7 @@ export function StackedChart({
       if (rebased.length) chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
       chart.remove();
     };
-  }, [panes, times]);
+  }, [panes, times, mode]);
 
   // Selection changes from outside (or after a committed drag) only repaint the bands.
   useEffect(() => {

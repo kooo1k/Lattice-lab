@@ -4,7 +4,7 @@ import type { ItemRef } from './workspace';
 import { CATEGORICAL, V4 } from './theme';
 
 /** Colour per model slot: y orange, then blue, purple, green (validated categorical order). */
-export const TERM_COLORS = [V4.barPos, CATEGORICAL[2], CATEGORICAL[3], V4.grey] as const;
+export const TERM_COLORS = [V4.barPos, CATEGORICAL[3], CATEGORICAL[1], V4.grey] as const;
 export const Y_COLOR = V4.outcome;
 
 export function termColor(i: number): string {

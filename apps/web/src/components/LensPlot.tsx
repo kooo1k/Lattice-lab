@@ -5,6 +5,7 @@ import type { LensPayload } from '@contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtNum } from '@/lib/format';
 import { lensFigure, lensTable } from '@/lib/lensFigures';
+import { useThemeMode } from '@/lib/themeMode';
 
 type PlotlyModule = typeof import('plotly.js-dist-min');
 let plotlyPromise: Promise<PlotlyModule> | null = null;
@@ -40,7 +41,9 @@ export function DataTable({ columns, rows }: { columns: string[]; rows: (string 
 
 export function LensPlot({ payload, height = 300 }: { payload: LensPayload; height?: number }) {
   const ref = useRef<HTMLDivElement>(null);
-  const fig = useMemo(() => lensFigure(payload), [payload]);
+  // The figure is rebuilt with the theme's colours whenever the theme changes.
+  const mode = useThemeMode();
+  const fig = useMemo(() => lensFigure(payload), [payload, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const [loadError, setLoadError] = useState<string | null>(null);
   const [asTable, setAsTable] = useState(false);
 
