@@ -15,7 +15,7 @@ export function verdictPill(v: StudyResult['verdict'], extra = '') {
 }
 
 /** The newest data time behind a result, for the page's "updated" line. */
-function asOfOf(r: StudyResult | null): string | null {
+export function asOfOf(r: StudyResult | null): string | null {
   const t = (r?.provenance ?? []).map((p) => p.asOf).filter(Boolean).sort();
   return t.length ? t[t.length - 1] : null;
 }

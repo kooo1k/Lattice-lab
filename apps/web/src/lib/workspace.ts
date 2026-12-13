@@ -264,7 +264,7 @@ export type WorkspaceAction =
   /** Add an extra model term (with its pane), or remove one (and its pane). */
   | { type: 'term'; add?: { instrumentId: string; pane: ItemRef }; remove?: string }
   /** Estimation and regime settings for every item that takes them (v2 toolbar). */
-  | { type: 'params'; set: { window?: string; maxlags?: number; state?: string } }
+  | { type: 'params'; set: { window?: string; maxlags?: number; state?: string; asset?: string } }
   | { type: 'reset'; doc: WorkspaceDoc };
 
 export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): WorkspaceDoc {

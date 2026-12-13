@@ -215,6 +215,17 @@ export const WEEKEND_MODEL = {
   from: '2025-06-01T00:00:00Z',
 };
 
+/** The weekend-gap model for one tokenized stock: its Monday gap on its weekend move, named from the API's asset
+ * list (symbol and underlying ticker). The series keys follow the API's `<asset>_monday_gap` convention. */
+export function weekendModel(asset: string, names: { symbol: string; underlying: string }): typeof WEEKEND_MODEL {
+  return {
+    ...WEEKEND_MODEL,
+    y: `${asset}_monday_gap`,
+    yLabel: `${names.underlying} Monday gap`,
+    terms: [{ id: 'weekend', source: `${asset}_weekend_move`, label: `${names.symbol} weekend move` }],
+  };
+}
+
 /** The result with a display name for its outcome (the API echoes the key, e.g. nvdax_monday_gap). */
 export function withOutcomeLabel(r: StudyResult, yLabel: string): StudyResult {
   const p = modelPayload(r);
@@ -224,8 +235,8 @@ export function withOutcomeLabel(r: StudyResult, yLabel: string): StudyResult {
 
 /** What each variable of the recorded weekend-gap model measures, for the left panel. */
 const RECORDED_DEFS: Record<string, string> = {
-  y: 'Tokenized NVIDIA at 09:35 ET Monday vs Friday close, %',
-  weekend: 'Tokenized NVIDIA over the weekend, %',
+  y: 'The tokenized stock at 09:35 ET Monday vs Friday close, %',
+  weekend: 'The tokenized stock over the weekend, %',
   stress_weekend: 'The weekend move when BTC is in its high-volatility state',
 };
 export function recordedVars(m: { yLabel: string; terms: readonly ModelTermSpec[] }): { name: string; def: string; role: 'y' | 'x' }[] {

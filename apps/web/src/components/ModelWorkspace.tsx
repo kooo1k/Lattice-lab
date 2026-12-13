@@ -10,13 +10,13 @@ import { api, type LedgerRun } from '@/lib/api';
 import { cleaningLog } from '@/lib/bottomTabs';
 import { largestOutliers, marks, placeLabels, textWidth } from '@/lib/density';
 import { fmtNum, fmtP } from '@/lib/format';
-import { DERIVED_NAMES, fmtQ, paramWords, plainIds } from '@/lib/ledger';
+import { ALPHA, DERIVED_NAMES, fmtQ, paramWords, plainIds } from '@/lib/ledger';
 import { diagnostic, firstRegressor, fmtMove, outsideBand, outsidePI, signed, termLabel, type ModelRow, type Unit } from '@/lib/modelFit';
 import { feedLabel, SOURCE_LABEL } from '@/lib/provenance';
 import { formatClock, formatDay } from '@/lib/time';
 import { V4 } from '@/lib/theme';
 import { modelUnits } from '@/lib/units';
-import { weekendHeadline, type WeekendContrast } from '@/lib/weekend';
+import type { WeekendContrast } from '@/lib/weekend';
 import { ApiCallsInline } from './ApiCallsPanel';
 import { CleaningLog } from './BottomPanel';
 import { CoefficientsTable, ComparisonTable, DataTable, DiagnosticRow, DiagnosticsTable, FitSummary, Panes } from './ModelFitView';
@@ -63,15 +63,22 @@ type Tab = 'Diagnostics' | 'Experiments' | 'Data & cleaning' | 'Provenance';
 const TABS: Tab[] = ['Diagnostics', 'Experiments', 'Data & cleaning', 'Provenance'];
 
 export interface ModelWorkspaceProps {
-  kicker: ReactNode;
-  question: string;
-  sub?: string;
-  /** The asset (Weekend gap) or outcome picker, left of the title. */
+  /** "<study name> · <selected asset>" (or outcome), one line. */
+  title: string;
+  /** The asset (Weekend gap) or outcome picker, first in the top row. */
   asset: ReactNode;
-  /** The model settings, shown in a popover. */
+  /** The newest data time behind the result, from its provenance. */
+  asOf: string | null;
+  /** The model settings, opened from the "⋯" menu. */
   settings: ReactNode;
-  /** Copy as Python, Backtest, Share as Blink. */
-  share: ReactNode;
+  /** Backtest and Share as Blink, before Run model. */
+  actions: ReactNode;
+  /** The Python that reproduces this fit, for "Copy as Python". */
+  python?: string;
+  /** The outcome's display name, for "Tracks <outcome>". */
+  outcome: string;
+  hypothesis: string;
+  onHypothesis: (text: string) => void;
   onRun: () => void;
   running: boolean;
   result: StudyResult | null;
@@ -97,44 +104,63 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
   const u = useMemo(() => modelUnits(result), [result]);
   const [tab, setTab] = useState<Tab>('Diagnostics');
   const [picked, setPicked] = useState<ModelRow | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const tabsRef = useRef<HTMLElement>(null);
   const brk = breakOf(gap);
   const reg = p ? firstRegressor(p) : null;
 
   return (
     <div className="mw">
-      <header className="mw-top">
-        <div className="mw-title">
-          <p className="page-kicker">{props.kicker}</p>
+      <header className="mw-head">
+        <div className="mw-row">
           <div className="mw-asset">{props.asset}</div>
-          <h1 className="page-title">{props.question}</h1>
-          {props.sub && <p className="page-sub">{props.sub}</p>}
-        </div>
-        <div className="mw-actions">
-          <Popover label="Model settings">{props.settings}</Popover>
-          <button
-            type="button"
-            className="action-button"
-            onClick={() => {
-              setTab('Experiments');
-              tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }}
-          >
-            Compare runs
-          </button>
+          {props.asOf && (
+            <span className="mw-asof" title={props.asOf}>
+              Data as of {formatDay(props.asOf, false)} {formatClock(props.asOf)}
+            </span>
+          )}
+          <span className="mw-spacer" />
+          {props.actions}
           <button type="button" className="btn-primary mw-run" onClick={props.onRun} disabled={props.running}>
             {props.running ? 'Running…' : 'Run model'}
           </button>
+          <MoreMenu
+            python={props.python}
+            onSettings={() => setSettingsOpen(true)}
+            onCompare={() => {
+              setTab('Experiments');
+              tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          />
+          {settingsOpen && (
+            <Panel label="Model settings" onClose={() => setSettingsOpen(false)}>
+              {props.settings}
+            </Panel>
+          )}
         </div>
+        <h1 className="mw-h1">{props.title}</h1>
+        {p && <Formula p={p} unitWord={props.unitWord} />}
+        <label className="mw-hyp">
+          <span className="mw-hyp-k">Hypothesis</span>
+          <input
+            type="text"
+            value={props.hypothesis}
+            placeholder="Write your hypothesis…"
+            maxLength={280}
+            onChange={(e) => props.onHypothesis(e.target.value)}
+            aria-describedby="mw-hyp-note"
+          />
+          <span id="mw-hyp-note" className="mw-hyp-note">
+            saved with the run
+          </span>
+        </label>
       </header>
 
-      {p && <Formula p={p} share={props.share} />}
       {props.banner}
 
       {props.state ?? (p && result ? (
         <>
-          <HeadlineStrip result={result} p={p} gap={gap} contrast={contrast} unitWord={props.unitWord} />
-          {contrast && <p className="mw-lede">{weekendHeadline(contrast)}</p>}
+          <AnswerCard result={result} p={p} gap={gap} contrast={contrast} outcome={props.outcome} unitWord={props.unitWord} />
           <div className="mw-evidence">
             <section className="card mw-scatter" aria-label="Pass-through scatter">
               <div className="mw-card-head">
@@ -204,116 +230,252 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
   );
 }
 
-/** The model as an equation, with its estimator, and the share actions. */
-function Formula({ p, share }: { p: ModelPayload; share: ReactNode }) {
+/** The model as a formula built from its spec (outcome ~ regressors), its estimator, sample size and date range. */
+function Formula({ p, unitWord }: { p: ModelPayload; unitWord: [string, string] }) {
   const regs = p.spec.terms.filter((t) => t.role === 'regressor' || !t.role);
-  const est = p.spec.estimator === 'HAC' ? `OLS · Newey–West SE${p.spec.hacLags ? `, ${p.spec.hacLags} lags` : ''}` : 'OLS';
+  const est = p.spec.estimator === 'HAC' ? `OLS with Newey–West errors${p.spec.hacLags ? ` (${p.spec.hacLags} lags)` : ''}` : 'OLS';
+  const first = p.series[0]?.date;
+  const last = p.series[p.series.length - 1]?.date;
   return (
-    <div className="mw-formula">
-      <span className="dim">Model</span>
+    <p className="mw-formula-line">
       <code>
-        {p.spec.y} = β₀{regs.map((t, i) => ` + β${String.fromCharCode(0x2081 + i)} · ${termLabel(t.label)}`).join('')} + ε
+        {p.spec.y} ~ {regs.map((t) => termLabel(t.label)).join(' + ')}
       </code>
-      <span className="mw-chip">{est}</span>
-      <span className="mw-share">{share}</span>
+      <span>{est}</span>
+      <span>
+        {p.fit.n} {p.fit.n === 1 ? unitWord[0] : unitWord[1]}
+      </span>
+      {first && last && (
+        <span>
+          {formatDay(first)} – {formatDay(last)}
+        </span>
+      )}
+    </p>
+  );
+}
+
+/** "⋯": Model settings, Compare runs, Copy as Python. */
+function MoreMenu({ python, onSettings, onCompare }: { python?: string; onSettings: () => void; onCompare: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const pick = (f: () => void) => () => {
+    setOpen(false);
+    f();
+  };
+  return (
+    <div className="mw-pop-wrap" ref={ref}>
+      <button type="button" className="action-button mw-more-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+        ⋯
+      </button>
+      {open && (
+        <div className="mw-menu" id={id} role="menu" aria-label="More actions">
+          <button type="button" role="menuitem" onClick={pick(onSettings)}>
+            Model settings
+          </button>
+          <button type="button" role="menuitem" onClick={pick(onCompare)}>
+            Compare runs
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!python}
+            title={python ? 'Copy the Python that reproduces this fit' : 'The API returned no Python for this result'}
+            onClick={() => {
+              if (!python) return;
+              void navigator.clipboard?.writeText(python).then(() => {
+                setCopied(true);
+                window.setTimeout(() => {
+                  setCopied(false);
+                  setOpen(false);
+                }, 900);
+              });
+            }}
+          >
+            {copied ? 'Copied' : 'Copy as Python'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
-function Cell({ k, children }: { k: string; children: ReactNode }) {
+/** The model settings in a panel under the top row; closes on Escape or a click outside. */
+function Panel({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (ref.current && !ref.current.contains(t) && !t.closest('.mw-menu, [role=listbox], [role=option]')) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
   return (
-    <div className="mw-cell">
-      <span className="mw-k">{k}</span>
+    <div className="mw-pop mw-settings" role="dialog" aria-label={label} tabIndex={-1} ref={ref}>
+      <div className="mw-pop-head">
+        <h2>{label}</h2>
+        <button type="button" className="wb-link" onClick={onClose}>
+          Close
+        </button>
+      </div>
       {children}
     </div>
   );
 }
 
-function HeadlineStrip({ result, p, gap, contrast, unitWord }: { result: StudyResult; p: ModelPayload; gap: StudyResult | null; contrast: WeekendContrast | null; unitWord: [string, string] }) {
+/** The benchmark the forecasts are tested against, in the API's words (its evidence note, else the statistic name). */
+function benchmarkOf(note: EvidenceNote | null, c: WeekendContrast | null): string | null {
+  const m = note?.measure?.match(/\bvers(?:us|\.)\s+(?:the\s+)?(.+)$/i);
+  if (m) return m[1].trim();
+  const n = c?.names.gain?.match(/\bover\s+(.+)$/i);
+  return n ? n[1].trim() : null;
+}
+
+const yesNo = (v: boolean | null) => (v == null ? <span className="dim">not tested</span> : <span className={v ? 'mw-yes' : 'mw-no'}>{v ? 'yes' : 'no'}</span>);
+const ci = (lo: number | null | undefined, hi: number | null | undefined, d = 2) => (lo != null && hi != null ? `[${signed(lo, d)}, ${signed(hi, d)}]` : '');
+
+/** The answer: the verdict, the result lines, the two questions with their numbers, then stability and what would
+ * change the verdict. Only the yes/no words and the verdict badge carry colour. */
+function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: StudyResult; p: ModelPayload; gap: StudyResult | null; contrast: WeekendContrast | null; outcome: string; unitWord: [string, string] }) {
+  const [more, setMore] = useState(false);
   const reg = firstRegressor(p);
   const c = p.coefficients.find((k) => k.term === reg?.id);
   const q = num(result.params?.workspaceQ);
   const tests = num(result.params?.workspaceTestCount);
   const placebo = diagnostic(p, 'placebo');
   const note = evidenceOf(gap) ?? evidenceOf(result);
-  const wf = p.walkForward;
+  const brk = breakOf(gap);
   const verdict = gap?.verdict ?? result.verdict;
+  const tracks = c ? c.p < ALPHA && (q == null || q < ALPHA) : null;
+  const bench = benchmarkOf(note, contrast);
+  const gain = contrast?.gain ?? null;
+  const beats = contrast?.edge == null ? null : contrast.edge === 'some';
+  const unitTip = note?.unit ? `in ${note.unit}` : undefined;
   return (
-    <section className="card mw-strip" aria-label="Headline answer">
-      <Cell k="Verdict">
-        <span>{verdictPill(verdict)}</span>
-        {gap && result.verdict && result.verdict !== gap.verdict && <span className="mw-sub">model fit: {verdictPill(result.verdict, ' pill-sm')}</span>}
-      </Cell>
-      <Cell k={`β · ${reg ? termLabel(reg.label) : 'driver'}`}>
-        <span className="mw-big">{c ? signed(c.estimate, 3) : '—'}</span>
-        <span className="mw-sub">pass-through</span>
-        {c && (
-          <span className="mw-sub">
-            95% CI {signed(c.ciLow, 2)} to {signed(c.ciHigh, 2)}
-          </span>
+    <section className="card mw-answer" aria-label="Answer">
+      <div className="mw-ans-top">
+        <span className="mw-ans-badge">{verdictPill(verdict)}</span>
+        <ul className="mw-ans-lines">
+          <li>
+            Tracks {outcome}: {yesNo(tracks)}
+            {c && (
+              <>
+                {' '}
+                · β {signed(c.estimate, 2)} {ci(c.ciLow, c.ciHigh)}
+              </>
+            )}
+            {q != null && <> · q {fmtQ(q)}</>}
+          </li>
+          {gain && (
+            <li>
+              Beats {bench ?? 'the benchmark'}: {yesNo(beats)} · p {fmtP(gain.p)}
+              {contrast?.heldOut != null && (
+                <>
+                  {' '}
+                  on {contrast.heldOut} held-out {unitWord[1]}
+                </>
+              )}
+            </li>
+          )}
+        </ul>
+      </div>
+      <div className="mw-ans-cols">
+        <div>
+          <h3>Does it track {outcome}?</h3>
+          {c ? (
+            <dl className="mw-kvl">
+              <dt>β</dt>
+              <dd>
+                {signed(c.estimate, 3)} <span className="dim">95% interval {ci(c.ciLow, c.ciHigh)}</span>
+              </dd>
+              <dt title="Standard error">SE</dt>
+              <dd>{fmtNum(c.se, 3)}</dd>
+              <dt>p</dt>
+              <dd>{fmtP(c.p)}</dd>
+              <dt title="p corrected for every test in this workspace (Benjamini–Hochberg)">q</dt>
+              <dd>
+                {q != null ? fmtQ(q) : '—'}
+                {tests != null && <span className="dim"> across {tests} tests</span>}
+              </dd>
+              <dt>placebo p</dt>
+              <dd title={`real fit ${fmtNum(p.placebo.observed, 2)} against ${p.placebo.shuffled.length} shifted timings`}>{fmtP(placebo?.p ?? p.placebo.p)}</dd>
+            </dl>
+          ) : (
+            <p className="dim">The fit returned no coefficient for the driver.</p>
+          )}
+        </div>
+        <div>
+          <h3>Does it beat {bench ?? 'the benchmark'}?</h3>
+          {gain ? (
+            <dl className="mw-kvl">
+              <dt title={note?.measure ?? undefined}>forecast gain</dt>
+              <dd title={unitTip}>
+                {signed(gain.value, 2)} <span className="dim">95% interval {gain.ci ? ci(gain.ci[0], gain.ci[1]) : '—'}</span>
+              </dd>
+              <dt>p</dt>
+              <dd>{fmtP(gain.p)}</dd>
+              <dt>held-out {unitWord[1]}</dt>
+              <dd>{contrast?.heldOut ?? '—'}</dd>
+            </dl>
+          ) : (
+            <p className="dim">{gap ? 'The out-of-sample test returned no forecast gain.' : 'Not tested for this model.'}</p>
+          )}
+        </div>
+      </div>
+      <div className="mw-ans-foot">
+        {brk && (
+          <p className="mw-ans-line">
+            Unstable: the relationship changed on {formatDay(brk.date, false)}
+            {brk.p != null && <> (break test p {fmtP(brk.p)})</>}
+          </p>
         )}
-      </Cell>
-      <Cell k="Inference">
-        {c ? (
-          <dl className="mw-dl">
-            <dt>SE</dt>
-            <dd>{fmtNum(c.se, 3)}</dd>
-            <dt>t</dt>
-            <dd>{fmtNum(c.t, 2)}</dd>
-            <dt>p</dt>
-            <dd>{fmtP(c.p)}</dd>
-            <dt>q</dt>
-            <dd title={tests != null ? `Corrected for ${tests} tests in this workspace` : undefined}>{q != null ? fmtQ(q) : '—'}</dd>
-          </dl>
-        ) : (
-          <span className="dim">—</span>
-        )}
-        {tests != null && <span className="mw-sub">q across {tests} tests here</span>}
-      </Cell>
-      <Cell k={contrast ? 'Out of sample vs pre-open price' : 'Out of sample direction'}>
-        {contrast?.gain ? (
-          <>
-            <span className={`mw-mid ${contrast.edge === 'some' ? 'pos' : 'neg'}`}>{contrast.edge === 'some' ? 'Edge' : 'No edge'}</span>
-            <span className="mw-sub">
-              gain {signed(contrast.gain.value, 2)}
-              {contrast.gain.ci && ` [${signed(contrast.gain.ci[0], 2)}, ${signed(contrast.gain.ci[1], 2)}]`} %² · p {fmtP(contrast.gain.p)}
-            </span>
-            {contrast.heldOut != null && <span className="mw-sub">{contrast.heldOut} held-out {unitWord[1]}</span>}
-          </>
-        ) : wf.points.length ? (
-          <>
-            <span className="mw-mid">
-              {wf.points.filter((x) => x.hit).length} of {wf.points.length}
-            </span>
-            <span className="mw-sub">
-              held-out {unitWord[1]} called right{wf.ciLow != null && wf.ciHigh != null && ` · ${Math.round(wf.ciLow * 100)}–${Math.round(wf.ciHigh * 100)}%`}
-            </span>
-          </>
-        ) : (
-          <span className="dim">Not returned</span>
-        )}
-      </Cell>
-      <Cell k="Placebo">
-        <span className={`mw-mid ${placebo?.pass ? 'pos' : placebo?.pass === false ? 'neg' : ''}`}>p {fmtP(placebo?.p ?? p.placebo.p)}</span>
-        <span className="mw-sub">
-          real fit {fmtNum(p.placebo.observed, 2)} against {p.placebo.shuffled.length} shifted timings
-        </span>
-      </Cell>
-      <Cell k="What would change the verdict">
-        {note ? (
-          <>
-            <span className="mw-note">{note.text}</span>
-            {note.closestCheck && (
-              <span className="mw-sub">
-                {note.closestCheck.label}: {fmtP(note.closestCheck.value)}, needs {note.closestCheck.direction === 'at_least' ? 'at least' : 'at most'} {fmtP(note.closestCheck.threshold)}
+        {note && (
+          <div className={`mw-ans-change${more ? ' open' : ''}`}>
+            <span className="mw-k">What would change the verdict</span>
+            <span className="mw-ans-text">{note.text}</span>
+            {more && (
+              <span className="mw-ans-more">
+                {note.closestCheck && (
+                  <span>
+                    {note.closestCheck.label}: {fmtNum(note.closestCheck.value, 3)}, needs {note.closestCheck.direction === 'at_least' ? 'at least' : 'at most'} {fmtNum(note.closestCheck.threshold, 3)}.
+                  </span>
+                )}
+                {note.additionalObservations != null && (
+                  <span>
+                    {' '}
+                    More data needed: {String(note.additionalObservations)} {unitWord[1]}.
+                  </span>
+                )}
+                {note.sampleSize != null && <span> Based on {note.sampleSize} {unitWord[1]}.</span>}
               </span>
             )}
-            {typeof note.additionalObservations === 'number' && <span className="mw-sub">about {note.additionalObservations} more {unitWord[1]}</span>}
-          </>
-        ) : (
-          <span className="dim">Not returned for this result</span>
+            <button type="button" className="wb-link" aria-expanded={more} onClick={() => setMore((m) => !m)}>
+              {more ? 'Less' : 'More'}
+            </button>
+          </div>
         )}
-      </Cell>
+      </div>
     </section>
   );
 }
@@ -497,37 +659,6 @@ function Scatter({ p, xKey, xName, ux, uy, brk, onPick }: { p: ModelPayload; xKe
 }
 
 /** The model settings in a popover under their button; Escape or a click outside closes it. */
-function Popover({ label, children }: { label: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const id = useId();
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-  return (
-    <div className="mw-pop-wrap" ref={ref}>
-      <button type="button" className="action-button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
-        {label}
-      </button>
-      {open && (
-        <div className="mw-pop" id={id} role="dialog" aria-label={label}>
-          {children}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** One weekend's values, sources and cleaning steps, in a drawer from the right. */
 function WeekDrawer({ row, p, result, u, brk, unitWord, onClose }: { row: ModelRow; p: ModelPayload; result: StudyResult; u: ReturnType<typeof modelUnits>; brk: { date: string; p: number | null } | null; unitWord: [string, string]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
