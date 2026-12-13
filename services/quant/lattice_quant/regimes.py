@@ -45,10 +45,13 @@ def file_sha256(path: Path) -> str:
 
 
 @lru_cache(maxsize=8)
-def _read_regime_cache(snapshot: Path, snapshot_version: tuple[int, int], sidecar_version: tuple[int, int]) -> dict[str, str]:
+def _read_regime_cache(snapshot: Path, snapshot_hash: str, sidecar_hash: str) -> dict[str, str]:
     try:
-        raw = json.loads(snapshot_regime_cache_path(snapshot).read_text(encoding="utf-8"))
-        if raw.get("version") == REGIME_CACHE_VERSION and raw.get("snapshotSha256") == file_sha256(snapshot):
+        content = snapshot_regime_cache_path(snapshot).read_bytes()
+        if sha256(content).hexdigest() != sidecar_hash:
+            return {}
+        raw = json.loads(content)
+        if raw.get("version") == REGIME_CACHE_VERSION and raw.get("snapshotSha256") == snapshot_hash:
             return {key: state for key, state in raw["labels"].items() if state in STATES}
     except (OSError, ValueError, TypeError, AttributeError, KeyError):
         pass
@@ -59,10 +62,8 @@ def _cached_labels() -> dict[str, str]:
     default = Path(__file__).resolve().parents[3] / "data" / "demo-snapshot.json.gz"
     snapshot = Path(os.getenv("LATTICE_SNAPSHOT_PATH") or default)
     try:
-        source = snapshot.stat()
-        sidecar = snapshot_regime_cache_path(snapshot).stat()
-        return _read_regime_cache(snapshot, (source.st_mtime_ns, source.st_size),
-                                  (sidecar.st_mtime_ns, sidecar.st_size))
+        sidecar_hash = file_sha256(snapshot_regime_cache_path(snapshot))
+        return _read_regime_cache(snapshot, file_sha256(snapshot), sidecar_hash)
     except OSError:
         return {}
 
