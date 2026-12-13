@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StudyResult } from '@contracts';
-import { byEvidence, cellKey, correctionSummary, closest, regimeMapAssets, regimeMapCsv, regimeMapTable, quadrant, significanceNote, significant, type RegimeMapPoint } from './regimeMap';
+import { byEvidence, cellKey, correctionSummary, linkLabel, regimeMapAssets, regimeMapCsv, regimeMapTable, significanceNote, significant, type RegimeMapPoint } from './regimeMap';
 
 const result = {
   params: { driver: 'us10y_real', series: 'btc,sol' },
@@ -38,9 +38,13 @@ describe('regime map', () => {
     expect(regimeMapAssets(result)).toEqual(['btc', 'sol']);
   });
 
-  it('labels quadrants against fixed lines and flags significance at q < 0.05', () => {
-    expect(quadrant(0.8, -0.4)).toEqual({ key: 'br', label: 'Moves with BTC · falls as real yields rise' });
-    expect(quadrant(0.2, 0.1, 'the dollar')).toEqual({ key: 'tl', label: 'Own path · rises with the dollar' });
+  it('names a direction only when the β survives correction, and flags significance at q < 0.05', () => {
+    const b = (value: number, q: number | null) => ({ value, lo: null, hi: null, p: 0.01, q });
+    expect(linkLabel(b(-0.4, 0.01))).toBe('falls as real yields rise');
+    expect(linkLabel(b(0.1, 0.001), 'the dollar')).toBe('rises with the dollar');
+    expect(linkLabel(b(0.9, 0.2))).toBe('no clear link');
+    expect(linkLabel(b(0.9, null))).toBe('no clear link');
+    expect(linkLabel(null)).toBeNull();
     expect(significant({ value: 1, lo: null, hi: null, p: 0.01, q: 0.049 })).toBe(true);
     expect(significant({ value: 1, lo: null, hi: null, p: 0.01, q: 0.05 })).toBe(false);
     expect(significant(null)).toBe(false);
@@ -55,10 +59,9 @@ describe('regime map', () => {
     beta: { value: beta, lo: null, hi: null, p: null, q },
   });
 
-  it('orders by evidence, finds the closest profiles and exports what the table shows', () => {
+  it('orders by evidence and exports what the table shows', () => {
     const pts = [pt('a', 0.9, -0.5, 0.2), pt('b', 0.85, -0.45, 0.001), pt('c', 0.1, 0.3, null), pt('d', 0.8, -0.6, 0.04)];
     expect([...pts].sort(byEvidence).map((p) => p.id)).toEqual(['b', 'd', 'a', 'c']);
-    expect(closest(pts, 'a', { x: 1, y: 1 }, 2).map((p) => p.id)).toEqual(['b', 'd']);
     const csv = regimeMapCsv([pts[1]], 'us10y_real', 60).split('\n');
     expect(csv[0]).toBe('asset,class,correlation_to_btc_60,corr_lo,corr_hi,beta_to_us10y_real_60,beta_lo,beta_hi,beta_p,beta_q');
     expect(csv[1]).toBe('B,Crypto major,0.85,,,-0.45,,,,0.001');

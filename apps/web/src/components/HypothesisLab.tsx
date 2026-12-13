@@ -1,198 +1,230 @@
 'use client';
 
-// Hypothesis lab (HL-04, HL-06), after the "Hypothesis" design: claim, parsed spec as editable chips, test battery,
-// lead-lag profile, overall verdict, what would change it, and actions.
+// Hypothesis lab (HL-04, HL-06): an explicit test builder (cause, effect, timing, direction, sample, significance;
+// nothing is read from free text), an optional note kept with the run, then the API's test battery, lead-lag
+// profile, overall verdict, what would change it, and actions.
 import { feedLabel } from '@/lib/provenance';
-import { provenanceTitle } from '@/lib/freshness';
+import { provenanceTitle, worstFreshness } from '@/lib/freshness';
 import type { HypothesisResult, HypothesisSpec, Instrument, StudyResult } from '@contracts';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, describeError } from '@/lib/api';
+import { api, describeError } from '@/lib/api';
 import { fmtNum, fmtP, verdictInfo } from '@/lib/format';
+import { evidence, FREQ_LABEL, hypothesisPython, plainApiText, leadLagModel, TRANSFORM_LABEL, workspaceRefs } from '@/lib/hypothesis';
 import {
-  CAUSE_TRANSFORMS,
-  DIRECTION_LABEL,
-  DIRECTIONS,
-  EFFECT_TRANSFORMS,
-  evidence,
-  FREQ_LABEL,
-  FREQS,
-  hypothesisPython,
+  ALPHAS,
+  builderFromParams,
+  builderProblems,
+  buildSpec,
+  DIRECTION_OPTIONS,
+  builderFromSpec,
   labHref,
-  plainApiText,
-  leadLagModel,
-  specChips,
-  TRANSFORM_LABEL,
-  workspaceRefs,
-  type ChipKey,
-} from '@/lib/hypothesis';
+  SAMPLE_FREQS,
+  TIMINGS,
+  timingAllowed,
+  type LabBuilder,
+} from '@/lib/labSpec';
+import { WEEKEND_MODEL } from '@/lib/modelFit';
 import { headline, sourceName } from '@/lib/inspector';
 import { buildRegistry } from '@/lib/registry';
 import { isoToSec } from '@/lib/time';
 import { parseWorkspace, storageKey, workspaceReducer, type WorkspaceDoc } from '@/lib/workspace';
-import { initialWorkspace, workspaceHref } from '@/lib/workspaces';
+import { DEFAULT_WEEKEND_ASSET, initialWorkspace, workspaceHref } from '@/lib/workspaces';
 import { Inspector, type Layer } from './Inspector';
 import { LeadLagChart } from './LeadLagChart';
 import { useReportProvenance } from './ProvenanceProvider';
 import { BlinkCard } from './BlinkShare';
 import { State } from './State';
-import { VerdictBadge, StaleTag } from './StudyResultView';
+import { VerdictBadge } from './StudyResultView';
 import { useWorkspaceList } from './WorkspaceSwitcher';
-
-const DEFAULT_CLAIM = 'Weekend trading in tokenized NVDA predicts Monday’s open';
-/** Claims the API's parser accepts: a weekend-open claim, a prediction, a correlation. */
-const EXAMPLES = ['Bitcoin predicts Solana', '10-year TIPS yield predicts Bitcoin', DEFAULT_CLAIM];
 
 type Run =
   | { status: 'idle' }
-  | { status: 'parsing' }
   | { status: 'running'; spec: HypothesisSpec }
-  | { status: 'ok'; spec: HypothesisSpec; result: HypothesisResult }
-  | { status: 'error'; stage: 'parse' | 'run'; error: string; spec?: HypothesisSpec; unsupported?: boolean };
+  | { status: 'ok'; spec: HypothesisSpec; result: HypothesisResult; note: string }
+  | { status: 'error'; error: string; spec: HypothesisSpec };
+
+const noteKey = (resultId: string) => `lattice.labNote.${resultId}`;
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** Series the lab can test: those with a price, yield or level the API serves daily. */
+const TESTABLE = new Set(['crypto', 'solana_token', 'tokenized_stock', 'tokenized_commodity', 'rate', 'liquidity', 'fx']);
 
 export function HypothesisLab() {
   const params = useSearchParams();
   const router = useRouter();
-  const initial = params.get('claim');
-  const [claim, setClaim] = useState(initial ?? DEFAULT_CLAIM);
-  const [spec, setSpec] = useState<HypothesisSpec | null>(null);
-  /** The claim the current spec was parsed from: when the box still says this, Re-test keeps chip edits. */
-  const [parsedFrom, setParsedFrom] = useState<string | null>(null);
-  const [edited, setEdited] = useState(false);
-  const [run, setRun] = useState<Run>({ status: 'idle' });
   const [instruments, setInstruments] = useState<Instrument[]>([]);
-  const [editing, setEditing] = useState<ChipKey | null>(null);
+  const [asOf, setAsOf] = useState<string | null>(null);
+  const defaults = useMemo<LabBuilder>(() => {
+    const to = asOf ?? today();
+    return { cause: DEFAULT_WEEKEND_ASSET, effect: '', timing: 'weekend', direction: 'either', freq: '1w', from: WEEKEND_MODEL.from.slice(0, 10), to, alpha: 0.05 };
+  }, [asOf]);
+  const [b, setB] = useState<LabBuilder | null>(null);
+  const [note, setNote] = useState('');
+  const [run, setRun] = useState<Run>({ status: 'idle' });
   const [inspect, setInspect] = useState<number | null>(null);
   const [layer, setLayer] = useState<Layer>('glance');
   const seq = useRef(0);
 
   useEffect(() => {
     api.instruments().then(setInstruments).catch(() => setInstruments([]));
+    api
+      .health()
+      .then((h) => setAsOf(h.snapshotAt ? h.snapshotAt.slice(0, 10) : today()))
+      .catch(() => setAsOf(today()));
   }, []);
+  // The controls start from the link's settings, else the defaults, once the data date is known.
+  useEffect(() => {
+    if (b || !asOf) return;
+    setB(builderFromParams(params, defaults));
+  }, [asOf, b, defaults, params]);
+  const series = useMemo(() => instruments.filter((i) => TESTABLE.has(i.assetClass)), [instruments]);
   const symbol = useCallback((id: string) => instruments.find((i) => i.id === id)?.symbol ?? id, [instruments]);
+  const set = (patch: Partial<LabBuilder>) => setB((cur) => (cur ? { ...cur, ...patch } : cur));
+  const problems = b && instruments.length ? builderProblems(b, instruments) : ['Loading the series…'];
 
-  const runSpec = useCallback(async (s: HypothesisSpec) => {
+  const runSpec = useCallback(async (s: HypothesisSpec, n0: string) => {
     const n = ++seq.current;
     setInspect(null);
     setRun({ status: 'running', spec: s });
     try {
-      const result = await api.runHypothesis(s);
+      const result = await api.runHypothesis(s, 'lab');
       if (n !== seq.current) return;
-      // The chips describe the spec the API tested, as it echoes it back (it normalises the sample's timestamps).
-      setSpec(result.spec);
-      setRun({ status: 'ok', spec: result.spec, result });
+      // The note is the user's own words: kept with this result, never sent for interpretation.
+      try {
+        if (n0.trim()) window.localStorage.setItem(noteKey(result.id), n0.trim());
+      } catch {
+        /* storage refused: the note still shows for this session */
+      }
+      setRun({ status: 'ok', spec: result.spec, result, note: n0.trim() });
     } catch (e) {
-      if (n === seq.current) setRun({ status: 'error', stage: 'run', error: describeError(e), spec: s });
+      if (n === seq.current) setRun({ status: 'error', error: describeError(e), spec: s });
     }
   }, []);
 
-  const parseAndRun = useCallback(
-    async (text: string) => {
-      const c = text.trim();
-      if (!c) return;
-      const n = ++seq.current;
-      setRun({ status: 'parsing' });
-      setEditing(null);
-      try {
-        const s = await api.parseHypothesis(c);
-        if (n !== seq.current) return;
-        setSpec(s);
-        setParsedFrom(c);
-        setEdited(false);
-        void runSpec(s);
-      } catch (e) {
-        if (n === seq.current) setRun({ status: 'error', stage: 'parse', error: describeError(e), unsupported: e instanceof ApiError && e.status === 400 });
-      }
-    },
-    [runSpec],
-  );
-
-  // A link with ?claim= runs it straight away.
-  const ran = useRef(false);
-  useEffect(() => {
-    if (initial && !ran.current) {
-      ran.current = true;
-      void parseAndRun(initial);
-    }
-  }, [initial, parseAndRun]);
-
   const submit = () => {
-    const c = claim.trim();
-    if (!c) return;
-    router.replace(labHref(c), { scroll: false });
-    if (spec && parsedFrom === c && edited) void runSpec(spec);
-    else void parseAndRun(c);
+    if (!b || problems.length) return;
+    router.replace(labHref(b), { scroll: false });
+    void runSpec(buildSpec(b, instruments), note);
   };
 
   const result = run.status === 'ok' ? run.result : null;
   const groups = useMemo(() => result?.tests.map((t) => ({ usedBy: `Lab · ${testName(t)}`, provenance: t.provenance })) ?? [], [result]);
   const provenance = useMemo(() => groups.flatMap((g) => g.provenance), [groups]);
+  const stale = useMemo(() => (provenance.length ? worstFreshness(provenance) : null), [provenance]);
   useReportProvenance('lab', groups);
-  const busy = run.status === 'parsing' || run.status === 'running';
+  const busy = run.status === 'running';
+  const cause = instruments.find((i) => i.id === b?.cause);
+  const weekend = b?.timing === 'weekend';
 
   return (
     <div className="lab">
-      <section className="lab-card lab-claim" aria-label="Claim">
-        <label htmlFor="claim" className="lab-label">
-          State your hypothesis in plain words
-        </label>
+      <section className="lab-card lab-claim" aria-label="Test builder">
+        <div className="lab-head">
+          <h2>Build a test</h2>
+          <span className="muted small">every setting is explicit; nothing is read from the note</span>
+        </div>
         <form
-          className="lab-claim-row"
+          className="lab-builder"
           onSubmit={(e) => {
             e.preventDefault();
             submit();
           }}
         >
-          <input id="claim" value={claim} onChange={(e) => setClaim(e.target.value)} placeholder={DEFAULT_CLAIM} maxLength={300} autoComplete="off" />
-          <button type="submit" className="btn-run" disabled={busy || !claim.trim()}>
-            {busy ? 'Testing…' : spec && parsedFrom === claim.trim() && edited ? 'Re-test' : 'Run tests'}
+          <label>
+            <span>Cause</span>
+            <select name="cause" value={b?.cause ?? ''} onChange={(e) => set({ cause: e.target.value })} disabled={!b || !series.length}>
+              {!series.length && <option value="">Loading…</option>}
+              {series.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.symbol} · {i.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Effect</span>
+            <select name="effect" value={weekend ? (b?.cause ?? '') : (b?.effect ?? '')} onChange={(e) => set({ effect: e.target.value })} disabled={!b || weekend || !series.length}>
+              <option value="">Pick a series</option>
+              {series.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.symbol} · {i.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Timing</span>
+            <select name="timing" value={b?.timing ?? 'same'} onChange={(e) => set({ timing: e.target.value as LabBuilder['timing'] })} disabled={!b}>
+              {TIMINGS.map((t) => (
+                <option key={t.id} value={t.id} disabled={!timingAllowed(t.id, cause)}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Direction</span>
+            <select name="direction" value={b?.direction ?? 'either'} onChange={(e) => set({ direction: e.target.value as LabBuilder['direction'] })} disabled={!b}>
+              {DIRECTION_OPTIONS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Sample from</span>
+            <input name="from" type="date" value={b?.from ?? ''} max={b?.to} onChange={(e) => set({ from: e.target.value })} disabled={!b} />
+          </label>
+          <label>
+            <span>to</span>
+            <input name="to" type="date" value={b?.to ?? ''} min={b?.from} max={asOf ?? undefined} onChange={(e) => set({ to: e.target.value })} disabled={!b} />
+          </label>
+          <label>
+            <span>Frequency</span>
+            <select name="freq" value={weekend ? '1w' : (b?.freq ?? '1d')} onChange={(e) => set({ freq: e.target.value as LabBuilder['freq'] })} disabled={!b || weekend}>
+              {SAMPLE_FREQS.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Significance</span>
+            <select name="alpha" value={String(b?.alpha ?? 0.05)} onChange={(e) => set({ alpha: Number(e.target.value) })} disabled={!b}>
+              {ALPHAS.map((a) => (
+                <option key={a} value={String(a)}>
+                  {fmtNum(a * 100, 0)}%, FDR-adjusted
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="lab-note">
+            <span>Hypothesis note (optional)</span>
+            <input name="note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} autoComplete="off" placeholder="Your own words, saved with the run" />
+          </label>
+          <button type="submit" className="btn-run" disabled={busy || problems.length > 0}>
+            {busy ? 'Testing…' : 'Run tests'}
           </button>
         </form>
-        {spec && (
-          <SpecChips
-            spec={spec}
-            instruments={instruments}
-            symbol={symbol}
-            editing={editing}
-            onEdit={setEditing}
-            onChange={(s) => {
-              setSpec(s);
-              setEdited(true);
-            }}
-          />
+        {b && instruments.length > 0 && problems.length > 0 && <div className="dim small">{problems.join(' ')}</div>}
+        {b && b.timing !== 'same' && b.timing !== 'weekend' && b.freq && (
+          <div className="dim small">
+            {b.timing === 'leads' ? 'The lag is chosen by the test from the data; the lead–lag profile shows each lag.' : 'Levels are tested for a shared long-run trend.'}
+          </div>
         )}
-        {edited && run.status !== 'running' && <div className="dim small">Changed. Press Re-test to run the battery with these settings.</div>}
       </section>
 
       {run.status === 'idle' && (
-        <State kind="empty" title="Type a claim and press Run tests">
-          Lattice turns it into a testable spec, runs a battery chosen for that kind of claim, and gives one verdict with everything behind it.
+        <State kind="empty" title="Set the test and press Run tests">
+          The API runs the battery for that timing and gives one verdict with everything behind it.
         </State>
       )}
-      {run.status === 'parsing' && <State kind="loading" title="Reading the claim…" />}
       {run.status === 'running' && <State kind="loading" title="Running the test battery…" />}
       {run.status === 'error' && (
-        <State
-          kind="error"
-          title={run.stage === 'parse' ? 'The claim could not be read' : 'The tests could not be run'}
-          error={run.error}
-          action={run.unsupported ? undefined : { label: 'Retry', onClick: () => (run.stage === 'run' && run.spec ? void runSpec(run.spec) : void parseAndRun(claim)) }}
-        >
-          {run.unsupported && (
-            <>
-              Claims it can test name two known series and a link, for example{' '}
-              {EXAMPLES.map((x, i) => (
-                <span key={x}>
-                  {i > 0 && ', '}
-                  <button type="button" className="wb-link" onClick={() => { setClaim(x); router.replace(labHref(x), { scroll: false }); void parseAndRun(x); }}>
-                    &ldquo;{x}&rdquo;
-                  </button>
-                </span>
-              ))}
-              .
-            </>
-          )}
-        </State>
+        <State kind="error" title="The tests could not be run" error={run.error} action={{ label: 'Retry', onClick: () => void runSpec(run.spec, note) }} />
       )}
 
       {result && (
@@ -201,9 +233,19 @@ export function HypothesisLab() {
             <div className="lab-head">
               <h2>Test battery</h2>
               <span className="muted">
-                {result.total} tests · {FREQ_LABEL[result.spec.sample.freq] ?? result.spec.sample.freq}
+                {result.total} tests · {FREQ_LABEL[result.spec.sample.freq] ?? result.spec.sample.freq} · {result.spec.claim}
               </span>
             </div>
+            {run.status === 'ok' && run.note && (
+              <p className="lab-note-line">
+                <span className="dim">Your note:</span> {run.note}
+              </p>
+            )}
+            {stale?.status === 'stale' && (
+              <p className="lab-stale small" role="status">
+                <span className="stale-tag">stale</span> {stale.reason}
+              </p>
+            )}
             {evidence(result).mismatch && <div className="lab-warn small pad">{evidence(result).mismatch}</div>}
             <div className="lab-tests" role="table" aria-label="Tests">
               <div className="lab-test lab-test-head" role="row">
@@ -261,7 +303,7 @@ export function HypothesisLab() {
                   <p className="muted small">The API listed nothing that would change it.</p>
                 )}
               </section>
-              <Actions result={result} spec={run.status === 'ok' ? run.spec : result.spec} onRetest={() => void runSpec(spec ?? result.spec)} busy={busy} />
+              <Actions result={result} note={run.status === 'ok' ? run.note : ''} onRetest={() => void runSpec(result.spec, note)} busy={busy} />
               <div className="lab-prov dim small">
                 {provenance.length
                   ? [...new Set(provenance.map((p) => `${sourceName(p)} · ${feedLabel(p)}`))].join(' · ')
@@ -302,7 +344,6 @@ function TestLine({ t, active, onInspect }: { t: StudyResult; active: boolean; o
       </span>
       <span role="cell" className="mono small" title={provenanceTitle(t.provenance)}>
         {res}
-        <StaleTag provenance={t.provenance} />
       </span>
       <span role="cell" className="right lab-test-verdict">
         <VerdictBadge verdict={t.verdict ?? (t.payload.kind === 'test' ? t.payload.verdict : undefined)} />
@@ -334,7 +375,8 @@ function VerdictCard({ result }: { result: HypothesisResult }) {
 
 // ---------- actions (HL-06) ----------
 
-function Actions({ result, spec, onRetest, busy }: { result: HypothesisResult; spec: HypothesisSpec; onRetest: () => void; busy: boolean }) {
+function Actions({ result, note, onRetest, busy }: { result: HypothesisResult; note: string; onRetest: () => void; busy: boolean }) {
+  const spec = result.spec;
   const workspaces = useWorkspaceList();
   const router = useRouter();
   const [target, setTarget] = useState('macro');
@@ -392,10 +434,10 @@ function Actions({ result, spec, onRetest, busy }: { result: HypothesisResult; s
         Re-test now
         <span className="small">runs the battery again with the current settings</span>
       </button>
-      <button type="button" className="lab-action" onClick={() => void copy(hypothesisPython(result), 'Copied the full analysis as Python.')}>
+      <button type="button" className="lab-action" onClick={() => void copy((note ? `# Note: ${note.replace(/\n/g, ' ')}\n` : '') + hypothesisPython(result), 'Copied the full analysis as Python.')}>
         Copy the full analysis as Python
       </button>
-      <button type="button" className="lab-action" onClick={() => void copy(window.location.origin + labHref(spec.claim), 'Copied a link that reruns this claim.')}>
+      <button type="button" className="lab-action" onClick={() => void copy(window.location.origin + labHref(builderFromSpec(spec)), 'Copied a link that opens this test.')}>
         Copy a link to this test
       </button>
       <div className="lab-blink">
@@ -410,183 +452,5 @@ function Actions({ result, spec, onRetest, busy }: { result: HypothesisResult; s
         {msg?.text ?? ''}
       </div>
     </section>
-  );
-}
-
-// ---------- editable spec chips ----------
-
-function SpecChips({
-  spec,
-  instruments,
-  symbol,
-  editing,
-  onEdit,
-  onChange,
-}: {
-  spec: HypothesisSpec;
-  instruments: Instrument[];
-  symbol: (id: string) => string;
-  editing: ChipKey | null;
-  onEdit: (k: ChipKey | null) => void;
-  onChange: (s: HypothesisSpec) => void;
-}) {
-  const chips = specChips(spec, symbol);
-  return (
-    <div className="lab-chips">
-      <span className="dim small">Understood as</span>
-      {chips.map((c) => (
-        <span key={c.key} className="chip-wrap">
-          <button
-            type="button"
-            className="spec-chip"
-            aria-expanded={editing === c.key}
-            aria-haspopup="dialog"
-            onClick={() => onEdit(editing === c.key ? null : c.key)}
-          >
-            <span className="dim">{c.label}</span> {c.value}
-          </button>
-          {editing === c.key && (
-            <ChipEditor k={c.key} spec={spec} instruments={instruments} onChange={onChange} onClose={() => onEdit(null)} />
-          )}
-        </span>
-      ))}
-      <span className="dim small">· click any to change</span>
-    </div>
-  );
-}
-
-function ChipEditor({
-  k,
-  spec,
-  instruments,
-  onChange,
-  onClose,
-}: {
-  k: ChipKey;
-  spec: HypothesisSpec;
-  instruments: Instrument[];
-  onChange: (s: HypothesisSpec) => void;
-  onClose: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('select, input')?.focus();
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.parentElement?.contains(e.target as Node)) onClose();
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [onClose]);
-  const inst = (value: string, set: (id: string) => void, label: string) => (
-    <label>
-      {label}
-      <select name="instrument" value={value} onChange={(e) => set(e.target.value)}>
-        {!instruments.some((i) => i.id === value) && <option value={value}>{value}</option>}
-        {instruments.map((i) => (
-          <option key={i.id} value={i.id}>
-            {i.symbol}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-  const day = (iso: string) => iso.slice(0, 10);
-  return (
-    <div
-      ref={ref}
-      className="chip-editor"
-      role="dialog"
-      aria-label="Change"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' || e.key === 'Enter') {
-          e.preventDefault();
-          onClose();
-        }
-      }}
-    >
-      {k === 'cause' && (
-        <>
-          {inst(spec.cause.instrumentId, (id) => onChange({ ...spec, cause: { ...spec.cause, instrumentId: id } }), 'Instrument')}
-          <label>
-            Transform
-            <select name="causeTransform" value={spec.cause.transform} onChange={(e) => onChange({ ...spec, cause: { ...spec.cause, transform: e.target.value as HypothesisSpec['cause']['transform'] } })}>
-              {CAUSE_TRANSFORMS.map((t) => (
-                <option key={t} value={t}>
-                  {TRANSFORM_LABEL[t]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </>
-      )}
-      {k === 'effect' && (
-        <>
-          {inst(spec.effect.instrumentId, (id) => onChange({ ...spec, effect: { ...spec.effect, instrumentId: id } }), 'Instrument')}
-          <label>
-            Transform
-            <select name="effectTransform" value={spec.effect.transform} onChange={(e) => onChange({ ...spec, effect: { ...spec.effect, transform: e.target.value as HypothesisSpec['effect']['transform'] } })}>
-              {EFFECT_TRANSFORMS.map((t) => (
-                <option key={t} value={t}>
-                  {TRANSFORM_LABEL[t]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Horizon
-            <input name="horizon" value={spec.effect.horizon ?? ''} maxLength={40} onChange={(e) => onChange({ ...spec, effect: { ...spec.effect, horizon: e.target.value } })} />
-          </label>
-        </>
-      )}
-      {k === 'direction' && (
-        <label>
-          Direction
-          <select name="direction" value={spec.direction} onChange={(e) => onChange({ ...spec, direction: e.target.value as HypothesisSpec['direction'] })}>
-            {DIRECTIONS.map((d) => (
-              <option key={d} value={d}>
-                {DIRECTION_LABEL[d]}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {k === 'sample' && (
-        <>
-          <label>
-            From
-            <input name="sampleFrom" type="date" value={day(spec.sample.from)} max={day(spec.sample.to)} onChange={(e) => e.target.value && onChange({ ...spec, sample: { ...spec.sample, from: `${e.target.value}T00:00:00Z` } })} />
-          </label>
-          <label>
-            To
-            <input name="sampleTo" type="date" value={day(spec.sample.to)} min={day(spec.sample.from)} onChange={(e) => e.target.value && onChange({ ...spec, sample: { ...spec.sample, to: `${e.target.value}T00:00:00Z` } })} />
-          </label>
-          <label>
-            Frequency
-            <select name="sampleFreq" value={spec.sample.freq} onChange={(e) => onChange({ ...spec, sample: { ...spec.sample, freq: e.target.value as HypothesisSpec['sample']['freq'] } })}>
-              {FREQS.map((f) => (
-                <option key={f} value={f}>
-                  {FREQ_LABEL[f]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </>
-      )}
-      {k === 'alpha' && (
-        <label>
-          Significance
-          <select name="alpha" value={String(spec.alpha)} onChange={(e) => onChange({ ...spec, alpha: Number(e.target.value) })}>
-            {[0.01, 0.05, 0.1].map((a) => (
-              <option key={a} value={a}>
-                {a * 100}%, FDR-adjusted
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <button type="button" className="btn-ghost" onClick={onClose}>
-        Done
-      </button>
-    </div>
   );
 }

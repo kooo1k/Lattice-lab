@@ -1,9 +1,7 @@
 // Hypothesis lab (HL-04, HL-06): the parsed spec as editable chips, the lead-lag profile, the verdict and the
 // actions. Pure, for tests. Nothing is computed: the API returns the correlations, band and verdicts.
 import type { Freq, HypothesisResult, HypothesisSpec, LensPayload, StudyResult } from '@contracts';
-import { fmtNum } from './format';
 import { pythonWithContext } from './inspector';
-import { formatDay } from './time';
 import { studyKey, type StudyRef } from './workspace';
 
 export const CAUSE_TRANSFORMS = ['level', 'diff', 'return', 'weekend_return'] as const;
@@ -21,25 +19,6 @@ export const TRANSFORM_LABEL: Record<string, string> = {
 export const DIRECTION_LABEL: Record<HypothesisSpec['direction'], string> = { same: 'Same sign', opposite: 'Opposite sign', any: 'Either sign' };
 export const FREQ_LABEL: Record<Freq, string> = { '1h': 'hourly', '1d': 'daily', '1w': 'weekly' };
 const LAG_UNIT: Record<Freq, [string, string]> = { '1h': ['hour', 'hours'], '1d': ['day', 'days'], '1w': ['week', 'weeks'] };
-
-export type ChipKey = 'cause' | 'effect' | 'direction' | 'sample' | 'alpha';
-export interface Chip {
-  key: ChipKey;
-  label: string;
-  value: string;
-}
-
-/** "Understood as" chips, in the design's order. */
-export function specChips(spec: HypothesisSpec, symbol: (id: string) => string): Chip[] {
-  const horizon = spec.effect.horizon ? `, ${spec.effect.horizon}` : '';
-  return [
-    { key: 'cause', label: 'Cause', value: `${symbol(spec.cause.instrumentId)}, ${TRANSFORM_LABEL[spec.cause.transform] ?? spec.cause.transform}` },
-    { key: 'effect', label: 'Effect', value: `${symbol(spec.effect.instrumentId)}, ${TRANSFORM_LABEL[spec.effect.transform] ?? spec.effect.transform}${horizon}` },
-    { key: 'direction', label: 'Direction', value: DIRECTION_LABEL[spec.direction] ?? spec.direction },
-    { key: 'sample', label: 'Sample', value: `${formatDay(spec.sample.from)} → ${formatDay(spec.sample.to)}, ${FREQ_LABEL[spec.sample.freq] ?? spec.sample.freq}` },
-    { key: 'alpha', label: 'Significance', value: `${fmtNum(spec.alpha * 100, 0)}%, FDR-adjusted` },
-  ];
-}
 
 export function lagUnit(freq: Freq, n = 2): string {
   const [one, many] = LAG_UNIT[freq] ?? ['step', 'steps'];
@@ -132,11 +111,6 @@ function placementOf(t: StudyResult): StudyRef['placement'] | null {
     default:
       return null;
   }
-}
-
-/** The lab URL that reruns this claim. */
-export function labHref(claim: string): string {
-  return `/lab?claim=${encodeURIComponent(claim)}`;
 }
 
 /**

@@ -15,7 +15,19 @@ import { ReproKeyRun } from './ReproKey';
 import { State } from './State';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
-/** The API's derived weekend series, which are not in the instrument catalogue. */
+/** An ⓘ button whose explanation shows on hover or focus. */
+function InfoTip({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="info-tip">
+      <button type="button" aria-label={label} className="info-tip-btn">
+        ⓘ
+      </button>
+      <span role="tooltip" className="info-tip-body">
+        {children}
+      </span>
+    </span>
+  );
+}
 
 type Load<T> = { status: 'loading' } | { status: 'ok'; value: T } | { status: 'error'; error: string };
 
@@ -46,7 +58,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
   const studyName = (id: string) => (defs.status === 'ok' ? defs.value.find((d) => d.id === id)?.name : null) ?? id.replace(/_/g, ' ');
   const nameOf = (id: string) => (insts.status === 'ok' ? insts.value.find((i) => i.id === id)?.name : null) ?? DERIVED_NAMES[id] ?? id;
   const data = ledger.status === 'ok' ? ledger.value : null;
-  const survive = useMemo(() => (data ? Math.min(survivors(data.runs), data.testCount) : 0), [data]);
+  const survive = useMemo(() => (data ? survivors(data.runs) : 0), [data]);
   const tests = useMemo(() => (data ? latestTests(data.runs).length : 0), [data]);
   const wsName = list.find((w) => w.id === ws)?.name ?? ws;
 
@@ -75,12 +87,12 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
         <>
           <section className="card ledger-summary" aria-label="Summary">
             <p className="ledger-headline" data-testid="ledger-summary">
-              <b>{data.testCount}</b> {data.testCount === 1 ? 'test' : 'tests'} run · <b>{survive}</b> {survive === 1 ? 'survives' : 'survive'} correction
-            </p>
-            <p className="dim small">
-              {wsName}: {data.runs.length} recorded {data.runs.length === 1 ? 'run' : 'runs'}
-              {tests ? `, ${tests} distinct ${tests === 1 ? 'test' : 'tests'} with a p-value` : ''}. Workspace q is the false-discovery-rate correction of each test&rsquo;s p across
-              all {data.testCount} tests; a test survives when q is below {ALPHA}.
+              <b>{tests}</b> {tests === 1 ? 'test' : 'tests'} · <b>{survive}</b> {survive === 1 ? 'survives' : 'survive'} correction
+              <InfoTip label="How these are counted">
+                A test is one study on one set of parameters and data; re-runs of it count once. {wsName} has {data.runs.length} recorded{' '}
+                {data.runs.length === 1 ? 'run' : 'runs'} of {tests} distinct {tests === 1 ? 'test' : 'tests'} with a p-value. q is each test&rsquo;s p corrected for the false
+                discovery rate across every test in the workspace ({data.testCount} counted by the API); a test survives when q is below {ALPHA}.
+              </InfoTip>
             </p>
           </section>
 

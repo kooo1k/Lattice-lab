@@ -54,7 +54,7 @@ export function useRegimeMap(driver: string): RegimeMapData {
     let alive = true;
     setRun({ status: 'loading' });
     api
-      .runStudy({ studyId: 'compass', params: { driver }, range: rangeEnding(asOf, REGIME_MAP_HISTORY_DAYS) })
+      .runStudy({ studyId: 'compass', params: { driver }, range: rangeEnding(asOf, REGIME_MAP_HISTORY_DAYS), workspaceId: 'regime-map' })
       .then((result) => {
         cache.set(driver, result);
         if (alive) setRun({ status: 'ok', result });
