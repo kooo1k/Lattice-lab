@@ -1,41 +1,48 @@
 // Backtest page (v4): the requests behind it and the plain-words reading of what the API returns. Nothing here
 // estimates anything; it names, orders and labels the signal_backtest and execution_cost results.
 import type { StudyResult } from '@contracts';
-import type { RunRequest } from './api';
-import { WEEKEND_MODEL } from './modelFit';
+import type { RunRequest, WeekendAsset } from './api';
+import { WEEKEND_MODEL, weekendModel } from './modelFit';
 
-export interface BacktestPool {
-  address: string;
-  label: string;
-  /** What the pool trades, for the strategy sentence. */
+/** The weekend strategy for one tokenized stock, named and pooled from the API's asset list (GET /weekend/assets). */
+export interface StrategySpec {
   asset: string;
+  symbol: string;
+  y: string;
+  x: string;
+  yLabel: string;
+  xLabel: string;
+  pool: string | null;
+  poolLabel: string | null;
+  /** Why there is no pool to trade, in the API's words ("no on-chain pool"). */
+  poolUnavailableReason: string | null;
+  from: string;
 }
 
-/** The traded pools the API records. NVDAx / USDC carries the weekend strategy; SOL / USDC is the cost comparison. */
-export const BACKTEST_POOLS: readonly BacktestPool[] = [
-  { address: '49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6', label: 'NVDAx / USDC · Raydium (CLMM)', asset: 'NVDAx' },
-  { address: 'Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE', label: 'SOL / USDC · Orca', asset: 'SOL' },
-];
-
-export const STRATEGY = {
-  name: 'Weekend gap strategy',
-  y: WEEKEND_MODEL.y,
-  x: 'nvdax_weekend_move',
-  pool: BACKTEST_POOLS[0].address,
-  from: WEEKEND_MODEL.from,
-  /** In plain words, as the API's backtest runs it (signal_backtest, weekly cadence). */
-  words:
-    'Each Monday at 08:00 ET, forecast the move from the last pre-open NVDAx price to the Monday open, using a regression fitted only on earlier weekends. If the forecast is positive, buy NVDAx in its Solana pool at the next observed price and sell at the Monday open; otherwise stay in cash. Every trade pays a cost at entry and at exit; which cost is stated with the result.',
-};
+export function strategyFor(a: WeekendAsset): StrategySpec {
+  const m = weekendModel(a.asset, { symbol: a.symbol, underlying: a.underlying });
+  return {
+    asset: a.asset,
+    symbol: a.symbol,
+    y: m.y,
+    x: `${a.asset}_weekend_move`,
+    yLabel: m.yLabel,
+    xLabel: m.terms[0].label ?? a.symbol,
+    pool: a.poolAddress ?? null,
+    poolLabel: a.poolLabel ?? null,
+    poolUnavailableReason: a.poolAddress ? null : (a.poolUnavailableReason ?? 'no on-chain pool'),
+    from: WEEKEND_MODEL.from,
+  };
+}
 
 const iso = (sec: number) => new Date(sec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-export function backtestRequest(now = Date.now()): RunRequest {
+export function backtestRequest(spec: Pick<StrategySpec, 'y' | 'x' | 'pool' | 'from'>, now = Date.now()): RunRequest {
   const day = Math.floor(now / 86_400_000) * 86_400;
   return {
     studyId: 'signal_backtest',
-    params: { y: STRATEGY.y, x: STRATEGY.x, pool: STRATEGY.pool },
-    range: { from: STRATEGY.from, to: iso(day) },
+    params: { y: spec.y, x: spec.x, pool: spec.pool },
+    range: { from: spec.from, to: iso(day) },
     workspaceId: 'weekend',
   };
 }
@@ -97,6 +104,66 @@ export interface BacktestData {
   /** Before and after the weekend model's detected break. */
   breakSplit: BreakSplit | null;
   evidenceNote: EvidenceNote | null;
+  /** The run at two cost levels: the pool fee only, and the fee plus the 95% impact bound (the headline figures). */
+  costRange: CostRange | null;
+  /** Trade size and starting equity, from the run's parameters. */
+  exposure: { notionalUsd: number | null; capitalUsd: number | null; positionFraction: number | null };
+}
+
+export interface CostLevel {
+  label: string;
+  referenceCostBps: number | null;
+  totalReturnPct: number | null;
+  totalReturnCi: [number, number] | null;
+  sharpe: number | null;
+  sharpeCi: [number, number] | null;
+  hitRate: number | null;
+  hitRateCi: [number, number] | null;
+  roundTrips: number | null;
+  verdict: StudyResult['verdict'] | null;
+  finding: string | null;
+}
+export interface CostRange {
+  lower: CostLevel;
+  upper: CostLevel;
+  referenceNotionalUsd: number | null;
+  sizeNote: string | null;
+  verdict: StudyResult['verdict'] | null;
+  /** The API's wording across both levels, e.g. "no edge at either cost level". */
+  finding: string | null;
+}
+
+function level(v: unknown): CostLevel | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  return {
+    label: typeof o.label === 'string' ? o.label : '',
+    referenceCostBps: num(o.referenceCostBps),
+    totalReturnPct: num(o.totalReturnPct),
+    totalReturnCi: pair(o.totalReturnCi),
+    sharpe: num(o.sharpe),
+    sharpeCi: pair(o.sharpeCi),
+    hitRate: num(o.hitRate),
+    hitRateCi: pair(o.hitRateCi),
+    roundTrips: num(o.roundTrips),
+    verdict: typeof o.verdict === 'string' ? (o.verdict as StudyResult['verdict']) : null,
+    finding: typeof o.finding === 'string' ? o.finding : null,
+  };
+}
+function costRange(v: unknown): CostRange | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const lower = level(o.lower);
+  const upper = level(o.upper);
+  if (!lower || !upper) return null;
+  return {
+    lower,
+    upper,
+    referenceNotionalUsd: num(o.referenceNotionalUsd),
+    sizeNote: typeof o.sizeNote === 'string' ? o.sizeNote : null,
+    verdict: typeof o.verdict === 'string' ? (o.verdict as StudyResult['verdict']) : null,
+    finding: typeof o.finding === 'string' ? o.finding : null,
+  };
 }
 
 export interface SplitSide {
@@ -154,12 +221,15 @@ export function tradeReturnsPct(trades: readonly Trade[]): number[] {
   return trades.filter((t) => t.notionalUsd > 0).map((t) => (t.pnlUsd / t.notionalUsd) * 100);
 }
 
-/** What 1× costs means. A fixed scenario is the pool fee alone; impact is only included when the API measured it. */
-export function costLabel(d: Pick<BacktestData, 'fixedCostBps' | 'costMethod' | 'costBasis'>): string {
-  if (d.fixedCostBps != null) return `1× = pool fee ${fmtBps(d.fixedCostBps)} bp per leg; price impact not included`;
+/** What 1× costs means, in the API's words: the upper cost level's label and its per-leg quote at the reference
+ * size; for a fixed scenario, the API's cost basis. */
+export function costLabel(d: Pick<BacktestData, 'fixedCostBps' | 'costMethod' | 'costBasis' | 'costRange'>): string {
+  const u = d.costRange?.upper;
+  if (u?.label && u.referenceCostBps != null)
+    return `1× = ${u.label.toLowerCase()}, ${fmtBps(u.referenceCostBps)} bp per leg${d.costRange?.referenceNotionalUsd ? ` at $${Math.round(d.costRange.referenceNotionalUsd).toLocaleString('en-US')}` : ''}`;
   return d.costBasis ?? `1× = ${d.costMethod || 'measured pool costs'}`;
 }
-const fmtBps = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+export const fmtBps = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 
 /** signal_backtest's payload.data.monteCarlo (QE-25): stationary block bootstrap of the held-out weekly returns. */
 export interface FanRow {
@@ -246,68 +316,55 @@ export function backtestData(r: StudyResult | null): BacktestData | null {
     direction: d.direction === 'positive' || d.direction === 'negative' ? d.direction : null,
     breakSplit: breakSplit(d.breakSplit),
     evidenceNote: evidence(d.evidenceNote),
+    costRange: costRange(d.costRange),
+    exposure: { notionalUsd: num(r.params?.notionalUsd), capitalUsd: num(r.params?.capitalUsd), positionFraction: num(r.params?.positionFraction) },
   };
 }
 
-export const COST_SCENARIO: Record<number, string> = { 0: 'No costs (0×)', 1: 'Measured costs (1×)', 2: 'Double costs (2×)' };
-
-export type CostState =
-  | { kind: 'ok'; text: string }
-  | { kind: 'zero'; text: string }
-  | { kind: 'sizes'; text: string }
-  | { kind: 'fee'; text: string };
 
 export interface CostReading {
   method: string;
   impactPct: number | null;
   ciPct: [number, number] | null;
-  costUsd: number | null;
   notionalUsd: number;
   trades: number | null;
-  largestTradeUsd: number | null;
   asOf: string | null;
-  states: CostState[];
-  /** The pool's swap fee per leg, read on-chain or from pool metadata; null when it could not be read. */
+  /** The pool's swap fee per leg; null when it could not be read (feeReason says why). */
   feeBps: number | null;
-  /** The API's bound when impact is indistinguishable from zero, e.g. "at most 16.21 bp (95%)". */
-  boundLabel: string | null;
+  feeReason: string | null;
+  /** Price impact bound per leg, and fee plus impact, in basis points. */
+  impactBoundBps: number | null;
   appliedCostBoundBps: number | null;
-  /** The API's one-line reading of the result. */
+  /** The API's own labels: the cost breakdown, the impact bound, why the point estimate is missing, and its finding. */
+  costLabel: string | null;
+  boundLabel: string | null;
+  unavailableReason: string | null;
   finding: string | null;
 }
 
-/** The execution-cost result in words: its method, its estimate, and which caveats apply. */
+const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null);
+
+/** The execution-cost result as the API labels it. */
 export function costReading(r: StudyResult): CostReading | null {
   if (r.studyId !== 'execution_cost' || r.payload.kind !== 'lens') return null;
   const d = r.payload.data as Record<string, unknown>;
   const row = Array.isArray(d.rows) ? (d.rows[0] as unknown[]) : null;
   if (!row) return null;
-  const notional = num(row[2]) ?? 0;
-  const slope = r.stats.find((s) => s.name === 'Impact per USD');
-  const largest = num(d.largestTradeUsd);
-  const states: CostState[] = [];
-  const bound = typeof d.boundLabel === 'string' ? d.boundLabel : null;
-  if (bound) states.push({ kind: 'zero', text: `Impact not distinguishable from zero at this size: ${bound}.` });
-  else if (slope?.ci && slope.ci[0] <= 0)
-    states.push({ kind: 'zero', text: 'Not distinguishable from zero: the impact-per-dollar interval includes zero, so the cost shown is the fee plus a capped upper scenario.' });
-  if (largest != null && notional > largest)
-    states.push({ kind: 'sizes', text: `Insufficient trade sizes: the largest recorded trade is $${Math.round(largest).toLocaleString('en-US')}, below this $${Math.round(notional).toLocaleString('en-US')} trade.` });
-  if (d.feeKnown === false) states.push({ kind: 'fee', text: 'Fee unknown: the estimate is price impact only.' });
-  if (!states.length) states.push({ kind: 'ok', text: 'Calibrated: the interval excludes zero and this size is within the recorded trades.' });
   return {
     method: String(row[1] ?? ''),
     impactPct: num(row[4]),
     ciPct: num(row[5]) != null && num(row[6]) != null ? [row[5] as number, row[6] as number] : null,
-    costUsd: num(row[3]),
-    notionalUsd: notional,
+    notionalUsd: num(row[2]) ?? 0,
     trades: num(d.trades),
-    largestTradeUsd: largest,
-    asOf: typeof d.asOf === 'string' ? d.asOf : null,
-    states,
+    asOf: str(d.asOf),
     feeBps: d.feeKnown === false ? null : num(d.feeBps),
-    boundLabel: bound,
+    feeReason: str(d.feeReason),
+    impactBoundBps: num(d.impactBoundBps),
     appliedCostBoundBps: num(d.appliedCostBoundBps),
-    finding: typeof d.finding === 'string' ? d.finding : null,
+    costLabel: str(d.costLabel),
+    boundLabel: str(d.boundLabel),
+    unavailableReason: str(d.unavailableReason),
+    finding: str(d.finding),
   };
 }
 
@@ -318,7 +375,7 @@ export function refusalWords(error: string): { title: string; detail: string } {
     return {
       title: 'No pool cost from before the first held-out trade',
       detail:
-        'The API only charges costs measured before a trade is entered, and the earliest NVDAx / USDC pool record it has is later than the first weekend the strategy would trade. Running it with today’s costs would look ahead, so it refuses.',
+        'The API only charges costs measured before a trade is entered, and the earliest record it has for this pool is later than the first weekend the strategy would trade. Running it with today’s costs would look ahead, so it refuses.',
     };
   if (/must match the traded asset/i.test(error)) return { title: 'This pool does not trade the strategy’s asset', detail: msg };
   if (/at least 21 ordered pool trades/i.test(error))

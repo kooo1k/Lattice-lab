@@ -89,6 +89,8 @@ export interface RunRequest {
   range: Range;
   /** The workspace whose research ledger records this run (workspace-corrected q values, backtest variants). */
   workspaceId?: string;
+  /** The user's hypothesis in their own words, stored with the run in the ledger (at most 500 characters). */
+  hypothesis?: string;
 }
 
 export interface SeriesQuery {
@@ -126,6 +128,12 @@ export interface WeekendAsset {
   eligible: boolean;
   strongVerdictReady: boolean;
   ineligibleReason: string | null;
+  /** The asset's Solana pool, or the API's reason there is none ("no on-chain pool"). */
+  poolAddress?: string | null;
+  poolLabel?: string | null;
+  poolUnavailableReason?: string | null;
+  feeBps?: number | null;
+  feeKnown?: boolean;
   provenance?: { asOf?: string; fetchedAt?: string };
 }
 export interface WeekendAssets {
@@ -183,6 +191,11 @@ export interface LedgerRun {
   verdict: StudyResult['verdict'] | null;
   workspaceQ: number | null;
   reproducibilityKey: string | null;
+  /** The latest hypothesis submitted with this test, and the first one. */
+  hypothesis?: string | null;
+  originalHypothesis?: string | null;
+  /** How many times the same test was run again (identical study, parameters and data). */
+  rerunCount?: number;
 }
 
 export interface LedgerResponse {

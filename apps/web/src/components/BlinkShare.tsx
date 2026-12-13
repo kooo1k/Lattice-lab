@@ -48,7 +48,7 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
       <label className="blink-link">
         <span>Blink link</span>
         <span className="blink-row">
-          <input className="mono" readOnly value={blinkUrl} onFocus={(e) => e.currentTarget.select()} />
+          <input name="blinkUrl" className="mono" readOnly value={blinkUrl} onFocus={(e) => e.currentTarget.select()} />
           <button type="button" className="wb-ctl" onClick={copy}>
             Copy
           </button>

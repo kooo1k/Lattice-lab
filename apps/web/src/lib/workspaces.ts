@@ -18,6 +18,8 @@ export const ONCHAIN_ITEMS: readonly DefaultItem[] = [
   { source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' },
   { source: 'study', studyId: 'structural_breaks', placement: 'overlay', params: { x: 'btc', y: 'sol' } },
 ];
+/** The asset the Weekend gap starter opens on; other pages default to it too. */
+export const DEFAULT_WEEKEND_ASSET = 'nvdax';
 /**
  * Weekend gap (BL-11): the workbench on the recorded NVDA model (Monday gap ~ weekend move + stress × weekend),
  * with tokenized NVIDIA and BTC (whose volatility states define stress) and the weekend-gap lens.
@@ -26,7 +28,7 @@ export const WEEKEND_ITEMS: readonly DefaultItem[] = [
   { source: 'series', placement: 'pane', instrumentId: 'nvdax', field: 'price', freq: '1d' },
   { source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' },
   { source: 'study', studyId: 'regime_shading', placement: 'overlay', params: { y: 'btc' } },
-  { source: 'study', studyId: 'weekend_gap', placement: 'lens', params: { asset: 'nvdax' } },
+  { source: 'study', studyId: 'weekend_gap', placement: 'lens', params: { asset: DEFAULT_WEEKEND_ASSET } },
 ];
 export const BLANK_ITEMS: readonly DefaultItem[] = [{ source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' }];
 

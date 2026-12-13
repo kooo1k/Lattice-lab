@@ -54,6 +54,21 @@ function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { w: numb
   return [ref, size];
 }
 
+/** The value at quantile q of the sorted values (linear between neighbours), for scaling a pane to its bulk. */
+function quantileOf(sorted: number[], q: number): number {
+  if (!sorted.length) return 0;
+  const i = (sorted.length - 1) * q;
+  const a = Math.floor(i);
+  const b = Math.min(sorted.length - 1, a + 1);
+  return sorted[a] + (sorted[b] - sorted[a]) * (i - a);
+}
+
+/** The 1st–99th percentile range of the values: what the panes show unless "Show full range" is on. */
+export function bulkRange(vals: number[]): [number, number] {
+  const v = vals.filter(Number.isFinite).sort((a, b) => a - b);
+  return [quantileOf(v, 0.01), quantileOf(v, 0.99)];
+}
+
 const extent = (vals: number[], pad = 0.08): [number, number] => {
   const v = vals.filter(Number.isFinite);
   if (!v.length) return [-1, 1];
@@ -144,7 +159,7 @@ export function ModelCentre({
               Outside 95% interval
             </span>
             <label>
-              <input type="checkbox" checked={linked} onChange={(e) => setLinked(e.target.checked)} />
+              <input name="linkedCrosshair" type="checkbox" checked={linked} onChange={(e) => setLinked(e.target.checked)} />
               Linked crosshair
             </label>
           </div>
@@ -196,6 +211,8 @@ export function Panes({
   fits,
   compact = false,
   breakAt = null,
+  influential = [],
+  fullRange = true,
   onPick,
 }: {
   p: ModelPayload;
@@ -207,6 +224,10 @@ export function Panes({
   compact?: boolean;
   /** The API's detected structural break, drawn as a dashed line across every pane. */
   breakAt?: { date: string; p: number | null } | null;
+  /** Off: the input and fit panes are scaled to the 1st–99th percentile, with values beyond it marked at the edge. */
+  fullRange?: boolean;
+  /** Weekends the API flags as influential (YYYY-MM-DD), marked with a dotted line and a label. */
+  influential?: string[];
   /** A click on the panes picks the weekend under the crosshair. */
   onPick?: (row: ModelRow) => void;
 }) {
@@ -262,13 +283,19 @@ export function Panes({
   const t0 = t[0] - pad;
   const t1 = t[t.length - 1] + pad;
   const sx = (v: number) => M.l + ((v - t0) / (t1 - t0)) * (w - M.l - M.r);
-  const scale = (box: (typeof boxes)[number], [lo, hi]: [number, number]) => (v: number) => box.top + box.height - ((v - lo) / (hi - lo)) * box.height;
+  // Values beyond a pane's range are drawn at its edge (and marked there), never outside the pane.
+  const scale = (box: (typeof boxes)[number], [lo, hi]: [number, number]) => (v: number) => box.top + box.height - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * box.height;
+  const within = (vals: number[], keep: number[] = []): number[] => {
+    if (fullRange) return [...vals, ...keep];
+    const [lo, hi] = bulkRange(vals);
+    return [...vals.filter((v) => v >= lo && v <= hi), ...keep];
+  };
   const mk = marks(rows.length);
   const barW = barWidth((w - M.l - M.r) / rows.length, rows.length);
 
   const dom = {
-    inputs: inputs.map((g) => extent([...rows.flatMap((r) => g.series.map((s) => valueOf(r, s.key))).filter((v): v is number => v != null && Number.isFinite(v)), 0])),
-    fit: extent(rows.flatMap((r) => [r.y, r.fitted, r.piLow, r.piHigh])),
+    inputs: inputs.map((g) => extent(within(rows.flatMap((r) => g.series.map((s) => valueOf(r, s.key))).filter((v): v is number => v != null && Number.isFinite(v)), [0]))),
+    fit: extent(within(rows.flatMap((r) => [r.y, r.fitted]), fullRange ? rows.flatMap((r) => [r.piLow, r.piHigh]) : [])),
     resid: extent([...rows.map((r) => r.stdResid ?? 0), -2.5, 2.5], 0.05),
     beta: extent([...rows.flatMap((r) => [r.rollingBeta, r.rollingLow, r.rollingHigh]).filter((v): v is number => v != null), slope?.estimate ?? 0, 0]),
   };
@@ -482,6 +509,34 @@ export function Panes({
             );
           })()}
 
+          {/* values beyond a pane's range: a triangle at the edge, and the dates of up to three per pane */}
+          {!fullRange &&
+            [...inputs.map((g, gi) => ({ box: boxes[gi], d: dom.inputs[gi], vals: rows.map((r) => g.series.map((ser) => valueOf(r, ser.key)).find((v) => v != null && (v > dom.inputs[gi][1] || v < dom.inputs[gi][0])) ?? null) })), { box: boxes[K], d: dom.fit, vals: rows.map((r) => r.y) }].map(({ box, d, vals }, k) => {
+              const hits = vals.flatMap((v, i) => (v != null && Number.isFinite(v) && (v > d[1] || v < d[0]) ? [{ i, up: v > d[1] }] : []));
+              const named = new Set(hits.map((x) => x.i).sort((a, b) => Math.abs(vals[b]!) - Math.abs(vals[a]!)).slice(0, 3));
+              return (
+                <g key={`edge${k}`} className="mf-edge">
+                  {hits.map(({ i, up }) => {
+                    const x = sx(t[i]);
+                    const y0 = up ? box.top + 1 : box.top + box.height - 1;
+                    const tri = up ? `M${x - 4},${y0 + 6}L${x + 4},${y0 + 6}L${x},${y0}Z` : `M${x - 4},${y0 - 6}L${x + 4},${y0 - 6}L${x},${y0}Z`;
+                    const label = formatDay(rows[i].date, false);
+                    const right = x + 7 + textWidth(label) <= w - M.r;
+                    return (
+                      <g key={i}>
+                        <path d={tri} className="mf-edge-mark" />
+                        {named.has(i) && (
+                          <text x={right ? x + 7 : x - 7} y={up ? y0 + 20 : y0 - 10} className="mf-edge-label" textAnchor={right ? 'start' : 'end'}>
+                            {label} · {fmtMove(vals[i], k < K ? inputs[k].unit : unit)}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })}
+
           {/* pane 3: standardized residuals */}
           {(() => {
             const s = ys.resid;
@@ -629,6 +684,27 @@ export function Panes({
                 </g>
               );
             })()}
+
+          {/* weekends the API flags as influential */}
+          {influential.map((d) => {
+            const row = p.series.find((r) => r.date.slice(0, 10) === d);
+            const tb = row ? Date.parse(row.date) : NaN;
+            if (!(tb >= t0 && tb <= t1)) return null;
+            const bx = sx(tb);
+            const label = `influential ${formatDay(d, false)}`;
+            const right = bx + 4 + textWidth(label) <= w - M.r;
+            const last = boxes[boxes.length - 1];
+            return (
+              <g key={d} aria-hidden="true">
+                {boxes.map((b) => (
+                  <line key={b.id} x1={bx} x2={bx} y1={b.top} y2={b.top + b.height} className="mf-infl" />
+                ))}
+                <text x={right ? bx + 4 : bx - 4} y={last.top + last.height - 4} className="mf-infl-label" textAnchor={right ? 'start' : 'end'}>
+                  {label}
+                </text>
+              </g>
+            );
+          })}
 
           {/* time axis and crosshair */}
           {axisTicks.map((tm, k) => (

@@ -146,7 +146,7 @@ export function RegimeMap() {
             </div>
             <label className="cmp-select">
               <span>Y axis</span>
-              <select value={driverId} onChange={(e) => setDriverId(e.target.value)}>
+              <select name="driver" value={driverId} onChange={(e) => setDriverId(e.target.value)}>
                 {DRIVERS.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.label}
@@ -155,7 +155,7 @@ export function RegimeMap() {
               </select>
             </label>
             <label className="cmp-check">
-              <input type="checkbox" checked={trails} onChange={(e) => setTrails(e.target.checked)} />
+              <input name="trails" type="checkbox" checked={trails} onChange={(e) => setTrails(e.target.checked)} />
               30-day trails
             </label>
           </div>

@@ -59,6 +59,9 @@ const DEFAULT_RANGE: Range = lastDays(365);
 const RANGE_PLACEMENTS: readonly Placement[] = ['lens', 'test'];
 
 function itemRange(item: ItemRef, selection: SelectedRange | null): Range {
+  // The weekend-gap study tests the same full sample the weekend model fits (every weekend since tokenized trading
+  // began), so its break test, influence checks and out-of-sample test describe the model on the page.
+  if (item.source === 'study' && item.studyId === 'weekend_gap') return { from: WEEKEND_MODEL.from, to: DEFAULT_RANGE.to };
   if (selection && RANGE_PLACEMENTS.includes(item.placement)) return { from: secToIso(selection.from), to: secToIso(selection.to) };
   return DEFAULT_RANGE;
 }
@@ -123,8 +126,10 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     const q = new URLSearchParams(window.location.search);
     const y = q.get('y') ?? undefined;
     const x = q.get('x') ?? undefined;
-    if (!y && !x) return;
-    dispatch({ type: 'instrument', y, x });
+    const asset = q.get('asset');
+    if (!y && !x && !asset) return;
+    if (asset) dispatch({ type: 'params', set: { asset } });
+    if (y || x) dispatch({ type: 'instrument', y, x });
     window.history.replaceState(null, '', window.location.pathname);
   }, [doc, dispatch]);
 
@@ -146,7 +151,9 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
               if (!s || s.points.length === 0) throw new Error(`GET /series returned no points for ${item.instrumentId}`);
               return { kind: 'series', series: s };
             })
-          : api.runStudy({ studyId: item.studyId, params: item.params, range, workspaceId }).then((result) => ({ kind: 'study', result }));
+          : api
+              .runStudy({ studyId: item.studyId, params: item.params, range, workspaceId, ...(item.studyId === 'weekend_gap' && hypRef.current.trim() ? { hypothesis: hypRef.current.trim() } : {}) })
+              .then((result) => ({ kind: 'study', result }));
       p.then((value) => {
         if (wanted.current[item.key] === rk) setRuns((r) => ({ ...r, [item.key]: { status: 'ok', value, rangeKey: rk } }));
       }).catch((e) => {
@@ -293,8 +300,15 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     () => (preset && assetId ? weekendModel(assetId, { symbol: assetRow?.symbol ?? assetSymbol ?? assetId, underlying: assetRow?.underlying ?? assetSymbol ?? assetId }) : null),
     [preset, assetId, assetRow, assetSymbol],
   );
+  // The user's hypothesis: sent with each run (the API keeps it in the ledger) and kept in this browser under the
+  // run's reproducibility keys so it shows again when the run is opened.
+  const [hypothesis, setHypothesis] = useState('');
+  const hypRef = useRef(hypothesis);
+  hypRef.current = hypothesis;
+  const [sentHypothesis, setSentHypothesis] = useState('');
+  const hypothesisNow = useCallback(() => hypRef.current, []);
   // Live fits by default; the example model from contracts/fixtures only when the API cannot be reached.
-  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: fixedModel, labelOf, workspaceId });
+  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: fixedModel, labelOf, workspaceId, hypothesis: hypothesisNow });
   const offline = fit.run.status === 'error' && fit.run.offline;
   const yLabel = preset ? (fixedModel?.yLabel ?? WEEKEND_MODEL.yLabel) : fit.y ? labelOf(fit.y) : '';
   const modelResult = useMemo(
@@ -302,8 +316,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     [fit.run, offline, yLabel],
   );
   const modelIsSample = modelResult === SAMPLE_MODEL;
-  // The user's hypothesis, kept with the run's reproducibility keys (model fit and weekend-gap study).
-  const [hypothesis, setHypothesis] = useState('');
+
   // Weekend gap: the verdict's contrast, from the workspace's weekend-gap study and the live model fit.
   const gapRun = useMemo(() => {
     if (!preset) return null;
@@ -315,8 +328,6 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     () => [modelIsSample ? null : modelResult?.params?.reproducibilityKey, gapRun && gapRun !== 'error' && gapRun !== 'loading' ? gapRun.params?.reproducibilityKey : null].map((k) => (typeof k === 'string' ? k : null)),
     [modelResult, modelIsSample, gapRun],
   );
-  const hypRef = useRef(hypothesis);
-  hypRef.current = hypothesis;
   useEffect(() => {
     // A new run keeps the hypothesis on screen; opening a run that has one shows it.
     if (hypRef.current.trim()) saveHypothesis(runKeys, hypRef.current);
@@ -600,7 +611,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
             preset ? (
               <label className="mw-select">
                 <span className="sr-only">Asset</span>
-                <select
+                <select name="asset"
                   style={{ width: `calc(${Math.max(12, ...(weekendAssets?.assets ?? []).map((a) => `${a.symbol} · ${a.weekendCount} weekends`.length))}ch + 40px)` }}
                   value={assetId ?? ''}
                   onChange={(e) => {
@@ -637,7 +648,9 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
           }
           hypothesis={hypothesis}
           onHypothesis={onHypothesis}
+          hypothesisSaved={hypothesis.trim() === sentHypothesis}
           onRun={() => {
+            setSentHypothesis(hypRef.current.trim());
             retry();
             setModelSeq((n) => n + 1);
           }}
