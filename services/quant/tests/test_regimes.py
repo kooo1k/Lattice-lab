@@ -1,5 +1,6 @@
 from dataclasses import replace
 import json
+import os
 from time import perf_counter
 
 import numpy as np
@@ -155,7 +156,10 @@ def test_snapshot_cache_rejects_stale_labels_and_memoizes_live_fit(tmp_path, mon
         assert pre_period_regimes(values, cutoffs).iloc[0] == "calm"
         assert not calls
         if invalidate == "snapshot":
+            previous = snapshot.stat()
             snapshot.write_bytes(b"snapshot version two")
+            os.utime(snapshot, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+            assert snapshot.stat().st_size == previous.st_size
         else:
             metadata["version"] = "obsolete"
             sidecar.write_text(json.dumps(metadata), encoding="utf-8")

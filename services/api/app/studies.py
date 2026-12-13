@@ -50,7 +50,7 @@ from app.provider import ApiError, DataProvider, parse_query_timestamp
 from app.model_inputs import build_model_context
 from app.backtest_inputs import build_backtest_context
 from app.compass_inputs import build_compass_context, normalize_compass
-from app.pool_inputs import POOL_STUDIES, build_pool_context
+from app.pool_inputs import POOL_STUDIES, MissingActiveTicks, build_pool_context
 from app.ledger import digest, input_hash, request_params
 from app.security import validate_date_range_bounds, validate_trade_size_usd
 
@@ -349,15 +349,18 @@ class StudyEvaluator:
                     pool_params.update(feeKnown=fee_quote.fee_known, feeReason=fee_quote.reason,
                                        feeAsOf=fee_quote.provenance.as_of if fee_quote.provenance else None)
 
-            context = build_pool_context(
-                provider,
-                study_id,
-                pool_params,
-                start_dt,
-                pool_end_dt,
-                range_from_iso,
-                format_iso_utc(pool_end_dt),
-            )
+            try:
+                context = build_pool_context(
+                    provider,
+                    study_id,
+                    pool_params,
+                    start_dt,
+                    pool_end_dt,
+                    range_from_iso,
+                    format_iso_utc(pool_end_dt),
+                )
+            except MissingActiveTicks as exc:
+                return self._refusal(model, Range(from_=range_from_iso, to=range_to_iso), exc, [exc.provenance])
             result = self._run_model(model, context)
             data_obj = getattr(result.payload, "data", None)
             if provider.fixture_mode and raw_pool:

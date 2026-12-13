@@ -39,6 +39,13 @@ def test_demo_snapshot_replays_public_market_data_without_network(tmp_path, monk
     assert pools.status_code == 200, pools.text
     assert pools.json()["params"]["snapshotAt"] == captured
     assert pools.json()["provenance"][0]["sample"] is False
+    depth = client.post("/studies/run", json={"studyId": "pool_depth",
+                        "params": {"pool": "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6"},
+                        "range": {"from": "2026-12-04", "to": "2026-12-11"}})
+    assert depth.status_code == 200, depth.text
+    assert depth.json()["refusal"]["observationCount"] == 0
+    assert "active tick ranges" in depth.json()["refusal"]["reason"]
+    assert depth.json()["params"]["snapshotAt"] == captured
     assert client.get("/health").json()["fixtures"] is False
     assert client.get("/health").json()["snapshotAt"] == captured
     calls = client.get("/sources/calls").json()

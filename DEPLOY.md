@@ -51,6 +51,17 @@ Invoke-RestMethod "https://$flyApp.fly.dev/health"
 
 Expect `ok` to be true and `fixtures` to be false. Use the same app and volume for subsequent deploys.
 
+## Keep the judging Machine warm
+
+Deploy with `--ha=false` and use `fly machine list --app $flyApp` to verify
+that exactly one Machine is running in the volume's region.
+
+`fly.toml` sets `auto_stop_machines = "off"` and `min_machines_running = 1`.
+Disabling auto-stop keeps the Machine running between visits. Fly applies the
+minimum only when auto-stop or suspension is enabled. After deploying or
+switching modes, open the demo pages once before judging so the startup cache
+has time to warm. [Fly app configuration](https://docs.fly.io/reference/configuration/#the-http-service-section)
+
 ## Study capacity on one Machine
 
 `fly.toml` allocates two shared CPUs and 2 GB RAM to one Uvicorn worker. That
