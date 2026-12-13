@@ -229,7 +229,7 @@ export function Workbench({
             <div className="wb-pop-title">Estimation</div>
             <label>
               <span>Rolling window</span>
-              <select
+              <select name="window"
                 value={estimation.window ?? ''}
                 disabled={estimation.window == null}
                 onChange={(e) => {
@@ -247,7 +247,7 @@ export function Workbench({
             </label>
             <label>
               <span>Lags tested</span>
-              <select
+              <select name="lags"
                 value={estimation.lags ?? ''}
                 disabled={estimation.lags == null}
                 onChange={(e) => {
@@ -273,7 +273,7 @@ export function Workbench({
           <div className="wb-form">
             <div className="wb-pop-title">Regimes</div>
             <label className="wb-check">
-              <input type="checkbox" checked={regimes.shaded} disabled={!canShade && !regimes.shaded} onChange={(e) => onShade(e.target.checked)} />
+              <input name="regimeShading" type="checkbox" checked={regimes.shaded} disabled={!canShade && !regimes.shaded} onChange={(e) => onShade(e.target.checked)} />
               <span>Shade calm and stressed periods on every pane</span>
             </label>
             <fieldset disabled={regimes.source == null}>

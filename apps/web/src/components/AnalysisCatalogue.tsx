@@ -63,7 +63,7 @@ export function AnalysisCatalogue({
     >
       <div className="cat-head">
         <h2 id="catalogue-title">Add analysis</h2>
-        <input
+        <input name="analysisSearch"
           ref={searchRef}
           type="search"
           className="mono"
@@ -117,7 +117,7 @@ export function AnalysisCatalogue({
                   {needsTarget && (
                     <label className="small dim cat-target">
                       on{' '}
-                      <select value={target} onChange={(e) => setTargets((t) => ({ ...t, [d.id]: e.target.value }))}>
+                      <select name="analysisTarget" value={target} onChange={(e) => setTargets((t) => ({ ...t, [d.id]: e.target.value }))}>
                         {panes.map((p) => (
                           <option key={p.key} value={p.key}>
                             {p.name}

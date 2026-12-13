@@ -5,7 +5,10 @@ vi.mock('./api', () => ({
   get API_CONFIGURED() {
     return mocked.configured;
   },
-  api: { runStudy: mocked.runStudy },
+  api: {
+    runStudy: mocked.runStudy,
+    weekendAssets: () => Promise.resolve({ assets: [{ asset: 'nvdax', symbol: 'NVDAx', underlying: 'NVDA', eligible: true }] }),
+  },
 }));
 
 import { weekendExample } from './landingExample';
@@ -22,6 +25,7 @@ describe('landing example', () => {
     const ex = await weekendExample(50);
     expect(mocked.runStudy).toHaveBeenCalledTimes(2);
     expect(ex.live).toBe(false);
+    expect(ex.symbol).toBe('NVDAx');
     expect(ex.model.payload.kind === 'model' && ex.model.payload.spec.y).toBe('NVDA Monday gap');
     const c = weekendContrast(ex.gap, ex.model)!;
     expect(c.verdict).toBe('conditional');

@@ -37,6 +37,7 @@ import { formatDay } from '@/lib/time';
 import { collides, textWidth, type LabelBox } from '@/lib/density';
 import { AppShell } from './AppShell';
 import { useReportProvenance } from './ProvenanceProvider';
+import { RegimeTimeline } from './RegimeTimeline';
 import { State } from './State';
 import { useRegimeMap } from './useRegimeMap';
 
@@ -128,6 +129,8 @@ export function RegimeMap() {
             </span>
           </div>
 
+          <RegimeTimeline asOf={data.asOf} outcomeName={data.universe.find((i) => i.id === 'btc')?.name ?? 'btc'} />
+
           <div className="cmp-filters">
             <div className="seg-group" role="group" aria-label="Asset class">
               {CLASS_FILTERS.filter((f) => f.id === 'all' || counts.get(f.id)).map((f) => (
@@ -146,7 +149,7 @@ export function RegimeMap() {
             </div>
             <label className="cmp-select">
               <span>Y axis</span>
-              <select value={driverId} onChange={(e) => setDriverId(e.target.value)}>
+              <select name="driver" value={driverId} onChange={(e) => setDriverId(e.target.value)}>
                 {DRIVERS.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.label}
@@ -155,7 +158,7 @@ export function RegimeMap() {
               </select>
             </label>
             <label className="cmp-check">
-              <input type="checkbox" checked={trails} onChange={(e) => setTrails(e.target.checked)} />
+              <input name="trails" type="checkbox" checked={trails} onChange={(e) => setTrails(e.target.checked)} />
               30-day trails
             </label>
           </div>

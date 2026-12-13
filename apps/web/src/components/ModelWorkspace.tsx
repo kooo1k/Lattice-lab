@@ -17,10 +17,12 @@ import { formatClock, formatDay } from '@/lib/time';
 import { V4 } from '@/lib/theme';
 import { modelUnits } from '@/lib/units';
 import type { WeekendContrast } from '@/lib/weekend';
+import { breakTests, influenceOf, sampleWords } from '@/lib/weekendDiag';
 import { ApiCallsInline } from './ApiCallsPanel';
 import { CleaningLog } from './BottomPanel';
-import { CoefficientsTable, ComparisonTable, DataTable, DiagnosticRow, DiagnosticsTable, FitSummary, Panes } from './ModelFitView';
+import { bulkRange, CoefficientsTable, ComparisonTable, DataTable, DiagnosticRow, DiagnosticsTable, FitSummary, Panes } from './ModelFitView';
 import { verdictPill } from './ModelPage';
+import { CoefficientPlot, LagCard, MacroAnswerCard, MacroSeries, modelBreak } from './MacroAnswer';
 import { ReproKey } from './ReproKey';
 import type { RegimeFit } from './Companions';
 
@@ -77,8 +79,12 @@ export interface ModelWorkspaceProps {
   python?: string;
   /** The outcome's display name, for "Tracks <outcome>". */
   outcome: string;
+  /** How the outcome is measured, in the API's words (the Monday-open note), shown on the formula. */
+  outcomeNote?: string | null;
   hypothesis: string;
   onHypothesis: (text: string) => void;
+  /** The text on screen is the one sent with the latest run (so the ledger has it). */
+  hypothesisSaved?: boolean;
   onRun: () => void;
   running: boolean;
   result: StudyResult | null;
@@ -96,6 +102,14 @@ export interface ModelWorkspaceProps {
   instrumentName: (id: string) => string;
   /** Opens the chart workbench (every series and analysis on stacked panes). */
   onCharts: () => void;
+  /** Macro liquidity: the answer per driver, the coefficient plot, the lag test and the API's regime spans. */
+  macro?: {
+    regimes: readonly { from: string; to: string; state: string }[];
+    regimesMethod: string | null;
+    granger: StudyResult | null | 'loading' | 'error';
+    xName: string;
+    yName: string;
+  };
 }
 
 export function ModelWorkspace(props: ModelWorkspaceProps) {
@@ -106,8 +120,17 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
   const [picked, setPicked] = useState<ModelRow | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const tabsRef = useRef<HTMLElement>(null);
-  const brk = breakOf(gap);
+  const macro = props.macro;
+  const mb = macro && p && result ? modelBreak(result, p) : null;
+  const brk = macro ? (mb?.date ? { date: mb.date, p: mb.p } : null) : breakOf(gap);
   const reg = p ? firstRegressor(p) : null;
+  const influential = useMemo(() => influenceOf(gap)?.flagged ?? [], [gap]);
+  const [fullRange, setFullRange] = useState(false);
+  const rangeToggle = (
+    <label className="mw-range">
+      <input name="fullRange" type="checkbox" checked={fullRange} onChange={(e) => setFullRange(e.target.checked)} /> Show full range
+    </label>
+  );
 
   return (
     <div className="mw">
@@ -139,22 +162,60 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
           )}
         </div>
         <h1 className="mw-h1">{props.title}</h1>
-        {p && <Formula p={p} unitWord={props.unitWord} />}
-        <Hypothesis value={props.hypothesis} onChange={props.onHypothesis} />
+        {p && <Formula p={p} unitWord={props.unitWord} note={props.outcomeNote ?? null} />}
+        <Hypothesis value={props.hypothesis} onChange={props.onHypothesis} saved={props.hypothesisSaved ?? true} />
       </header>
 
       {props.banner}
 
       {props.state ?? (p && result ? (
         <>
+          {macro ? (
+            <>
+              <MacroAnswerCard result={result} p={p} unitWord={props.unitWord} />
+              <div className="mw-evidence mw-evidence-macro">
+                <div className="mw-col">
+                  <section className="card" aria-label="Coefficients">
+                    <div className="mw-card-head">
+                      <h2>Coefficients</h2>
+                      <span className="dim">estimate with 95% interval · zero line</span>
+                    </div>
+                    <CoefficientPlot result={result} p={p} />
+                  </section>
+                  <section className="card" aria-label="Lags">
+                    <div className="mw-card-head">
+                      <h2>Lags</h2>
+                      <span className="dim">{macro.xName} → {macro.yName}</span>
+                    </div>
+                    <LagCard granger={macro.granger} xName={macro.xName} yName={macro.yName} />
+                  </section>
+                </div>
+                <section className="card mw-time" aria-label="Time series">
+                  <div className="mw-card-head">
+                    <h2>Over time</h2>
+                    <span className="dim">
+                      one pane per unit · shared crosshair{macro.regimes.length ? ` · shaded: stressed ${macro.regimesMethod ? `(${macro.regimesMethod})` : 'regime'}` : ''}
+                    </span>
+                    {rangeToggle}
+                    <button type="button" className="wb-link mw-more" onClick={props.onCharts}>
+                      Charts and tests →
+                    </button>
+                  </div>
+                  <Panes p={p} u={u} linked title={`${p.spec.y} over time`} compact breakAt={brk} fullRange={fullRange} regimeStates={macro.regimes} separateOutcome onPick={setPicked} />
+                </section>
+              </div>
+            </>
+          ) : (
+          <>
           <AnswerCard result={result} p={p} gap={gap} contrast={contrast} outcome={props.outcome} unitWord={props.unitWord} />
           <div className="mw-evidence">
             <section className="card mw-scatter" aria-label="Pass-through scatter">
               <div className="mw-card-head">
                 <h2>Pass-through</h2>
                 <span className="dim">each {props.unitWord[0]} · fit with 95% prediction band</span>
+                {rangeToggle}
               </div>
-              {reg && <Scatter p={p} xKey={reg.id} xName={termLabel(reg.label)} ux={u.x(reg.id)} uy={u.y} brk={brk} onPick={setPicked} />}
+              {reg && <Scatter p={p} xKey={reg.id} xName={termLabel(reg.label)} ux={u.x(reg.id)} uy={u.y} brk={brk} influential={influential} fullRange={fullRange} onPick={setPicked} />}
             </section>
             <section className="card mw-time" aria-label="Time series">
               <div className="mw-card-head">
@@ -164,9 +225,11 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                   Charts and tests →
                 </button>
               </div>
-              <Panes p={p} u={u} linked title={`${p.spec.y} over time`} fits={props.fits} compact breakAt={brk} onPick={setPicked} />
+              <Panes p={p} u={u} linked title={`${p.spec.y} over time`} fits={props.fits} compact breakAt={brk} influential={influential} fullRange={fullRange} onPick={setPicked} />
             </section>
           </div>
+          </>
+          )}
 
           <section className="card mw-tabs" aria-label="Model details" ref={tabsRef}>
             <div className="tabs-v4" role="tablist" aria-label="Model details">
@@ -199,6 +262,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
               {tab === 'Experiments' && <Experiments workspaceId={props.workspaceId} studyName={props.studyName} instrumentName={props.instrumentName} />}
               {tab === 'Data & cleaning' && (
                 <div className="mw-data">
+                  {macro && <MacroSeries result={result} />}
                   <DataTable p={p} u={u} />
                   <CleaningLog log={cleaningLog([...props.cleaning, { usedBy: 'Model', provenance: result.provenance }, ...(gap ? [{ usedBy: 'Out-of-sample test', provenance: gap.provenance }] : [])])} />
                 </div>
@@ -218,14 +282,14 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
 }
 
 /** The model as a formula built from its spec (outcome ~ regressors), its estimator, sample size and date range. */
-function Formula({ p, unitWord }: { p: ModelPayload; unitWord: [string, string] }) {
+function Formula({ p, unitWord, note }: { p: ModelPayload; unitWord: [string, string]; note: string | null }) {
   const regs = p.spec.terms.filter((t) => t.role === 'regressor' || !t.role);
   const est = p.spec.estimator === 'HAC' ? `OLS with Newey–West errors${p.spec.hacLags ? ` (${p.spec.hacLags} lags)` : ''}` : 'OLS';
   const first = p.series[0]?.date;
   const last = p.series[p.series.length - 1]?.date;
   return (
     <p className="mw-formula-line">
-      <code>
+      <code title={note ?? undefined}>
         {p.spec.y} ~ {regs.map((t) => termLabel(t.label)).join(' + ')}
       </code>
       <span>{est}</span>
@@ -343,7 +407,7 @@ const yesNo = (v: boolean | null) => (v == null ? <span className="mw-pill-nt">n
 const ci = (lo: number | null | undefined, hi: number | null | undefined, d = 2) => (lo != null && hi != null ? `[${signed(lo, d)}, ${signed(hi, d)}]` : '');
 
 /** The verdict's colour on the card: green when significant, amber when conditional or unstable, muted red otherwise. */
-function verdictTone(v: StudyResult['verdict'] | null | undefined): 'pos' | 'warn' | 'neg' {
+export function verdictTone(v: StudyResult['verdict'] | null | undefined): 'pos' | 'warn' | 'neg' {
   const t = verdictInfo(v)?.tone;
   return t === 'pos' ? 'pos' : t === 'warn' ? 'warn' : 'neg';
 }
@@ -356,7 +420,7 @@ function placeboP(pv: number | null | undefined, shifts: number): { text: string
 }
 
 /** The evidence note without sentences that point at a check the page does not show. */
-function noteText(note: EvidenceNote, checkShown: boolean): string {
+export function noteText(note: EvidenceNote, checkShown: boolean): string {
   if (checkShown) return note.text;
   return note.text
     .split(/(?<=\.)\s+/)
@@ -364,7 +428,7 @@ function noteText(note: EvidenceNote, checkShown: boolean): string {
     .join(' ');
 }
 
-function Stats({ rows }: { rows: [string, ReactNode, string?][] }) {
+export function Stats({ rows }: { rows: [string, ReactNode, string?][] }) {
   return (
     <dl className="mw-stats">
       {rows.map(([k, v, tip]) => (
@@ -390,6 +454,10 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
   const plc = placeboP(placebo?.p ?? p.placebo.p, p.placebo.shuffled.length);
   const note = evidenceOf(gap) ?? evidenceOf(result);
   const brk = breakOf(gap);
+  const tests2 = breakTests(gap);
+  const vb = tests2.find((t) => t.usedForVerdict) ?? null;
+  const sens = tests2.filter((t) => !t.usedForVerdict);
+  const infl = influenceOf(gap);
   const verdict = gap?.verdict ?? result.verdict;
   const vi = verdictInfo(verdict);
   const tracks = c ? c.p < ALPHA && (q == null || q < ALPHA) : null;
@@ -400,7 +468,7 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
   const check = note?.closestCheck ?? null;
   const short = note ? noteText(note, false) : '';
   const long = note ? noteText(note, more && !!check) : '';
-  const hasMore = !!note && (!!check || note.additionalObservations != null || note.sampleSize != null || long !== short);
+  const hasMore = (!!note && (!!check || note.additionalObservations != null || note.sampleSize != null || long !== short)) || sens.length > 0;
   return (
     <section className={`card mw-answer tone-${verdictTone(verdict)}`} aria-label="Answer">
       <div className="mw-ans-top">
@@ -471,19 +539,47 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
           )}
         </div>
       </div>
-      {(brk || note) && (
+      {(brk || note || (infl && infl.flagged.length > 0)) && (
         <div className="mw-ans-foot">
-          {brk && (
+          {infl && infl.flagged.length > 0 && infl.primary && (
             <p className="mw-ans-line">
-              <svg className="mw-warn-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M8 1.8 15 14H1L8 1.8Z" fill="currentColor" opacity="0.18" />
-                <path d="M8 1.8 15 14H1L8 1.8Z M8 6v3.6 M8 11.6v.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <b>Unstable:</b> the relationship changed on {formatDay(brk.date, false)}
-              {brk.p != null && <> (break test p {fmtP(brk.p)})</>}
+              <WarnIcon />
+              <span>
+                <b>Depends on {infl.flagged.length === 1 ? 'one weekend' : `${infl.flagged.length} weekends`}:</b> β {fmtNum(infl.primary.beta, 2)} with {infl.flagged.length === 1 ? 'it' : 'them'}
+                {infl.without.map((w) => (
+                  <span key={w.date}>
+                    , {fmtNum(w.beta, 2)} without {formatDay(w.date, false)}
+                  </span>
+                ))}
+                {infl.robust && <span title={infl.robust.methodName}> (robust fit {fmtNum(infl.robust.beta, 2)})</span>}
+              </span>
             </p>
           )}
-          {note && (
+          {brk && (
+            <p className="mw-ans-line">
+              <WarnIcon />
+              <span>
+                <b>Unstable:</b> the relationship changed on {formatDay((vb ?? brk).date, false)}
+                {(vb?.p ?? brk.p) != null && (
+                  <>
+                    {' '}
+                    ({vb ? `${vb.methodName}, ` : 'break test '}p {fmtP((vb?.p ?? brk.p)!)})
+                  </>
+                )}
+              </span>
+            </p>
+          )}
+          {more && sens.length > 0 && (
+            <p className="mw-ans-sens">
+              {sens.map((t) => (
+                <span key={t.sample + t.date}>
+                  Sensitivity, {sampleWords(t.sample)}
+                  {t.n != null ? ` (${t.n} ${unitWord[1]})` : ''}: break {formatDay(t.date, false)}, p {t.p != null ? fmtP(t.p) : '—'}.{' '}
+                </span>
+              ))}
+            </p>
+          )}
+          {note ? (
             <div className={`mw-ans-change${more ? ' open' : ''}`}>
               <span className="mw-ans-k">What would change the verdict</span>
               <span className="mw-ans-text">{more ? long : short}</span>
@@ -509,6 +605,12 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
                 </button>
               )}
             </div>
+          ) : (
+            sens.length > 0 && (
+              <button type="button" className="wb-link mw-ans-morebtn" aria-expanded={more} onClick={() => setMore((m) => !m)}>
+                {more ? 'Less' : 'More'}
+              </button>
+            )
           )}
         </div>
       )}
@@ -516,8 +618,17 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
   );
 }
 
+export function WarnIcon() {
+  return (
+    <svg className="mw-warn-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 1.8 15 14H1L8 1.8Z" fill="currentColor" opacity="0.18" />
+      <path d="M8 1.8 15 14H1L8 1.8Z M8 6v3.6 M8 11.6v.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /** "+ Add hypothesis", which opens an input in place; once written, the text in italics with an edit button. */
-function Hypothesis({ value, onChange }: { value: string; onChange: (t: string) => void }) {
+function Hypothesis({ value, onChange, saved }: { value: string; onChange: (t: string) => void; saved: boolean }) {
   const [editing, setEditing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -527,17 +638,17 @@ function Hypothesis({ value, onChange }: { value: string; onChange: (t: string) 
     return (
       <label className="mw-hyp">
         <span className="sr-only">Hypothesis</span>
-        <input
+        <input name="hypothesis"
           ref={input}
           type="text"
           value={value}
           placeholder="Write your hypothesis…"
-          maxLength={280}
+          maxLength={500}
           onChange={(e) => onChange(e.target.value)}
           onBlur={() => setEditing(false)}
           onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && setEditing(false)}
         />
-        <span className="mw-hyp-note">saved with the run</span>
+        <span className="mw-hyp-note">saved with the next run</span>
       </label>
     );
   if (!value.trim())
@@ -559,13 +670,14 @@ function Hypothesis({ value, onChange }: { value: string; onChange: (t: string) 
           <path d="M10.5 2.5l3 3L6 13H3v-3l7.5-7.5Z" />
         </svg>
       </button>
+      {!saved && <span className="mw-hyp-note">Run model to save it with the run</span>}
     </div>
   );
 }
 
 /** The pass-through scatter: every row, the fit with its 95% prediction band, the β = 1 line, and the rows after the
  * detected break shaded. At most six rows are labelled: the largest misses outside ±2σ. */
-function Scatter({ p, xKey, xName, ux, uy, brk, onPick }: { p: ModelPayload; xKey: string; xName: string; ux: Unit; uy: Unit; brk: { date: string; p: number | null } | null; onPick: (r: ModelRow) => void }) {
+function Scatter({ p, xKey, xName, ux, uy, brk, influential = [], fullRange = false, onPick }: { p: ModelPayload; xKey: string; xName: string; ux: Unit; uy: Unit; brk: { date: string; p: number | null } | null; influential?: string[]; fullRange?: boolean; onPick: (r: ModelRow) => void }) {
   const [ref, setRef] = useState<HTMLDivElement | null>(null);
   const [w, setW] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
@@ -584,10 +696,21 @@ function Scatter({ p, xKey, xName, ux, uy, brk, onPick }: { p: ModelPayload; xKe
     const d = (hi - lo || 1) * 0.06;
     return [lo - d, hi + d];
   };
-  const dx = ext(rows.map((r) => r.x[xKey]));
-  const dy = ext(rows.flatMap((r) => [r.y, r.piLow, r.piHigh]));
-  const sx = (v: number) => M.l + ((v - dx[0]) / (dx[1] - dx[0])) * (w - M.l - M.r);
-  const sy = (v: number) => H - M.b - ((v - dy[0]) / (dy[1] - dy[0])) * (H - M.t - M.b);
+  // Scaled to the bulk (1st–99th percentile of each axis) unless "Show full range" is on; points beyond it sit at the
+  // edge with a marker and their date.
+  const xs = rows.map((r) => r.x[xKey]);
+  const yv = rows.map((r) => r.y);
+  const bx = fullRange ? null : bulkRange(xs);
+  const by = fullRange ? null : bulkRange(yv);
+  const inX = (v: number) => !bx || (v >= bx[0] && v <= bx[1]);
+  const inY = (v: number) => !by || (v >= by[0] && v <= by[1]);
+  const dx = ext(xs.filter(inX));
+  const dy = ext(fullRange ? rows.flatMap((r) => [r.y, r.piLow, r.piHigh]) : [...yv.filter(inY), ...rows.filter((r) => inX(r.x[xKey])).map((r) => r.fitted)]);
+  const clampTo = (v: number, [a, b]: [number, number]) => Math.min(b, Math.max(a, v));
+  const sx = (v: number) => M.l + ((clampTo(v, dx) - dx[0]) / (dx[1] - dx[0])) * (w - M.l - M.r);
+  const sy = (v: number) => H - M.b - ((clampTo(v, dy) - dy[0]) / (dy[1] - dy[0])) * (H - M.t - M.b);
+  const clipped = (r: ModelRow) => r.x[xKey] < dx[0] || r.x[xKey] > dx[1] || r.y < dy[0] || r.y > dy[1];
+  const clipId = useId();
   const ticks = (lo: number, hi: number) => {
     const raw = (hi - lo) / 5;
     const pw = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -614,9 +737,15 @@ function Scatter({ p, xKey, xName, ux, uy, brk, onPick }: { p: ModelPayload; xKe
   const labels =
     w > 0
       ? placeLabels(
-          largestOutliers(rows, (r) => r.stdResid, outsideBand, 6).map((i) => {
+          [
+            ...rows.flatMap((r, i) => (clipped(r) || influential.includes(r.date.slice(0, 10)) ? [i] : [])),
+            ...largestOutliers(rows, (r) => r.stdResid, outsideBand, 6),
+          ]
+            .filter((i, k, a) => a.indexOf(i) === k)
+            .slice(0, 6)
+            .map((i) => {
             const r = rows[i];
-            const text = formatDay(r.date, false);
+            const text = influential.includes(r.date.slice(0, 10)) ? `${formatDay(r.date, false)} · influential` : clipped(r) ? `${formatDay(r.date, false)} · ${fmtMove(r.y, uy, 0)}` : formatDay(r.date, false);
             const tw = textWidth(text);
             const cx = sx(r.x[xKey]);
             const right = cx + 7 + tw <= w - M.r;
@@ -626,6 +755,7 @@ function Scatter({ p, xKey, xName, ux, uy, brk, onPick }: { p: ModelPayload; xKe
         ).slice(0, 6)
       : [];
   const hv = hover != null ? rows[hover] : null;
+  const isInfl = (r: ModelRow) => influential.includes(r.date.slice(0, 10));
   return (
     <div className="mw-scatter-plot" ref={setRef}>
       <div className="mw-legend">
@@ -640,6 +770,11 @@ function Scatter({ p, xKey, xName, ux, uy, brk, onPick }: { p: ModelPayload; xKe
         <span>
           <i className="mw-dot mw-dot-out" /> outside 95% band
         </span>
+        {influential.length > 0 && (
+          <span>
+            <i className="mw-dot mw-dot-infl" /> influential
+          </span>
+        )}
         <span>
           <i className="mw-line" /> fit
         </span>
@@ -673,22 +808,43 @@ function Scatter({ p, xKey, xName, ux, uy, brk, onPick }: { p: ModelPayload; xKe
           <text x={12} y={(M.t + H - M.b) / 2} className="mf-axis-label" textAnchor="middle" transform={`rotate(-90 12 ${(M.t + H - M.b) / 2})`}>
             {p.spec.y}
           </text>
-          <path d={band} fill={V4.band} />
+          <defs>
+            <clipPath id={clipId}>
+              <rect x={M.l} y={M.t} width={Math.max(0, w - M.l - M.r)} height={H - M.t - M.b} />
+            </clipPath>
+          </defs>
+          <path d={band} fill={V4.band} clipPath={`url(#${clipId})`} />
           {hi > lo && <line x1={sx(lo)} y1={sy(lo)} x2={sx(hi)} y2={sy(hi)} stroke={V4.axis} strokeWidth={1.2} strokeDasharray="5 4" />}
           {hi > lo && (
             <text x={sx(hi) - 4} y={sy(hi) + 14} className="mf-tick" textAnchor="end">
               β = 1
             </text>
           )}
-          <path d={line} fill="none" stroke={V4.fit} strokeWidth={2} />
+          <path d={line} fill="none" stroke={V4.fit} strokeWidth={2} clipPath={`url(#${clipId})`} />
           {rows.map((r, i) => {
             const a = after(r);
             const out = outsidePI(r);
+            const cx = sx(r.x[xKey]);
+            const cy = sy(r.y);
+            const infl = isInfl(r);
             return (
+              <g key={r.date}>
+              {infl && <circle cx={cx} cy={cy} r={mk.dotR + 5} className="mw-infl-ring" />}
+              {clipped(r) && (
+                <path
+                  className="mw-edge-mark"
+                  d={(() => {
+                    const ang = Math.atan2(r.y > dy[1] ? -1 : r.y < dy[0] ? 1 : 0, r.x[xKey] > dx[1] ? 1 : r.x[xKey] < dx[0] ? -1 : 0);
+                    const tip = [cx + Math.cos(ang) * 9, cy + Math.sin(ang) * 9];
+                    const l = [cx + Math.cos(ang + 2.5) * 5 + Math.cos(ang) * 3, cy + Math.sin(ang + 2.5) * 5 + Math.sin(ang) * 3];
+                    const rr = [cx + Math.cos(ang - 2.5) * 5 + Math.cos(ang) * 3, cy + Math.sin(ang - 2.5) * 5 + Math.sin(ang) * 3];
+                    return `M${tip[0]},${tip[1]}L${l[0]},${l[1]}L${rr[0]},${rr[1]}Z`;
+                  })()}
+                />
+              )}
               <circle
-                key={r.date}
-                cx={sx(r.x[xKey])}
-                cy={sy(r.y)}
+                cx={cx}
+                cy={cy}
                 r={hover === i ? mk.dotR + 2 : mk.dotR + 0.5}
                 fill={a ? 'var(--chart-4)' : V4.observedStroke}
                 stroke={out ? V4.copper : a ? V4.fit : V4.surface}
@@ -710,6 +866,7 @@ function Scatter({ p, xKey, xName, ux, uy, brk, onPick }: { p: ModelPayload; xKe
                   }
                 }}
               />
+              </g>
             );
           })}
           {labels.map((l) => (
@@ -894,7 +1051,7 @@ function Experiments({ workspaceId, studyName, instrumentName: inst }: { workspa
           {shown.map((r) => (
             <tr key={r.id} className={sel.includes(r.id) ? 'is-selected' : undefined}>
               <td>
-                <input type="checkbox" checked={sel.includes(r.id)} onChange={() => toggle(r.id)} aria-label={`Compare run ${r.id}`} />
+                <input name="compareRun" type="checkbox" checked={sel.includes(r.id)} onChange={() => toggle(r.id)} aria-label={`Compare run ${r.id}`} />
               </td>
               <td>
                 {formatDay(r.timestamp, false)} {formatClock(r.timestamp)}

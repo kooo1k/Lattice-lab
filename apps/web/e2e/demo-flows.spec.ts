@@ -8,13 +8,20 @@ test.beforeEach(async ({ page }) => {
 
 /** Waits for the workstation model page: the headline strip, the scatter beside the time panes, and the details
  * tabs with the Diagnostics tab open. */
-async function expectFittedModel(page: Page) {
+async function expectFittedModel(page: Page, kind: 'weekend' | 'macro' = 'weekend') {
   // Macro opens on "Charts and tests"; the "Model" tab returns to the model page.
   await expect(page.locator('.mw, .mf-tabs').first()).toBeVisible({ timeout: 150_000 });
   const back = page.getByRole('tab', { name: 'Model', exact: true });
   if (await back.isVisible()) await back.click();
-  await expect(page.getByRole('region', { name: 'Answer' }).getByText(/^Tracks /)).toBeVisible({ timeout: 150_000 });
-  await expect(page.getByRole('region', { name: 'Pass-through scatter' }).locator('svg')).toBeVisible();
+  if (kind === 'weekend') {
+    await expect(page.getByRole('region', { name: 'Answer' }).getByText(/^Tracks /)).toBeVisible({ timeout: 150_000 });
+    await expect(page.getByRole('region', { name: 'Pass-through scatter' }).locator('svg')).toBeVisible();
+  } else {
+    // One line per driver: "<driver>: <sign>, <significance> · β …", and the coefficient plot beside the panes.
+    await expect(page.getByRole('region', { name: 'Answer' }).locator('.mw-ans-lines li').first()).toHaveText(/: (positive|negative), (not )?significant · β /, { timeout: 150_000 });
+    await expect(page.getByRole('region', { name: 'Coefficients' }).locator('svg').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Macro liquidity · /, level: 1 })).toBeVisible();
+  }
   await expect(page.locator('.mw-time .mf-panes svg').first()).toBeVisible();
   const details = page.getByRole('region', { name: 'Model details' });
   await expect(details.getByRole('tab', { name: 'Diagnostics', selected: true })).toBeVisible();
@@ -70,7 +77,7 @@ test('Weekend gap: the workspace loads, the model fits, diagnostics show and Sha
 
 test('Macro liquidity: the workspace loads, the model fits, and the Regime map renders with its significance note', async ({ page }) => {
   await page.goto('/app/macro');
-  const details = await expectFittedModel(page);
+  const details = await expectFittedModel(page, 'macro');
   await expectDiagnostics(page, details);
 
   await page.getByRole('link', { name: 'Regime map' }).first().click();
@@ -90,4 +97,13 @@ test('Macro liquidity: the workspace loads, the model fits, and the Regime map r
 test('the old Compass address opens the Regime map', async ({ page }) => {
   await page.goto('/app/compass');
   await expect(page).toHaveURL(/\/app\/regime-map$/);
+});
+
+test('Sources: each source with its calls, and the cleaning rules the series report', async ({ page }) => {
+  await page.goto('/sources');
+  await expect(page.getByRole('heading', { name: 'Sources', level: 1 })).toBeVisible();
+  const table = page.getByRole('region', { name: 'Sources' });
+  await expect(table.locator('tbody tr').first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('region', { name: 'Endpoints called' }).locator('tbody tr').first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.src-rule').first()).toBeVisible({ timeout: 60_000 });
 });

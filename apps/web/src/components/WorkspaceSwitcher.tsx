@@ -164,7 +164,7 @@ function NameInput({ initial, label, onDone }: { initial: string; label: string;
     onDone(value);
   };
   return (
-    <input
+    <input name="workspaceName"
       ref={ref}
       className="ws-name-input"
       aria-label={label}

@@ -1,14 +1,16 @@
-// Landing page (UI-12). The hero example is the Weekend gap result as the API returns it, live when the API answers
-// (refreshed hourly) and otherwise as it returned it on RECORDED_ON. It leads with the result's contrast: a strong
-// in-sample link, no out-of-sample edge over the pre-open price. The page places numbers and computes nothing.
+// Landing page (UI-12). The hero example is the Weekend gap result for the default asset as the API returns it, live
+// when the API answers (refreshed hourly) and otherwise as it returned it on RECORDED_ON, written as factual result
+// lines (the workstation's answer card in short). The page places numbers and computes nothing.
 import type { ModelPayload } from '@contracts';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { WeekendVerdict } from '@/components/WeekendVerdict';
+import { fmtNum, fmtP, verdictInfo } from '@/lib/format';
 import { RECORDED_ON, weekendExample } from '@/lib/landingExample';
-import { fmtMove, termLabel } from '@/lib/modelFit';
+import { ALPHA } from '@/lib/ledger';
+import { firstRegressor, fmtMove, signed, termLabel } from '@/lib/modelFit';
 import { formatDay } from '@/lib/time';
 import { weekendContrast } from '@/lib/weekend';
+import { breakTests, influenceOf } from '@/lib/weekendDiag';
 
 export const revalidate = 3600;
 
@@ -23,8 +25,16 @@ export default async function Landing() {
   const model = ex.model.payload as ModelPayload;
   const contrast = weekendContrast(ex.gap, ex.model);
   const rows = model.series;
-  const terms = model.spec.terms.map((t) => termLabel(t.label));
   const sample = [...ex.model.provenance, ...ex.gap.provenance].some((p) => p.sample);
+  const reg = firstRegressor(model);
+  const c = model.coefficients.find((k) => k.term === reg?.id);
+  const verdict = verdictInfo(ex.gap.verdict ?? ex.model.verdict);
+  const vb = breakTests(ex.gap).find((t) => t.usedForVerdict) ?? null;
+  const infl = influenceOf(ex.gap);
+  const gain = contrast?.gain ?? null;
+  const beats = contrast?.edge == null ? null : contrast.edge === 'some';
+  const yesNo = (v: boolean | null) => (v == null ? 'not tested' : v ? 'yes' : 'no');
+  const ci = (lo: number, hi: number) => `[${signed(lo, 2)}, ${signed(hi, 2)}]`;
 
   return (
     <div className="lp">
@@ -67,21 +77,47 @@ export default async function Landing() {
 
           <figure className="lp-example" aria-labelledby="lp-q">
             <div className="lp-ex-head">
-              <span className="lp-ex-tag">Example question</span>
+              <span className="lp-ex-tag">Example result</span>
               <span className="lp-ex-src">{ex.live ? 'Live from the API' : `As the API returned it on ${formatDay(RECORDED_ON + 'T00:00:00Z')}`}</span>
             </div>
-            <h2 id="lp-q">Does weekend trading in tokenized NVIDIA predict Monday&rsquo;s open?</h2>
-            {contrast && <WeekendVerdict c={contrast} compact />}
+            <h2 id="lp-q">
+              Weekend gap · {ex.symbol}
+            </h2>
+            {verdict && <span className={`pill pill-sm ${verdict.tone === 'pos' ? 'pill-sig' : verdict.tone === 'warn' ? 'pill-warn' : verdict.tone === 'neg' ? 'pill-neg' : 'pill-ns'}`}>{verdict.label}</span>}
+            <ul className="lp-lines">
+              {c && (
+                <li>
+                  Tracks {model.spec.y}: <b>{yesNo(c.p < ALPHA)}</b> · β {signed(c.estimate, 2)} {ci(c.ciLow, c.ciHigh)} · p {fmtP(c.p)}
+                </li>
+              )}
+              {gain && (
+                <li>
+                  Beats the pre-open price: <b>{yesNo(beats)}</b> · p {fmtP(gain.p)}
+                  {contrast?.heldOut != null && <> on {contrast.heldOut} held-out weekends</>}
+                </li>
+              )}
+              {vb && vb.p != null && vb.p < ALPHA && (
+                <li>
+                  Unstable: break on {formatDay(vb.date, false)} ({vb.methodName}, p {fmtP(vb.p)})
+                </li>
+              )}
+              {infl && infl.flagged.length > 0 && infl.primary && (
+                <li>
+                  Depends on {infl.flagged.length === 1 ? 'one weekend' : `${infl.flagged.length} weekends`}: β {fmtNum(infl.primary.beta, 2)} with it
+                  {infl.without.map((w) => `, ${fmtNum(w.beta, 2)} without ${formatDay(w.date, false)}`).join('')}
+                  {infl.robust ? ` (robust fit ${fmtNum(infl.robust.beta, 2)})` : ''}
+                </li>
+              )}
+            </ul>
             {rows.length > 1 && (
               <>
                 <p className="lp-ex-sub">
-                  {model.spec.y}, explained by the {terms.map((t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t)).join(' and ')}: {rows.length} weeks, {formatDay(rows[0].date)} to{' '}
-                  {formatDay(rows[rows.length - 1].date)}. The fit is close in sample; the test that counts is above.
+                  {model.spec.y} ~ {reg ? termLabel(reg.label) : ''} · {rows.length} weekends · {formatDay(rows[0].date)} – {formatDay(rows[rows.length - 1].date)}
                 </p>
                 <FitChart rows={rows} />
                 <div className="lp-legend" aria-hidden="true">
                   <span>
-                    <i className="lp-dot" /> Monday gap
+                    <i className="lp-dot" /> {model.spec.y}
                   </span>
                   <span>
                     <i className="lp-line" /> Model, in sample
@@ -94,7 +130,7 @@ export default async function Landing() {
             )}
             <figcaption>
               {sample ? 'Computed on sample data. ' : ''}
-              <Link href="/app/weekend">Open it in the workbench</Link> for the diagnostics and the method.
+              <Link href={`/app/weekend?asset=${encodeURIComponent(ex.asset)}`}>Open it in the workstation</Link> for the diagnostics and the method.
             </figcaption>
           </figure>
         </section>
@@ -138,11 +174,11 @@ export default async function Landing() {
         <section className="lp-strip" aria-label="Where to start">
           <Link href="/app/weekend">
             <b>Weekend gap</b>
-            <span>The NVIDIA result above: a close fit, no forecasting edge</span>
+            <span>A tokenized stock&rsquo;s Monday gap on its weekend move</span>
           </Link>
           <Link href="/app">
             <b>Macro liquidity</b>
-            <span>BTC against the US 10Y real yield and bank reserves</span>
+            <span>A crypto outcome on real yields, bank reserves and the dollar</span>
           </Link>
           <Link href="/app/regime-map">
             <b>Regime map</b>

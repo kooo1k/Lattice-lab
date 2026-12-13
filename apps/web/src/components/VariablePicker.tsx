@@ -40,7 +40,7 @@ export function VariablePicker({
           <circle cx="11" cy="11" r="7" />
           <path d="M20 20l-3.5-3.5" />
         </svg>
-        <input
+        <input name="variable"
           autoFocus={autoFocus}
           role="combobox"
           aria-expanded={hits.length > 0}

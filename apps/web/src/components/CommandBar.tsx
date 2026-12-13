@@ -71,7 +71,7 @@ export function CommandBar({ ctx, onRun }: { ctx: CommandContext; onRun: (cmds: 
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="cmd-icon">
           <path d="M5 12h14M13 6l6 6-6 6" />
         </svg>
-        <input
+        <input name="command"
           ref={inputRef}
           role="combobox"
           aria-label="Command bar"

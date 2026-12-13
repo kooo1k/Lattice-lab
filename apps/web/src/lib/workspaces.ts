@@ -18,6 +18,8 @@ export const ONCHAIN_ITEMS: readonly DefaultItem[] = [
   { source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' },
   { source: 'study', studyId: 'structural_breaks', placement: 'overlay', params: { x: 'btc', y: 'sol' } },
 ];
+/** The asset the Weekend gap starter opens on; other pages default to it too. */
+export const DEFAULT_WEEKEND_ASSET = 'nvdax';
 /**
  * Weekend gap (BL-11): the workbench on the recorded NVDA model (Monday gap ~ weekend move + stress × weekend),
  * with tokenized NVIDIA and BTC (whose volatility states define stress) and the weekend-gap lens.
@@ -26,7 +28,7 @@ export const WEEKEND_ITEMS: readonly DefaultItem[] = [
   { source: 'series', placement: 'pane', instrumentId: 'nvdax', field: 'price', freq: '1d' },
   { source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' },
   { source: 'study', studyId: 'regime_shading', placement: 'overlay', params: { y: 'btc' } },
-  { source: 'study', studyId: 'weekend_gap', placement: 'lens', params: { asset: 'nvdax' } },
+  { source: 'study', studyId: 'weekend_gap', placement: 'lens', params: { asset: DEFAULT_WEEKEND_ASSET } },
 ];
 export const BLANK_ITEMS: readonly DefaultItem[] = [{ source: 'series', placement: 'pane', instrumentId: 'btc', field: 'price', freq: '1d' }];
 
@@ -43,8 +45,8 @@ interface StarterSpec {
   centerView?: CenterView;
 }
 const BUILTIN_SPEC: Record<string, StarterSpec> = {
-  // BTC against the US 10Y real yield (the studies' X) and bank reserves (an extra term); opens on its panes.
-  macro: { items: DEFAULT_ITEMS, terms: ['reserves'], centerView: 'charts' },
+  // BTC against the US 10Y real yield (the studies' X), bank reserves and the dollar; opens on the model page.
+  macro: { items: DEFAULT_ITEMS, terms: ['reserves', 'usd_broad'], centerView: 'series' },
   weekend: { items: WEEKEND_ITEMS, watchlist: ['nvdax', 'tslax', 'aaplx', 'spyx', 'btc'], model: 'weekend_gap', centerView: 'series' },
   // On-chain Solana opens on its pools view: the screen, pool depth and exit liquidity (BL-16).
   onchain: { items: ONCHAIN_ITEMS, watchlist: ['sol', 'btc', 'eth', 'nvdax', 'tslax'], centerView: 'pools' },

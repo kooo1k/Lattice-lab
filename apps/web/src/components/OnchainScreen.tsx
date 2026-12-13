@@ -60,19 +60,19 @@ export function OnchainScreen({ studyIds, instruments }: { studyIds: ReadonlySet
       >
         <label>
           <span>Min liquidity, USD</span>
-          <input className="mono" inputMode="decimal" value={draft.minLiquidityUsd} onChange={(e) => set('minLiquidityUsd', e.target.value)} placeholder="no limit" />
+          <input name="minLiquidityUsd" className="mono" inputMode="decimal" value={draft.minLiquidityUsd} onChange={(e) => set('minLiquidityUsd', e.target.value)} placeholder="no limit" />
         </label>
         <label>
           <span>Min age, hours</span>
-          <input className="mono" inputMode="decimal" value={draft.minAgeHours} onChange={(e) => set('minAgeHours', e.target.value)} placeholder="no limit" />
+          <input name="minAgeHours" className="mono" inputMode="decimal" value={draft.minAgeHours} onChange={(e) => set('minAgeHours', e.target.value)} placeholder="no limit" />
         </label>
         <label>
           <span>Max top-10 holders, %</span>
-          <input className="mono" inputMode="decimal" value={draft.maxTop10Pct} onChange={(e) => set('maxTop10Pct', e.target.value)} placeholder="no limit" />
+          <input name="maxTop10Pct" className="mono" inputMode="decimal" value={draft.maxTop10Pct} onChange={(e) => set('maxTop10Pct', e.target.value)} placeholder="no limit" />
         </label>
         <label>
           <span>Quote token</span>
-          <select value={draft.quoteTokenPreset} onChange={(e) => set('quoteTokenPreset', e.target.value)}>
+          <select name="quoteTokenPreset" value={draft.quoteTokenPreset} onChange={(e) => set('quoteTokenPreset', e.target.value)}>
             {QUOTE_PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
@@ -81,7 +81,7 @@ export function OnchainScreen({ studyIds, instruments }: { studyIds: ReadonlySet
           </select>
         </label>
         <label className="screen-check">
-          <input type="checkbox" checked={draft.excludeHoneypots} onChange={(e) => set('excludeHoneypots', e.target.checked)} />
+          <input name="excludeHoneypots" type="checkbox" checked={draft.excludeHoneypots} onChange={(e) => set('excludeHoneypots', e.target.checked)} />
           <span>Exclude honeypots</span>
         </label>
         <button type="submit" className="btn-primary" disabled={!!error || (!dirty && load.status !== 'error')}>

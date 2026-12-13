@@ -211,7 +211,7 @@ export function Watchlist({
         </ul>
       )}
       {unwatched.length > 0 && (
-        <select
+        <select name="watchAdd"
           className="watch-add"
           aria-label="Add to watchlist"
           value=""

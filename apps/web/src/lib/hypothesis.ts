@@ -1,6 +1,6 @@
 // Hypothesis lab (HL-04, HL-06): the parsed spec as editable chips, the lead-lag profile, the verdict and the
 // actions. Pure, for tests. Nothing is computed: the API returns the correlations, band and verdicts.
-import type { Freq, HypothesisResult, HypothesisSpec, LensPayload, StudyResult, Verdict } from '@contracts';
+import type { Freq, HypothesisResult, HypothesisSpec, LensPayload, StudyResult } from '@contracts';
 import { fmtNum } from './format';
 import { pythonWithContext } from './inspector';
 import { formatDay } from './time';
@@ -88,16 +88,6 @@ export function evidence(r: Pick<HypothesisResult, 'passed' | 'total' | 'tests'>
     mismatch: r.tests.length !== total ? `The API reports ${total} tests but returned ${r.tests.length} results; only those are listed.` : null,
   };
 }
-
-export const OVERALL_MEANING: Partial<Record<Verdict, string>> = {
-  significant: 'The claim holds up: the evidence clears the false-discovery-adjusted threshold across the battery.',
-  passes: 'The claim holds up across the battery.',
-  weak: 'There is some support, but not enough to rule out noise.',
-  not_significant: 'The data do not support the claim over this sample.',
-  unstable: 'The link changes over time, so a single verdict would mislead.',
-  conditional: 'The link appears only in some conditions, not as a general rule.',
-  fails: 'The claim fails the battery.',
-};
 
 /** One analysis for "Copy as Python": the spec, then every test's snippet with its context. */
 export function hypothesisPython(r: HypothesisResult): string {

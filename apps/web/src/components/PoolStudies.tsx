@@ -78,7 +78,7 @@ function PoolDepth() {
       >
         <label>
           <span>Solana pool address</span>
-          <input className="mono" value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} aria-invalid={bad} />
+          <input name="pool" className="mono" value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} aria-invalid={bad} />
         </label>
         <button type="submit" className="btn-primary" disabled={bad || !draft.trim()}>
           Measure
@@ -161,7 +161,7 @@ function ExitLiquidity({ instruments }: { instruments: readonly Instrument[] }) 
       >
         {draft.map((h, k) => (
           <div key={k} className="exit-holding">
-            <select aria-label="Token" value={h.asset} onChange={(e) => set(k, { asset: e.target.value })}>
+            <select name="holdingToken" aria-label="Token" value={h.asset} onChange={(e) => set(k, { asset: e.target.value })}>
               {tokens.length === 0 && <option value={h.asset}>{h.asset}</option>}
               {tokens.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -169,8 +169,8 @@ function ExitLiquidity({ instruments }: { instruments: readonly Instrument[] }) 
                 </option>
               ))}
             </select>
-            <input aria-label="Amount" className="mono" inputMode="decimal" value={Number.isFinite(h.amount) ? h.amount : ''} onChange={(e) => set(k, { amount: Number(e.target.value) })} />
-            <input aria-label="Pool address" className="mono" value={h.pool} onChange={(e) => set(k, { pool: e.target.value })} spellCheck={false} />
+            <input name="holdingAmount" aria-label="Amount" className="mono" inputMode="decimal" value={Number.isFinite(h.amount) ? h.amount : ''} onChange={(e) => set(k, { amount: Number(e.target.value) })} />
+            <input name="holdingPool" aria-label="Pool address" className="mono" value={h.pool} onChange={(e) => set(k, { pool: e.target.value })} spellCheck={false} />
             {draft.length > 1 && (
               <button type="button" className="btn-x" aria-label="Remove holding" onClick={() => setDraft((d) => d.filter((_, i) => i !== k))}>
                 ×
@@ -186,7 +186,7 @@ function ExitLiquidity({ instruments }: { instruments: readonly Instrument[] }) 
           )}
           <label>
             <span>Impact limit, %</span>
-            <input className="mono" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
+            <input name="limit" className="mono" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
           </label>
           <button type="submit" className="btn-primary" disabled={!!invalid}>
             Check exits

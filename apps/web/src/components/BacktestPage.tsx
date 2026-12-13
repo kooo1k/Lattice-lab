@@ -7,12 +7,10 @@
 import type { StudyResult } from '@contracts';
 import Link from 'next/link';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, describeError } from '@/lib/api';
+import { api, describeError, type WeekendAssets } from '@/lib/api';
 import {
-  BACKTEST_POOLS,
   backtestData,
   backtestRequest,
-  COST_SCENARIO,
   costLabel,
   costReading,
   costRequest,
@@ -20,15 +18,19 @@ import {
   tradeReturnsPct,
   type BreakSplit,
   type SplitSide,
+  fmtBps,
   refusalWords,
-  STRATEGY,
+  strategyFor,
   type BacktestData,
+  type CostLevel,
+  type StrategySpec,
   type EquityPoint,
   type MonteCarlo,
 } from '@/lib/backtest';
 import { fmtNum, fmtP } from '@/lib/format';
 import { formatClock, formatDay } from '@/lib/time';
 import { V4 } from '@/lib/theme';
+import { DEFAULT_WEEKEND_ASSET } from '@/lib/workspaces';
 import { verdictPill } from './ModelPage';
 import { useReportProvenance } from './ProvenanceProvider';
 import { ReproKey } from './ReproKey';
@@ -54,50 +56,124 @@ function useRun(req: ReturnType<typeof backtestRequest> | null, seq: number): Ru
   return run;
 }
 
-const pct = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%`);
+const pct = (v: number | null | undefined, d = 1) => {
+  if (v == null || !Number.isFinite(v)) return '—';
+  const r = Number(v.toFixed(d));
+  return `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(d)}%`;
+};
 const usd = (v: number) => `${v < 0 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
 
+/** The asset in the address (?asset=), else the weekend default when the API lists it, else the first eligible one. */
+function pickAsset(list: WeekendAssets | null, wanted: string | null): string | null {
+  if (!list) return null;
+  const ids = list.assets.map((a) => a.asset);
+  if (wanted && ids.includes(wanted)) return wanted;
+  return ids.includes(DEFAULT_WEEKEND_ASSET) ? DEFAULT_WEEKEND_ASSET : (list.assets.find((a) => a.eligible)?.asset ?? ids[0] ?? null);
+}
+
 export function BacktestPage() {
-  const req = useMemo(() => backtestRequest(), []);
+  const [assets, setAssets] = useState<WeekendAssets | null>(null);
+  const [assetsError, setAssetsError] = useState<string | null>(null);
+  const [wanted, setWanted] = useState<string | null>(null);
+  useEffect(() => {
+    setWanted(new URLSearchParams(window.location.search).get('asset'));
+    let live = true;
+    api
+      .weekendAssets()
+      .then((r) => live && setAssets(r))
+      .catch((e: unknown) => live && setAssetsError(describeError(e)));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const assetId = pickAsset(assets, wanted);
+  const row = assets?.assets.find((a) => a.asset === assetId) ?? null;
+  const spec: StrategySpec | null = row ? strategyFor(row) : null;
+  const req = useMemo(() => (spec?.pool ? backtestRequest(spec) : null), [spec?.pool, spec?.y, spec?.x, spec?.from]); // eslint-disable-line react-hooks/exhaustive-deps
   const [seq, setSeq] = useState(0);
   const run = useRun(req, seq);
-  const result = run.status === 'ok' ? run.result : null;
+  const result = req && run.status === 'ok' ? run.result : null;
   const data = backtestData(result);
   useReportProvenance('backtest', useMemo(() => (result ? [{ usedBy: 'Signal backtest', provenance: result.provenance }] : []), [result]));
+  const choose = (id: string) => {
+    setWanted(id);
+    const u = new URL(window.location.href);
+    u.searchParams.set('asset', id);
+    window.history.replaceState(null, '', u.toString());
+  };
+  const asOf = result?.provenance.map((p) => p.asOf).filter(Boolean).sort().pop() ?? null;
+  const ex = data?.exposure;
 
   return (
     <div className="page bt">
-      <header className="mw-top bt-top">
-        <div className="mw-title">
-          <p className="page-kicker">Backtest · walk-forward, no look-ahead</p>
-          <h1 className="page-title">{STRATEGY.name}</h1>
-          <p className="page-sub">
-            NVDA Monday gap ~ NVDAx weekend move · weekends since {formatDay(STRATEGY.from)} · traded in {BACKTEST_POOLS[0].label}
-          </p>
-        </div>
-        <div className="mw-actions">
-          <Link className="action-button" href="/app/weekend">
+      <header className="mw-head">
+        <div className="mw-row">
+          <label className="mw-select">
+            <span className="sr-only">Asset</span>
+            <select
+              name="asset"
+              value={assetId ?? ''}
+              disabled={!assets}
+              style={{ width: `calc(${Math.max(12, ...(assets?.assets ?? []).map((a) => `${a.symbol} · ${a.weekendCount} weekends`.length))}ch + 40px)` }}
+              onChange={(e) => choose(e.target.value)}
+              title={assetsError ? `The asset list did not load: ${assetsError}` : undefined}
+            >
+              {!assets && <option value="">Loading assets…</option>}
+              {assets?.assets.map((a) => (
+                <option key={a.asset} value={a.asset} disabled={!a.eligible}>
+                  {a.symbol} · {a.weekendCount} weekends{a.eligible ? '' : ` · ${a.ineligibleReason ?? 'not eligible'}`}
+                  {a.eligible && !a.poolAddress ? ` · ${a.poolUnavailableReason ?? 'no on-chain pool'}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          {asOf && (
+            <span className="mw-asof">
+              Data as of {formatDay(asOf, false)} {formatClock(asOf)}
+            </span>
+          )}
+          <span className="mw-spacer" />
+          <Link className="quiet-button" href={assetId ? `/app/weekend?asset=${encodeURIComponent(assetId)}` : '/app/weekend'}>
             Weekend model
           </Link>
-          <Link className="action-button" href="/ledger">
+          <Link className="quiet-button" href="/ledger">
             Research ledger
           </Link>
-          <button type="button" className="btn-primary mw-run" onClick={() => setSeq((n) => n + 1)} disabled={run.status === 'loading'}>
-            {run.status === 'loading' ? 'Running…' : 'Run backtest'}
+          <button type="button" className="btn-primary mw-run" onClick={() => setSeq((n) => n + 1)} disabled={!req || run.status === 'loading'}>
+            {req && run.status === 'loading' ? 'Running…' : 'Run backtest'}
           </button>
         </div>
+        <h1 className="mw-h1">Signal check · {spec ? `${spec.yLabel} ~ ${spec.xLabel}` : '…'}</h1>
+        <p className="mw-formula-line">
+          {result && <span>{result.method.model}</span>}
+          {data && (
+            <span>
+              {data.heldOut} held-out of {data.sampleSize ?? '—'} weekends since {formatDay(spec?.from ?? '')}
+            </span>
+          )}
+          {spec?.poolLabel && <span>traded in {spec.poolLabel}</span>}
+          {ex && (ex.label || ex.notionalUsd != null) && (
+            <span title={data?.costRange?.sizeNote ?? undefined}>
+              exposure {ex.label ?? `${usd0(ex.notionalUsd!)} per trade${ex.capitalUsd != null ? ` from ${usd0(ex.capitalUsd)} starting equity` : ''}`}
+            </span>
+          )}
+        </p>
       </header>
 
-      <div className="mw-formula bt-rule">
-        <span className="dim">Strategy</span>
-        <span className="bt-words">{STRATEGY.words}</span>
-      </div>
-
-      {run.status === 'loading' && <State kind="loading" title="Running the walk-forward backtest…" />}
-      {run.status === 'error' && <Refused error={run.error} onRetry={() => setSeq((n) => n + 1)} />}
+      {!assets && !assetsError && <State kind="loading" title="Loading the tokenized stocks…" />}
+      {assetsError && <State kind="error" title="The asset list did not load" error={assetsError} />}
+      {spec && !spec.pool && (
+        <section className="card bt-refused" role="status" aria-label="No pool to trade">
+          <span className="eyebrow">Backtest unavailable for {spec.symbol}</span>
+          <h2>{spec.poolUnavailableReason}</h2>
+          <p className="dim">The backtest trades the token in its Solana pool and charges that pool&rsquo;s fee and price impact; without a pool there is nothing to price.</p>
+        </section>
+      )}
+      {req && run.status === 'loading' && <State kind="loading" title="Running the walk-forward backtest…" />}
+      {req && run.status === 'error' && <Refused error={run.error} onRetry={() => setSeq((n) => n + 1)} />}
       {data && result && <Results data={data} result={result} />}
 
-      <PoolCosts />
+      {spec?.pool && <PoolCosts pool={spec.pool} label={spec.poolLabel ?? spec.pool} />}
 
       <p className="bt-foot dim small">
         Past held-out performance under the stated costs, not a forecast or a trade recommendation. Every number on this page comes from the API&rsquo;s backtest and
@@ -106,6 +182,8 @@ export function BacktestPage() {
     </div>
   );
 }
+
+const usd0 = (v: number) => `$${Math.round(v).toLocaleString('en-US')}`;
 
 function Refused({ error, onRetry }: { error: string; onRetry: () => void }) {
   const w = refusalWords(error);
@@ -141,6 +219,22 @@ function Cell({ k, children }: { k: string; children: ReactNode }) {
   );
 }
 
+/** One cost level: its label and per-leg cost, total return with its interval, and its own verdict. */
+function CostLevelRow({ l }: { l: CostLevel }) {
+  return (
+    <span className="bt-level">
+      <span className="bt-level-k">
+        {l.label}
+        {l.referenceCostBps != null && <span className="dim"> · {fmtBps(Math.round(l.referenceCostBps * 10) / 10)} bp</span>}
+      </span>
+      <span className="bt-level-v">
+        {pct(l.totalReturnPct)} {l.totalReturnCi && <span className="dim">[{pct(l.totalReturnCi[0])}, {pct(l.totalReturnCi[1])}]</span>} {verdictPill(l.verdict ?? undefined, ' pill-sm')}
+        {l.costDriven && <span className="pill pill-warn pill-sm no-dot" title="No edge before costs, and the return interval after costs is entirely below zero">cost-driven loss</span>}
+      </span>
+    </span>
+  );
+}
+
 function Results({ data, result }: { data: BacktestData; result: StudyResult }) {
   const mc = data.monteCarlo;
   const note = data.evidenceNote;
@@ -154,12 +248,22 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
           <span className="mw-note">{data.finding}</span>
           <ReproKey result={result} />
         </Cell>
-        <Cell k="Total return after costs">
-          <span className="mw-big">{pct(data.totalReturnPct)}</span>
-          {data.totalReturnCi && (
-            <span className="mw-sub">
-              95% interval {pct(data.totalReturnCi[0])} to {pct(data.totalReturnCi[1])}
-            </span>
+        <Cell k="Across cost levels">
+          {data.costRange ? (
+            <>
+              <CostLevelRow l={data.costRange.lower} />
+              <CostLevelRow l={data.costRange.upper} />
+              {data.costRange.finding && <span className="mw-sub">{data.costRange.finding}</span>}
+            </>
+          ) : (
+            <>
+              <span className="mw-big">{pct(data.totalReturnPct)}</span>
+              {data.totalReturnCi && (
+                <span className="mw-sub">
+                  95% interval {pct(data.totalReturnCi[0])} to {pct(data.totalReturnCi[1])}
+                </span>
+              )}
+            </>
           )}
           <span className="mw-sub">
             {data.heldOut} held-out of {data.sampleSize ?? '—'} weekends · {data.trades.length} trades
@@ -249,7 +353,7 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
             <h2>Cost sensitivity</h2>
             <span className="dim">total return with its 95% interval at each cost level</span>
           </div>
-          <Sensitivity rows={data.sensitivity} bps={data.fixedCostBps} />
+          <Sensitivity rows={data.sensitivity} lower={data.costRange?.lower ?? null} upper={data.costRange?.upper ?? null} />
           <p className="small bt-pad">
             <b>{label}.</b> <span className="dim">{data.costBasis ?? ''}</span>
           </p>
@@ -274,27 +378,26 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
   );
 }
 
-/** The cost rows: with a fixed scenario the API names the cost per leg; otherwise the measured pool costs. */
-function scenarioName(m: number, bps: number | null): string {
-  if (bps == null) return COST_SCENARIO[m] ?? `${m}× costs`;
-  return m === 0 ? 'No costs (0×)' : `${m * bps} bp per leg (${m}×)`;
-}
-
-/** Total return at each cost level as a dot with its 95% interval, against zero. */
-function Sensitivity({ rows, bps }: { rows: BacktestData['sensitivity']; bps: number | null }) {
-  if (!rows.length) return <p className="dim bt-pad">Not returned.</p>;
+/** Total return at each cost level as a dot with its 95% interval, against zero: no costs, the pool fee only, the fee
+ * plus the impact bound (1×) and twice that (2×). Row names are the API's level labels. */
+function Sensitivity({ rows, lower, upper }: { rows: BacktestData['sensitivity']; lower: CostLevel | null; upper: CostLevel | null }) {
+  type Row = { key: string; name: string; v: number; ci: [number, number] | null; main: boolean };
+  const name = (m: number) => (m === 0 ? 'No costs' : upper?.label ? `${m === 1 ? '' : `${m}× `}${upper.label}${m === 1 ? ' (1×)' : ''}` : `${m}× costs`);
+  const all: Row[] = rows.map((r) => ({ key: `m${r.costMultiplier}`, name: name(r.costMultiplier), v: r.totalReturnPct, ci: r.totalReturnCi, main: r.costMultiplier === 1 }));
+  if (lower?.totalReturnPct != null) all.splice(Math.min(1, all.length), 0, { key: 'fee', name: lower.label || 'Pool fee only', v: lower.totalReturnPct, ci: lower.totalReturnCi, main: false });
+  if (!all.length) return <p className="dim bt-pad">Not returned.</p>;
   const W2 = 560;
-  const rowH = 44;
-  const M = { l: 150, r: 24, t: 8, b: 28 };
-  const H2 = M.t + rows.length * rowH + M.b;
-  const vals = rows.flatMap((r) => [r.totalReturnPct, ...(r.totalReturnCi ?? [])]).concat(0);
+  const rowH = 40;
+  const M = { l: 200, r: 24, t: 8, b: 28 };
+  const H2 = M.t + all.length * rowH + M.b;
+  const vals = all.flatMap((r) => [r.v, ...(r.ci ?? [])]).concat(0);
   const lo0 = Math.min(...vals);
   const hi0 = Math.max(...vals);
   const pad = (hi0 - lo0) * 0.08 || 1;
   const [lo, hi] = [lo0 - pad, hi0 + pad];
   const sx = (v: number) => M.l + ((v - lo) / (hi - lo)) * (W2 - M.l - M.r);
   return (
-    <svg viewBox={`0 0 ${W2} ${H2}`} className="bt-svg bt-pad" role="img" aria-label="Total return at 0×, 1× and 2× costs with 95% intervals">
+    <svg viewBox={`0 0 ${W2} ${H2}`} className="bt-svg bt-pad" role="img" aria-label="Total return at each cost level with 95% intervals">
       {ticks(lo, hi, 5).map((v) => (
         <g key={v}>
           <line x1={sx(v)} x2={sx(v)} y1={M.t} y2={H2 - M.b} className={v === 0 ? 'mf-zero' : 'mf-grid'} />
@@ -303,18 +406,17 @@ function Sensitivity({ rows, bps }: { rows: BacktestData['sensitivity']; bps: nu
           </text>
         </g>
       ))}
-      {rows.map((r, i) => {
+      {all.map((r, i) => {
         const y = M.t + i * rowH + rowH / 2;
-        const main = r.costMultiplier === 1;
         return (
-          <g key={r.costMultiplier}>
-            <text x={0} y={y + 4} className={main ? 'mf-tick mf-strong' : 'mf-tick'}>
-              {scenarioName(r.costMultiplier, bps)}
+          <g key={r.key}>
+            <text x={0} y={y + 4} className={r.main ? 'mf-tick mf-strong' : 'mf-tick'}>
+              {r.name}
             </text>
-            {r.totalReturnCi && <line x1={sx(r.totalReturnCi[0])} x2={sx(r.totalReturnCi[1])} y1={y} y2={y} stroke={V4.fit} strokeWidth={main ? 6 : 4} strokeLinecap="round" opacity={0.35} />}
-            <circle cx={sx(r.totalReturnPct)} cy={y} r={main ? 6 : 5} fill={V4.fit} stroke={V4.surface} strokeWidth={2} />
-            <text x={sx(r.totalReturnPct)} y={y - 11} className="mf-tick mf-strong" textAnchor="middle">
-              {pct(r.totalReturnPct)}
+            {r.ci && <line x1={sx(r.ci[0])} x2={sx(r.ci[1])} y1={y} y2={y} stroke={V4.fit} strokeWidth={r.main ? 6 : 4} strokeLinecap="round" opacity={0.35} />}
+            <circle cx={sx(r.v)} cy={y} r={r.main ? 6 : 5} fill={V4.fit} stroke={V4.surface} strokeWidth={2} />
+            <text x={sx(r.v)} y={y - 11} className="mf-tick mf-strong" textAnchor="middle">
+              {pct(r.v)}
             </text>
           </g>
         );
@@ -607,87 +709,64 @@ function DrawdownChart({ points }: { points: EquityPoint[] }) {
 
 // ---------- cost method per pool ----------
 
-function PoolCosts() {
+function PoolCosts({ pool, label }: { pool: string; label: string }) {
+  const req = useMemo(() => costRequest(pool), [pool]);
+  const run = useRun(req, 0);
+  const reading = run.status === 'ok' ? costReading(run.result) : null;
+  useReportProvenance(`cost-${pool}`, useMemo(() => (run.status === 'ok' ? [{ usedBy: `Trade cost · ${label}`, provenance: run.result.provenance }] : []), [run, label]));
   return (
-    <section className="card bt-pools" aria-label="Cost method per pool">
+    <section className="card bt-pools" aria-label="Trade cost in this pool">
       <div className="bt-chart-head">
-        <h2>Cost method per pool</h2>
-        <span className="dim small">A $1,000 trade, from each pool&rsquo;s recorded reserves and trades. The backtest&rsquo;s 1× cost is the fee alone.</span>
+        <h2>Trade cost in this pool</h2>
+        <span className="dim small">
+          {label} · <span className="mono">{pool.slice(0, 4)}…{pool.slice(-4)}</span>
+          {reading ? ` · a $${Math.round(reading.notionalUsd).toLocaleString('en-US')} trade` : ''}
+          {reading?.asOf ? ` · as of ${formatDay(reading.asOf)}` : ''}
+        </span>
       </div>
-      <table className="table-v4">
-        <colgroup>
-          <col style={{ width: '18%' }} />
-          <col style={{ width: '18%' }} />
-          <col style={{ width: '9%' }} />
-          <col style={{ width: '17%' }} />
-          <col />
-        </colgroup>
-        <thead>
-          <tr>
-            <th>Pool</th>
-            <th>Method</th>
-            <th className="n">Pool fee</th>
-            <th className="n">Price impact, $1,000</th>
-            <th>State</th>
-          </tr>
-        </thead>
-        <tbody>
-          {BACKTEST_POOLS.map((p) => (
-            <PoolCostRow key={p.address} address={p.address} label={p.label} />
-          ))}
-        </tbody>
-      </table>
+      {run.status === 'loading' ? (
+        <p className="dim bt-pad">Measuring…</p>
+      ) : run.status === 'error' ? (
+        <p className="bt-pad">
+          <b>{refusalWords(run.error).title}.</b> <span className="dim">{refusalWords(run.error).detail}</span>
+        </p>
+      ) : reading ? (
+        <table className="table-v4">
+          <thead>
+            <tr>
+              <th>Method</th>
+              <th className="n">Pool fee</th>
+              <th className="n">Price impact</th>
+              <th>Cost per leg</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                {reading.method}
+                {reading.trades != null && <div className="dim small">{reading.trades} trades recorded</div>}
+              </td>
+              <td className="n">{reading.feeBps != null ? `${fmtBps(reading.feeBps)} bp` : <span className="dim">{reading.feeReason ?? 'unknown'}</span>}</td>
+              <td className="n">
+                {reading.impactPct != null ? (
+                  <>
+                    {reading.impactPct.toFixed(3)}%{reading.ciPct && <span className="dim"> [{reading.ciPct[0].toFixed(3)}, {reading.ciPct[1].toFixed(3)}]</span>}
+                  </>
+                ) : reading.impactBoundBps != null ? (
+                  `at most ${fmtBps(Math.round(reading.impactBoundBps * 100) / 100)} bp`
+                ) : (
+                  '—'
+                )}
+              </td>
+              <td>{reading.costLabel ?? '—'}</td>
+              <td className="dim">{reading.unavailableReason ?? reading.feeReason ?? ''}</td>
+            </tr>
+          </tbody>
+        </table>
+      ) : (
+        <p className="dim bt-pad">The API returned a result this page cannot read.</p>
+      )}
     </section>
   );
 }
-
-function PoolCostRow({ address, label }: { address: string; label: string }) {
-  const req = useMemo(() => costRequest(address), [address]);
-  const run = useRun(req, 0);
-  const reading = run.status === 'ok' ? costReading(run.result) : null;
-  useReportProvenance(`cost-${address}`, useMemo(() => (run.status === 'ok' ? [{ usedBy: `Trade cost · ${label}`, provenance: run.result.provenance }] : []), [run, label]));
-  return (
-    <tr>
-      <td>
-        {label}
-        <div className="dim small mono">{address.slice(0, 4)}…{address.slice(-4)}</div>
-      </td>
-      {run.status === 'loading' ? (
-        <td colSpan={4} className="dim">
-          Measuring…
-        </td>
-      ) : run.status === 'error' ? (
-        <td colSpan={4}>
-          <b>{refusalWords(run.error).title}.</b> <span className="dim">{refusalWords(run.error).detail}</span>
-        </td>
-      ) : reading ? (
-        <>
-          <td>{reading.method}</td>
-          <td className="n">{reading.feeBps != null ? `${reading.feeBps} bp` : <span className="dim">not read</span>}</td>
-          <td className="n">
-            {reading.impactPct != null ? (
-              <>
-                {reading.impactPct.toFixed(3)}%{reading.ciPct && <span className="dim"> [{reading.ciPct[0].toFixed(3)}, {reading.ciPct[1].toFixed(3)}]</span>}
-              </>
-            ) : (
-              reading.boundLabel ?? '—'
-            )}
-          </td>
-          <td>
-            {reading.states.map((s) => (
-              <div key={s.kind} className={`bt-state bt-state-${s.kind}`}>
-                {s.text}
-              </div>
-            ))}
-            {reading.trades != null && <div className="dim small">{reading.trades} trades recorded{reading.asOf ? ` · as of ${formatDay(reading.asOf)}` : ''}</div>}
-          </td>
-        </>
-      ) : (
-        <td colSpan={4} className="dim">
-          The API returned a result this page cannot read.
-        </td>
-      )}
-    </tr>
-  );
-}
-

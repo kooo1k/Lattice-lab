@@ -41,7 +41,7 @@ export function useModelFit(
   terms: readonly string[],
   selection: SelectedRange | null,
   seq: number,
-  opts: { fixed?: FixedModel | null; labelOf?: (id: string) => string; workspaceId?: string } = {},
+  opts: { fixed?: FixedModel | null; labelOf?: (id: string) => string; workspaceId?: string; /** The user's hypothesis, sent with the run and kept in the ledger. */ hypothesis?: () => string } = {},
 ) {
   const pair = useMemo(() => (items ? currentPair({ items: [...items] }) : { y: null, x: null }), [items]);
   const est = useMemo(() => (items ? estimationOf(items) : { window: null, lags: null }), [items]);
@@ -75,7 +75,7 @@ export function useModelFit(
         );
     setRequest(req);
     api
-      .runStudy({ ...req, ...(opts.workspaceId ? { workspaceId: opts.workspaceId } : {}) })
+      .runStudy({ ...req, ...(opts.workspaceId ? { workspaceId: opts.workspaceId } : {}), ...(opts.hypothesis?.().trim() ? { hypothesis: opts.hypothesis().trim() } : {}) })
       .then((result) => alive && setRun(result.payload.kind === 'model' ? { status: 'ok', result } : { status: 'error', error: `The fit returned a ${result.payload.kind}, not a model.`, offline: false }))
       .catch((e) => alive && setRun({ status: 'error', error: describeError(e), offline: e instanceof ApiError && e.status === 0 }));
     return () => {

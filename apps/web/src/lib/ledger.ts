@@ -38,23 +38,32 @@ export function survivors(runs: readonly LedgerRun[]): number {
 
 export type StageState = 'passed' | 'failed' | 'locked' | 'next';
 export interface Stage {
-  name: 'Hypothesis' | 'Robustness' | 'Backtest' | 'Paper';
+  name: 'Hypothesis' | 'Robustness' | 'Out of sample' | 'Monitored';
   state: StageState;
   why: string;
+}
+
+/** Studies that test on observations held out of the fit. */
+const OUT_OF_SAMPLE = new Set(['walk_forward', 'weekend_walk_forward', 'weekend_gap', 'signal_backtest']);
+
+/** The outcome or asset a run is about (its asset, else its outcome y), to match held-out tests to it. */
+function subjectOf(r: LedgerRun): string | null {
+  const v = r.params?.asset ?? r.params?.y;
+  return typeof v === 'string' ? v.replace(/_(monday_gap|weekend_move)$/, '') : null;
 }
 
 /**
  * The pipeline for one result. Each stage opens only when the one before it passed:
  * Hypothesis — the run's own verdict passes;
  * Robustness — its p still clears 5% after correcting for every test in the workspace, and no break flags instability;
- * Backtest — a walk-forward backtest in the same workspace returns a passing verdict;
- * Paper — the next step, not built yet.
+ * Out of sample — a held-out test on the same outcome or asset in the workspace passes (the run itself when it is one);
+ * Monitored — the next step after that; the API does not monitor results yet.
  */
 export function pipeline(run: LedgerRun, all: readonly LedgerRun[]): Stage[] {
   const out: Stage[] = [];
   const hyp = run.verdict != null && PASS.has(run.verdict);
   out.push({ name: 'Hypothesis', state: hyp ? 'passed' : 'failed', why: hyp ? 'The test passed on its own.' : `The test's verdict is ${words(run.verdict)}.` });
-  if (!hyp) return [...out, locked('Robustness'), locked('Backtest'), locked('Paper')];
+  if (!hyp) return [...out, locked('Robustness'), locked('Out of sample'), locked('Monitored')];
   const robust = run.workspaceQ != null && run.workspaceQ < ALPHA && run.verdict !== 'unstable';
   out.push({
     name: 'Robustness',
@@ -66,16 +75,34 @@ export function pipeline(run: LedgerRun, all: readonly LedgerRun[]): Stage[] {
           ? `Survives correction for every test in the workspace (q ${fmtQ(run.workspaceQ)}).`
           : `Does not survive correction for every test in the workspace (q ${fmtQ(run.workspaceQ)}).`,
   });
-  if (!robust) return [...out, locked('Backtest'), locked('Paper')];
-  const bt = all.find((r) => r.studyId === 'signal_backtest');
-  const btPass = bt?.verdict != null && PASS.has(bt.verdict);
+  if (!robust) return [...out, locked('Out of sample'), locked('Monitored')];
+  const subject = subjectOf(run);
+  const held = OUT_OF_SAMPLE.has(run.studyId) ? [run] : all.filter((r) => OUT_OF_SAMPLE.has(r.studyId) && (subject == null || subjectOf(r) === subject));
+  const pass = held.find((r) => r.verdict != null && PASS.has(r.verdict));
   out.push({
-    name: 'Backtest',
-    state: btPass ? 'passed' : 'failed',
-    why: !bt ? 'No backtest has run in this workspace yet.' : btPass ? 'The walk-forward backtest passed after costs.' : `The backtest's verdict is ${words(bt.verdict)}.`,
+    name: 'Out of sample',
+    state: pass ? 'passed' : 'failed',
+    why: !held.length
+      ? 'No held-out test on this outcome has run in this workspace yet.'
+      : pass
+        ? `The held-out test passed (${words(pass.studyId)}).`
+        : `The held-out test's verdict is ${words(held[0].verdict)} (${words(held[0].studyId)}).`,
   });
-  out.push(btPass ? { name: 'Paper', state: 'next', why: 'Writing up a passing result is the next step; it is not built yet.' } : locked('Paper'));
+  out.push(pass ? { name: 'Monitored', state: 'next', why: 'Tracking a result after it passes is the next step; the API does not monitor results yet.' } : locked('Monitored'));
   return out;
+}
+
+/** The API stores hypotheses with HTML special characters escaped; React escapes on output, so decode them once. */
+export function plainHypothesis(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const t = text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .trim();
+  return t || null;
 }
 
 const locked = (name: Stage['name']): Stage => ({ name, state: 'locked', why: 'Opens when the stage before it passes.' });

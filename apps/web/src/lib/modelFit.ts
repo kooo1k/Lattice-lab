@@ -235,13 +235,14 @@ export function withOutcomeLabel(r: StudyResult, yLabel: string): StudyResult {
 
 /** What each variable of the recorded weekend-gap model measures, for the left panel. */
 const RECORDED_DEFS: Record<string, string> = {
-  y: 'The tokenized stock at 09:35 ET Monday vs Friday close, %',
+  y: 'The tokenized stock at the Monday open vs Friday close, %',
   weekend: 'The tokenized stock over the weekend, %',
   stress_weekend: 'The weekend move when BTC is in its high-volatility state',
 };
-export function recordedVars(m: { yLabel: string; terms: readonly ModelTermSpec[] }): { name: string; def: string; role: 'y' | 'x' }[] {
+/** `openNote` is the API's method note for how the Monday open is measured (the weekend-gap study's assumption). */
+export function recordedVars(m: { yLabel: string; terms: readonly ModelTermSpec[] }, openNote?: string | null): { name: string; def: string; role: 'y' | 'x' }[] {
   return [
-    { name: m.yLabel, def: RECORDED_DEFS.y, role: 'y' },
+    { name: m.yLabel, def: openNote ? `${RECORDED_DEFS.y}. ${openNote}` : RECORDED_DEFS.y, role: 'y' },
     ...m.terms.map((t) => ({ name: t.label ?? t.id, def: RECORDED_DEFS[t.id] ?? ('role' in t && t.role === 'interaction' ? 'interaction term' : 'regressor'), role: 'x' as const })),
   ];
 }
@@ -259,7 +260,13 @@ export interface InputSeries {
  * joins the pane of its own unit (weekend move and Monday gap as paired bars per weekend). Each series keeps the
  * colour the workbench gives it. Order: the panes in the order their first term appears.
  */
-export function inputPanes(p: ModelPayload, units: { y: Unit; x: (term: string) => Unit }, yLabel: string): { unit: Unit; series: InputSeries[] }[] {
+export function inputPanes(
+  p: ModelPayload,
+  units: { y: Unit; x: (term: string) => Unit },
+  yLabel: string,
+  /** The outcome in a pane of its own, first, rather than beside the terms of its unit. */
+  separateOutcome = false,
+): { unit: Unit; series: InputSeries[] }[] {
   const panes: { unit: Unit; series: InputSeries[] }[] = [];
   p.spec.terms.forEach((t, i) => {
     const unit = units.x(t.id);
@@ -270,7 +277,9 @@ export function inputPanes(p: ModelPayload, units: { y: Unit; x: (term: string) 
     }
     pane.series.push({ key: t.id, label: termLabel(t.label), color: termColor(i), term: t.id });
   });
+  const outcome: InputSeries = { key: 'y', label: yLabel, color: Y_COLOR, term: 'y' };
+  if (separateOutcome) return [{ unit: units.y, series: [outcome] }, ...panes];
   const same = panes.find((g) => g.unit === units.y);
-  if (same) same.series.unshift({ key: 'y', label: yLabel, color: Y_COLOR, term: 'y' });
+  if (same) same.series.unshift(outcome);
   return panes;
 }

@@ -21,7 +21,6 @@ import {
   labHref,
   plainApiText,
   leadLagModel,
-  OVERALL_MEANING,
   specChips,
   TRANSFORM_LABEL,
   workspaceRefs,
@@ -322,7 +321,6 @@ function VerdictCard({ result }: { result: HypothesisResult }) {
     <section className={`lab-card lab-verdict tone-${v?.tone ?? 'neutral'}`} aria-label="Overall verdict">
       <div className="lab-verdict-k">Overall verdict</div>
       <div className="lab-verdict-v">{v?.label ?? result.overall}</div>
-      <p>{OVERALL_MEANING[result.overall] ?? ''}</p>
       <div className="lab-meter-head">
         <span>Evidence strength</span>
         <span className="mono">{e.label}</span>
@@ -382,7 +380,7 @@ function Actions({ result, spec, onRetest, busy }: { result: HypothesisResult; s
           Add to workspace as a link
           <span className="small">its tests, on this sample</span>
         </button>
-        <select aria-label="Workspace" value={target} onChange={(e) => setTarget(e.target.value)}>
+        <select name="workspace" aria-label="Workspace" value={target} onChange={(e) => setTarget(e.target.value)}>
           {workspaces.map((w) => (
             <option key={w.id} value={w.id}>
               {w.name}
@@ -482,7 +480,7 @@ function ChipEditor({
   const inst = (value: string, set: (id: string) => void, label: string) => (
     <label>
       {label}
-      <select value={value} onChange={(e) => set(e.target.value)}>
+      <select name="instrument" value={value} onChange={(e) => set(e.target.value)}>
         {!instruments.some((i) => i.id === value) && <option value={value}>{value}</option>}
         {instruments.map((i) => (
           <option key={i.id} value={i.id}>
@@ -511,7 +509,7 @@ function ChipEditor({
           {inst(spec.cause.instrumentId, (id) => onChange({ ...spec, cause: { ...spec.cause, instrumentId: id } }), 'Instrument')}
           <label>
             Transform
-            <select value={spec.cause.transform} onChange={(e) => onChange({ ...spec, cause: { ...spec.cause, transform: e.target.value as HypothesisSpec['cause']['transform'] } })}>
+            <select name="causeTransform" value={spec.cause.transform} onChange={(e) => onChange({ ...spec, cause: { ...spec.cause, transform: e.target.value as HypothesisSpec['cause']['transform'] } })}>
               {CAUSE_TRANSFORMS.map((t) => (
                 <option key={t} value={t}>
                   {TRANSFORM_LABEL[t]}
@@ -526,7 +524,7 @@ function ChipEditor({
           {inst(spec.effect.instrumentId, (id) => onChange({ ...spec, effect: { ...spec.effect, instrumentId: id } }), 'Instrument')}
           <label>
             Transform
-            <select value={spec.effect.transform} onChange={(e) => onChange({ ...spec, effect: { ...spec.effect, transform: e.target.value as HypothesisSpec['effect']['transform'] } })}>
+            <select name="effectTransform" value={spec.effect.transform} onChange={(e) => onChange({ ...spec, effect: { ...spec.effect, transform: e.target.value as HypothesisSpec['effect']['transform'] } })}>
               {EFFECT_TRANSFORMS.map((t) => (
                 <option key={t} value={t}>
                   {TRANSFORM_LABEL[t]}
@@ -536,14 +534,14 @@ function ChipEditor({
           </label>
           <label>
             Horizon
-            <input value={spec.effect.horizon ?? ''} maxLength={40} onChange={(e) => onChange({ ...spec, effect: { ...spec.effect, horizon: e.target.value } })} />
+            <input name="horizon" value={spec.effect.horizon ?? ''} maxLength={40} onChange={(e) => onChange({ ...spec, effect: { ...spec.effect, horizon: e.target.value } })} />
           </label>
         </>
       )}
       {k === 'direction' && (
         <label>
           Direction
-          <select value={spec.direction} onChange={(e) => onChange({ ...spec, direction: e.target.value as HypothesisSpec['direction'] })}>
+          <select name="direction" value={spec.direction} onChange={(e) => onChange({ ...spec, direction: e.target.value as HypothesisSpec['direction'] })}>
             {DIRECTIONS.map((d) => (
               <option key={d} value={d}>
                 {DIRECTION_LABEL[d]}
@@ -556,15 +554,15 @@ function ChipEditor({
         <>
           <label>
             From
-            <input type="date" value={day(spec.sample.from)} max={day(spec.sample.to)} onChange={(e) => e.target.value && onChange({ ...spec, sample: { ...spec.sample, from: `${e.target.value}T00:00:00Z` } })} />
+            <input name="sampleFrom" type="date" value={day(spec.sample.from)} max={day(spec.sample.to)} onChange={(e) => e.target.value && onChange({ ...spec, sample: { ...spec.sample, from: `${e.target.value}T00:00:00Z` } })} />
           </label>
           <label>
             To
-            <input type="date" value={day(spec.sample.to)} min={day(spec.sample.from)} onChange={(e) => e.target.value && onChange({ ...spec, sample: { ...spec.sample, to: `${e.target.value}T00:00:00Z` } })} />
+            <input name="sampleTo" type="date" value={day(spec.sample.to)} min={day(spec.sample.from)} onChange={(e) => e.target.value && onChange({ ...spec, sample: { ...spec.sample, to: `${e.target.value}T00:00:00Z` } })} />
           </label>
           <label>
             Frequency
-            <select value={spec.sample.freq} onChange={(e) => onChange({ ...spec, sample: { ...spec.sample, freq: e.target.value as HypothesisSpec['sample']['freq'] } })}>
+            <select name="sampleFreq" value={spec.sample.freq} onChange={(e) => onChange({ ...spec, sample: { ...spec.sample, freq: e.target.value as HypothesisSpec['sample']['freq'] } })}>
               {FREQS.map((f) => (
                 <option key={f} value={f}>
                   {FREQ_LABEL[f]}
@@ -577,7 +575,7 @@ function ChipEditor({
       {k === 'alpha' && (
         <label>
           Significance
-          <select value={String(spec.alpha)} onChange={(e) => onChange({ ...spec, alpha: Number(e.target.value) })}>
+          <select name="alpha" value={String(spec.alpha)} onChange={(e) => onChange({ ...spec, alpha: Number(e.target.value) })}>
             {[0.01, 0.05, 0.1].map((a) => (
               <option key={a} value={a}>
                 {a * 100}%, FDR-adjusted
