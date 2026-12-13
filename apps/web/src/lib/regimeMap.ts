@@ -78,25 +78,14 @@ export interface RegimeMapPoint {
   volPct?: number | null;
 }
 
-/** Fixed reference lines: correlation 0.5 splits "moves with BTC" from "its own path"; β 0 splits the sign. */
-export const X_SPLIT = 0.5;
-export const Y_SPLIT = 0;
-
-export interface Quadrant {
-  key: 'tl' | 'tr' | 'bl' | 'br';
-  label: string;
-}
-
-export function quadrant(corr: number, beta: number, driverWords = 'real yields'): Quadrant {
-  const right = corr >= X_SPLIT;
-  const up = beta >= Y_SPLIT;
-  const side = right ? 'Moves with BTC' : 'Own path';
-  const dir = up ? `rises with ${driverWords}` : `falls as ${driverWords} rise`;
-  return { key: `${up ? 't' : 'b'}${right ? 'r' : 'l'}` as Quadrant['key'], label: `${side} · ${dir}` };
-}
-
-export function quadrantOf(p: Pick<RegimeMapPoint, 'corr' | 'beta'>, driverWords?: string): Quadrant | null {
-  return p.corr && p.beta ? quadrant(p.corr.value, p.beta.value, driverWords) : null;
+/**
+ * The direction of an asset's link to the driver, named only when its β survives the correction across every asset
+ * (q < ALPHA); otherwise "no clear link". The same rule everywhere the label appears.
+ */
+export function linkLabel(e: Edge | null, driverWords = 'real yields'): string | null {
+  if (!e) return null;
+  if (!significant(e)) return 'no clear link';
+  return e.value >= 0 ? `rises with ${driverWords}` : `falls as ${driverWords} rise`;
 }
 
 /** Strongest evidence first: lowest q on the β, then missing values last. */
@@ -104,17 +93,6 @@ export function byEvidence(a: RegimeMapPoint, b: RegimeMapPoint): number {
   const qa = a.beta?.q ?? Infinity;
   const qb = b.beta?.q ?? Infinity;
   return qa - qb || a.symbol.localeCompare(b.symbol);
-}
-
-/** The n assets nearest on the chart, each axis scaled by its visible span so neither dominates. */
-export function closest(points: readonly RegimeMapPoint[], id: string, spans: { x: number; y: number }, n = 3): RegimeMapPoint[] {
-  const me = points.find((p) => p.id === id);
-  if (!me?.corr || !me.beta) return [];
-  const d = (p: RegimeMapPoint) => Math.hypot((p.corr!.value - me.corr!.value) / spans.x, (p.beta!.value - me.beta!.value) / spans.y);
-  return points
-    .filter((p) => p.id !== id && p.corr && p.beta)
-    .sort((a, b) => d(a) - d(b))
-    .slice(0, n);
 }
 
 export const CLASS_WORDS: Partial<Record<AssetClass, string>> = {
@@ -151,8 +129,8 @@ export const DRIVERS = [
 /** Windows the edge job returns, in observations (trading days). */
 export const REGIME_MAP_WINDOWS = [30, 60, 120] as const;
 
-/** Trail snapshots the study returns, days before the latest: where each asset came from. */
-export const TRAIL_OFFSETS = [30, 15] as const;
+/** The oldest snapshot the study returns, days before the latest. */
+export const PAST_OFFSET = 30;
 
 /** History to request: the longest window plus a year of volatility estimates, with room for market-hours gaps. */
 export const REGIME_MAP_HISTORY_DAYS = 730;

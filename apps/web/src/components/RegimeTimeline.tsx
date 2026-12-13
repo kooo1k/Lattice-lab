@@ -20,7 +20,7 @@ export function RegimeTimeline({ asOf, outcome = 'btc', outcomeName }: { asOf: n
     let live = true;
     setLoad({ status: 'loading' });
     api
-      .runStudy({ studyId: 'regime_shading', params: { y: outcome }, range: rangeEnding(asOf, 365) })
+      .runStudy({ studyId: 'regime_shading', params: { y: outcome }, range: rangeEnding(asOf, 365), workspaceId: 'regime-map' })
       .then((result) => {
         if (!live) return;
         const spans = result.payload.kind === 'overlay' ? ((result.payload.shading ?? []) as Span[]) : [];

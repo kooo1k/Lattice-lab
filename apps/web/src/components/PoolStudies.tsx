@@ -22,7 +22,7 @@ function useStudy(req: object | null, seq: number): Run {
     let alive = true;
     setRun({ status: 'loading' });
     api
-      .runStudy(req as Parameters<typeof api.runStudy>[0])
+      .runStudy({ ...(req as Parameters<typeof api.runStudy>[0]), workspaceId: 'onchain' })
       .then((result) => alive && setRun({ status: 'ok', result }))
       .catch((e) => {
         if (!alive) return;

@@ -6,6 +6,7 @@
 // the action's own GET response: exactly what a Blink client displays.
 import type { HypothesisResult } from '@contracts';
 import { useEffect, useRef, useState } from 'react';
+import { builderFromSpec, labHref } from '@/lib/labSpec';
 import { api, describeError } from '@/lib/api';
 import { actionUrlOf, httpUrl, isLocalAction, parseAction, type ActionPreview } from '@/lib/blink';
 import { VERDICT } from '@/lib/format';
@@ -92,7 +93,7 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
 type Share = { status: 'idle' } | { status: 'running' } | { status: 'ok'; result: HypothesisResult } | { status: 'error'; error: string };
 
 /** Workbench: test the current pair as a claim, then show its Blink. */
-export function BlinkShareButton({ claim, disabled, quiet = false }: { claim: string | null; disabled?: boolean; quiet?: boolean }) {
+export function BlinkShareButton({ claim, workspaceId, disabled, quiet = false }: { claim: string | null; workspaceId: string; disabled?: boolean; quiet?: boolean }) {
   const [open, setOpen] = useState(false);
   const [share, setShare] = useState<Share>({ status: 'idle' });
   const box = useRef<HTMLDivElement>(null);
@@ -121,7 +122,7 @@ export function BlinkShareButton({ claim, disabled, quiet = false }: { claim: st
     setShare({ status: 'running' });
     try {
       const spec = await api.parseHypothesis(claim);
-      const result = await api.runHypothesis(spec);
+      const result = await api.runHypothesis(spec, workspaceId);
       setShare({ status: 'ok', result });
     } catch (e) {
       setShare({ status: 'error', error: describeError(e) });
@@ -162,7 +163,7 @@ export function BlinkShareButton({ claim, disabled, quiet = false }: { claim: st
             <>
               <p className="small">
                 Result: {v ? v.label : share.result.overall.replace(/_/g, ' ')}, {share.result.passed} of {share.result.total} tests pass.{' '}
-                <a href={`/lab?claim=${encodeURIComponent(claim)}`}>See it in the lab</a>
+                <a href={labHref(builderFromSpec(share.result.spec))}>See it in the lab</a>
               </p>
               {share.result.blinkUrl ? <BlinkCard blinkUrl={share.result.blinkUrl} /> : <p className="small error">The API saved the result but returned no Blink link.</p>}
             </>

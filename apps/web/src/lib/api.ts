@@ -177,9 +177,9 @@ export const api = {
   sources: () => request<SourceHealth[]>('/sources'),
   /** US macro release dates (CPI, FOMC, payrolls), past and scheduled, with their release time in New York. */
   events: (from?: string) => request<MacroEvents>(`/events${from ? `?from=${encodeURIComponent(from)}` : ''}`),
-  onchainScreen: (query: string) => {
-    const ws = ledgerOverride();
-    return request<StudyResult>(`/onchain/screen?${query}${ws ? `&workspaceId=${encodeURIComponent(ws)}` : ''}`);
+  onchainScreen: (query: string, workspaceId = 'onchain') => {
+    const ws = ledgerOverride() ?? workspaceId;
+    return request<StudyResult>(`/onchain/screen?${query}&workspaceId=${encodeURIComponent(ws)}`);
   },
   sourceCalls: (screen: string) =>
     request<LoggedCall[]>(`/sources/calls?screen=${encodeURIComponent(screen)}`),
@@ -189,8 +189,8 @@ export const api = {
     request<HypothesisSpec>('/hypothesis/parse', { method: 'POST', body: JSON.stringify({ claim }) }),
   authSolana: (body: { wallet: string; message: string; signature: string }) =>
     request<{ token: string }>('/auth/solana', { method: 'POST', body: JSON.stringify(body) }),
-  runHypothesis: (spec: HypothesisSpec) =>
-    request<HypothesisResult>(`/hypothesis/run${ledgerOverride() ? `?workspaceId=${encodeURIComponent(ledgerOverride()!)}` : ''}`, { method: 'POST', body: JSON.stringify(spec) }),
+  runHypothesis: (spec: HypothesisSpec, workspaceId: string) =>
+    request<HypothesisResult>(`/hypothesis/run?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}`, { method: 'POST', body: JSON.stringify(spec) }),
   /** Every recorded run in a workspace, newest first, with its workspace-corrected q (RL-02). */
   ledger: (workspaceId: string, limit = 500) => request<LedgerResponse>(`/ledger?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}&limit=${limit}`),
   /** The archived result saved under a reproducibility key. */

@@ -2,23 +2,11 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { HypothesisResult, LensPayload } from '@contracts';
-import { evidence, hypothesisPython, labHref, plainApiText, lagLabel, lagUnit, leadLagModel, specChips, workspaceRefs } from './hypothesis';
+import { evidence, hypothesisPython, plainApiText, lagLabel, lagUnit, leadLagModel, workspaceRefs } from './hypothesis';
 
 const result = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../contracts/fixtures/hypothesis_result.json', import.meta.url)), 'utf8')) as HypothesisResult;
-const sym = (id: string) => ({ nvdax: 'NVDAx', btc: 'BTC' })[id] ?? id;
 
 describe('hypothesis lab (HL-04, HL-06)', () => {
-  it('shows the parsed spec as the design’s five chips', () => {
-    const chips = specChips(result.spec, sym);
-    expect(chips.map((c) => c.label)).toEqual(['Cause', 'Effect', 'Direction', 'Sample', 'Significance']);
-    expect(chips[0].value).toBe('NVDAx, weekend return');
-    // The horizon is the API's own wording for the Monday-open measurement, passed through unchanged.
-    expect(chips[1].value).toBe(`NVDAx, Monday open gap, ${result.spec.effect.horizon}`);
-    expect(chips[2].value).toBe('Same sign');
-    expect(chips[3].value).toMatch(/weekly$/);
-    expect(chips[4].value).toBe('5%, FDR-adjusted');
-  });
-
   it('marks the lags that strictly clear the API band', () => {
     const m = leadLagModel(result.leadLag);
     expect(m.ok).toBe(true);
@@ -66,7 +54,6 @@ describe('hypothesis lab (HL-04, HL-06)', () => {
       ['weekend_gap', 'lens'],
       ['granger', 'test'],
     ]);
-    expect(labHref('A & B?')).toBe('/lab?claim=A%20%26%20B%3F');
   });
 
   it('puts the API’s free text in plain words', () => {

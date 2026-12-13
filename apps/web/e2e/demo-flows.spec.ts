@@ -90,8 +90,8 @@ test('Macro liquidity: the workspace loads, the model fits, and the Regime map r
   const box = await note.boundingBox();
   const lineHeight = await note.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || 18);
   expect(box!.height).toBeLessThan(lineHeight * 1.5);
-  // The scatter has drawn its assets.
-  await expect(page.locator('.cmp circle').first()).toBeVisible();
+  // The interval plots have drawn one row per asset.
+  await expect(page.locator('.cmp-iv-row').first()).toBeVisible();
 });
 
 test('the old Compass address opens the Regime map', async ({ page }) => {

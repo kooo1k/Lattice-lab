@@ -1,8 +1,9 @@
 'use client';
 
-// Regime map (v2 design, GR-01/GR-02): where each asset sits today on its correlation to BTC and its β to a
-// driver, with 95% interval whiskers, hollow dots when q ≥ 0.05, 30-day trails, an asset table and a panel for the
-// selected asset. All figures come from the API's edge job and rolling β; the page places and formats them.
+// Regime map: each asset's correlation to BTC and its β to a driver, as two interval plots sharing one row per asset
+// (grouped by class), with 95% intervals and a zero line each; filled dots survive the correction across every asset
+// (q < 0.05), hollow dots do not. Then the asset table and a panel for the selected asset. A direction is named only
+// when the β survives the correction. All figures come from the API's compass study and rolling β.
 import type { AssetClass, Provenance, StudyResult } from '@contracts';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -13,28 +14,25 @@ import {
   CLASS_COLOR,
   CLASS_FILTERS,
   CLASS_WORDS,
-  closest,
+  linkLabel,
+  PAST_OFFSET,
   REGIME_MAP_WINDOWS,
   regimeMapCsv,
   correctionSummary,
   DRIVERS,
   cellKey,
-  quadrantOf,
   rangeEnding,
   significanceNote,
   significant,
-  TRAIL_OFFSETS,
-  X_SPLIT,
-  Y_SPLIT,
   type RegimeMapPoint,
   type Edge,
 } from '@/lib/regimeMap';
 import { fmtNum, fmtP } from '@/lib/format';
+import { daysBefore, labHref } from '@/lib/labSpec';
 import { provenanceTitle } from '@/lib/freshness';
 import { feedLabel, plainError } from '@/lib/provenance';
 import { tickerQuote } from '@/lib/ticker';
 import { formatDay } from '@/lib/time';
-import { collides, textWidth, type LabelBox } from '@/lib/density';
 import { AppShell } from './AppShell';
 import { useReportProvenance } from './ProvenanceProvider';
 import { RegimeTimeline } from './RegimeTimeline';
@@ -56,14 +54,13 @@ export function RegimeMap() {
   const [driverId, setDriverId] = useState<string>(DRIVERS[0].id);
   const [window, setWindow] = useState<number>(60);
   const [cls, setCls] = useState<AssetClass | 'all'>('all');
-  const [trails, setTrails] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const data = useRegimeMap(driverId);
   const driver = DRIVERS.find((d) => d.id === driverId) ?? DRIVERS[0];
 
   const now = useMemo(() => pointsAt(data, window, 0), [data, window]);
-  const past = useMemo(() => (trails ? TRAIL_OFFSETS.map((o) => ({ offset: o, points: pointsAt(data, window, o) })) : []), [data, window, trails]);
+  const past = useMemo(() => pointsAt(data, window, PAST_OFFSET), [data, window]);
   const visible = useMemo(() => now.filter((p) => cls === 'all' || p.assetClass === cls), [now, cls]);
   const correction = useMemo(() => correctionSummary(now), [now]);
   const ranked = useMemo(() => [...visible].sort(byEvidence), [visible]);
@@ -114,8 +111,8 @@ export function RegimeMap() {
             <div>
               <h1>Regime map</h1>
               <p>
-                Where each asset sits today: how closely it moves with BTC, and how it responds to {driver.words}. Whiskers are 95% intervals. Filled dots
-                stay significant after correcting for testing every asset at once (q &lt; {ALPHA}); hollow dots do not.
+                Each asset&rsquo;s correlation to BTC and its β to {driver.words}, with 95% intervals. Filled dots stay significant after correcting for
+                testing every asset at once (q &lt; {ALPHA}); hollow dots do not.
               </p>
             </div>
             <span className="cmp-asof">
@@ -157,10 +154,6 @@ export function RegimeMap() {
                 ))}
               </select>
             </label>
-            <label className="cmp-check">
-              <input name="trails" type="checkbox" checked={trails} onChange={(e) => setTrails(e.target.checked)} />
-              30-day trails
-            </label>
           </div>
           <div className="cmp-legend" aria-label="Legend">
             {CLASS_FILTERS.filter((f) => f.id !== 'all' && counts.get(f.id)).map((f) => (
@@ -181,15 +174,13 @@ export function RegimeMap() {
               {significanceNote(correction, window)}
             </p>
           )}
-          <Scatter
+          <IntervalPlots
             points={visible}
-            past={past.map((s) => ({ offset: s.offset, points: s.points.filter((p) => cls === 'all' || p.assetClass === cls) }))}
             selected={sel?.id ?? null}
             onSelect={setSelected}
             driverLabel={driver.label}
-            driverWords={driver.words}
             window={window}
-            empty={!loading && visible.every((p) => !p.beta || !p.corr)}
+            loading={loading}
           />
           {failures.length > 0 && (
             <p className="cmp-note dim">
@@ -227,7 +218,7 @@ export function RegimeMap() {
                   <th scope="col" className="n">
                     q
                   </th>
-                  <th scope="col">Quadrant</th>
+                  <th scope="col">Link to {driver.words}</th>
                   <th scope="col" className="n">
                     Verdict
                   </th>
@@ -239,7 +230,6 @@ export function RegimeMap() {
                   const inst = data.universe.find((i) => i.id === p.id);
                   const quote = s && inst ? tickerQuote(inst, s) : null;
                   const title = provenanceTitle(provOf());
-                  const q = quadrantOf(p, driver.words);
                   return (
                     <tr key={p.id} aria-selected={sel?.id === p.id} onClick={() => setSelected(p.id)} tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setSelected(p.id))}>
                       <th scope="row">{p.symbol}</th>
@@ -272,7 +262,7 @@ export function RegimeMap() {
                       <td className="n" title={title}>
                         {p.beta?.q != null ? fmtP(p.beta.q) : '—'}
                       </td>
-                      <td className="dim2">{q?.label ?? '—'}</td>
+                      <td className="dim2">{linkLabel(p.beta, driver.words) ?? '—'}</td>
                       <td className="n">{p.beta ? <span className={`pill ${significant(p.beta) ? 'pill-sig' : 'pill-ns'}`}>{significant(p.beta) ? 'Significant' : 'Not significant'}</span> : null}</td>
                     </tr>
                   );
@@ -287,14 +277,12 @@ export function RegimeMap() {
             <SelectedAsset
               key={`${sel.id}-${driverId}-${window}`}
               point={sel}
-              all={now}
-              past={past}
+              then={past.find((p) => p.id === sel.id) ?? null}
               data={data}
               driverId={driverId}
               driverLabel={driver.label}
               driverWords={driver.words}
               window={window}
-              onSelect={setSelected}
             />
           ) : (
             <State compact kind={loading ? 'loading' : 'empty'} title={loading ? 'Placing assets…' : 'Pick an asset on the chart or in the table'} />
@@ -305,193 +293,134 @@ export function RegimeMap() {
   );
 }
 
-// ---------- scatter ----------
+// ---------- interval plots ----------
 
-const W = 960;
-const H = 470;
-const M = { l: 58, r: 18, t: 14, b: 44 };
+const ROW = 24;
+const GROUP = 26;
+const LABEL_W = 92;
+const GAP = 64;
+const PW = 960;
+const AXIS_H = 34;
 
-function Scatter({
+function ticksFor(a: number, b: number, n: number): number[] {
+  const step = niceStep((b - a) / n || 1);
+  const out: number[] = [];
+  for (let v = Math.ceil(a / step) * step; v <= b + 1e-9; v += step) out.push(Math.round(v / step) * step);
+  return out;
+}
+
+/** Domain fitted to the values and interval ends, with zero always in view. */
+function domainOf(edges: (Edge | null)[]): [number, number] {
+  const vs = edges.flatMap((e) => (e ? [e.value, e.lo ?? e.value, e.hi ?? e.value] : []));
+  const lo = Math.min(0, ...vs);
+  const hi = Math.max(0, ...vs);
+  const pad = (hi - lo || 1) * 0.04;
+  return [lo - pad, hi + pad];
+}
+
+function IntervalPlots({
   points,
-  past,
   selected,
   onSelect,
   driverLabel,
-  driverWords,
   window,
-  empty,
+  loading,
 }: {
   points: RegimeMapPoint[];
-  past: { offset: number; points: RegimeMapPoint[] }[];
   selected: string | null;
   onSelect: (id: string) => void;
   driverLabel: string;
-  driverWords: string;
   window: number;
-  empty: boolean;
+  loading: boolean;
 }) {
-  const [hover, setHover] = useState<string | null>(null);
-  const placed = points.filter((p) => p.corr && p.beta);
-  // Domains from what is drawn: values, interval ends and trail points, plus the reference lines.
-  const xs = [X_SPLIT, 0, 1, ...placed.map((p) => p.corr!.value), ...past.flatMap((s) => s.points.filter((p) => p.corr).map((p) => p.corr!.value))];
-  const ys = [Y_SPLIT, ...placed.flatMap((p) => [p.beta!.value, p.beta!.lo ?? p.beta!.value, p.beta!.hi ?? p.beta!.value]), ...past.flatMap((s) => s.points.filter((p) => p.beta).map((p) => p.beta!.value))];
-  const pad = (lo: number, hi: number, f = 0.08) => [lo - (hi - lo || 1) * f, hi + (hi - lo || 1) * f] as const;
-  const [x0, x1] = pad(Math.min(...xs), Math.max(...xs), 0.05);
-  const [y0, y1] = pad(Math.min(...ys), Math.max(...ys));
-  const sx = (v: number) => M.l + ((v - x0) / (x1 - x0)) * (W - M.l - M.r);
-  const sy = (v: number) => H - M.b - ((v - y0) / (y1 - y0)) * (H - M.t - M.b);
-  const ticks = (a: number, b: number, n: number) => {
-    const step = niceStep((b - a) / n);
-    const out: number[] = [];
-    for (let v = Math.ceil(a / step) * step; v <= b + 1e-9; v += step) out.push(Math.round(v / step) * step);
-    return out;
-  };
-  const hp = placed.find((p) => p.id === hover);
-  const trailFor = (id: string) =>
-    [...past]
-      .sort((a, b) => b.offset - a.offset)
-      .map((s) => s.points.find((p) => p.id === id))
-      .filter((p): p is RegimeMapPoint => !!p?.corr && !!p.beta);
-
-  // Labels never overlap: the selected asset first, then the strongest evidence; each takes the first free side
-  // (right, left, above, below) clear of every dot and every label already placed, or is left to the tooltip.
-  const labels = (() => {
-    const dots = placed.map((p) => ({ key: `dot:${p.id}`, x: sx(p.corr!.value) - 6, y: sy(p.beta!.value) - 6, w: 12, h: 12 }));
-    const order = [...placed].sort(
-      (a, b) => Number(b.id === selected) - Number(a.id === selected) || Number(significant(b.beta)) - Number(significant(a.beta)) || (a.beta!.q ?? 1) - (b.beta!.q ?? 1),
-    );
-    const kept: LabelBox[] = [...dots];
-    const out = new Map<string, { x: number; y: number; anchor: 'start' | 'end' | 'middle' }>();
-    for (const p of order) {
-      const x = sx(p.corr!.value);
-      const y = sy(p.beta!.value);
-      const tw = textWidth(p.symbol);
-      const sides = [
-        { x: x + 9, y: y + 4, anchor: 'start' as const, box: { x: x + 9, y: y - 7, w: tw, h: 12 } },
-        { x: x - 9, y: y + 4, anchor: 'end' as const, box: { x: x - 9 - tw, y: y - 7, w: tw, h: 12 } },
-        { x, y: y - 10, anchor: 'middle' as const, box: { x: x - tw / 2, y: y - 21, w: tw, h: 12 } },
-        { x, y: y + 18, anchor: 'middle' as const, box: { x: x - tw / 2, y: y + 7, w: tw, h: 12 } },
-      ];
-      // The selected asset is always labelled: its label may cross a neighbour's dot (it has a halo), never a label.
-      const others = kept.filter((k) => k.key !== `dot:${p.id}` && (p.id !== selected || !String(k.key).startsWith('dot:')));
-      const side = sides.find((s) => s.box.x >= M.l && s.box.x + s.box.w <= W - M.r && !collides(s.box, others));
-      if (side) {
-        out.set(p.id, side);
-        kept.push({ key: p.id, ...side.box });
-      }
+  const groups = CLASS_FILTERS.filter((f) => f.id !== 'all')
+    .map((f) => ({ id: f.id as AssetClass, label: f.label, rows: points.filter((p) => p.assetClass === f.id && (p.corr || p.beta)).sort(byEvidence) }))
+    .filter((g) => g.rows.length);
+  if (!groups.length) return <div className="cmp-plot cmp-empty-box">{loading ? 'Computing every asset…' : 'No asset could be placed for this setting.'}</div>;
+  const panelW = (PW - LABEL_W - GAP) / 2;
+  const panels = [
+    { key: 'corr' as const, title: `Correlation to BTC, ${window}-day window`, x0: LABEL_W, dom: domainOf(points.map((p) => p.corr)) },
+    { key: 'beta' as const, title: `${driverLabel}, ${window}-day window`, x0: LABEL_W + panelW + GAP, dom: domainOf(points.map((p) => p.beta)) },
+  ];
+  // Rows top to bottom: a heading per class, then its assets.
+  let y = 22;
+  const layout: ({ kind: 'group'; label: string; y: number } | { kind: 'row'; p: RegimeMapPoint; y: number })[] = [];
+  for (const g of groups) {
+    layout.push({ kind: 'group', label: g.label, y: y + 16 });
+    y += GROUP;
+    for (const p of g.rows) {
+      layout.push({ kind: 'row', p, y: y + ROW / 2 });
+      y += ROW;
     }
-    return out;
-  })();
-
+  }
+  const H = y + AXIS_H;
+  const bottom = y + 4;
   return (
-    <div className="cmp-plot">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Assets by correlation to BTC and ${driverLabel}, ${window}-day window`}>
-        <rect x={M.l} y={M.t} width={W - M.l - M.r} height={H - M.t - M.b} className="cmp-area" />
-        <rect x={sx(X_SPLIT)} y={M.t} width={W - M.r - sx(X_SPLIT)} height={H - M.t - M.b} className="cmp-area-hot" />
-        {ticks(y0, y1, 6).map((v) => (
-          <g key={`y${v}`}>
-            <line x1={M.l} x2={W - M.r} y1={sy(v)} y2={sy(v)} className="cmp-grid" />
-            <text x={M.l - 8} y={sy(v) + 3.5} className="cmp-tick" textAnchor="end">
-              {signed(v, Math.abs(v) < 1 && v !== 0 ? 2 : 1)}
-            </text>
-          </g>
-        ))}
-        {ticks(x0, x1, 7).map((v) => (
-          <text key={`x${v}`} x={sx(v)} y={H - M.b + 16} className="cmp-tick" textAnchor="middle">
-            {fmtNum(v, 1)}
-          </text>
-        ))}
-        <line x1={sx(X_SPLIT)} x2={sx(X_SPLIT)} y1={M.t} y2={H - M.b} className="cmp-ref" />
-        <line x1={M.l} x2={W - M.r} y1={sy(Y_SPLIT)} y2={sy(Y_SPLIT)} className="cmp-ref" />
-        <text x={M.l + 10} y={M.t + 18} className="cmp-quad">
-          Own path · rises with {driverWords}
-        </text>
-        <text x={W - M.r - 10} y={M.t + 18} className="cmp-quad" textAnchor="end">
-          Moves with BTC · rises with {driverWords}
-        </text>
-        <text x={M.l + 10} y={H - M.b - 10} className="cmp-quad">
-          Own path · falls as {driverWords} rise
-        </text>
-        <text x={W - M.r - 10} y={H - M.b - 10} className="cmp-quad" textAnchor="end">
-          Moves with BTC · falls as {driverWords} rise
-        </text>
-        <text x={(M.l + W - M.r) / 2} y={H - 6} className="cmp-axis" textAnchor="middle">
-          Correlation to BTC, {window}-day window
-        </text>
-        <text transform={`translate(14 ${(M.t + H - M.b) / 2}) rotate(-90)`} className="cmp-axis" textAnchor="middle">
-          {driverLabel}, {window}-day window
-        </text>
-
-        {/* trails */}
-        {placed.map((p) => {
-          // Only the selected or hovered asset's trail, as in the design: every trail at once is a tangle.
-          if (p.id !== selected && p.id !== hover) return null;
-          const tr = trailFor(p.id);
-          if (!tr.length) return null;
-          const pts = [...tr, p].map((q) => `${sx(q.corr!.value)},${sy(q.beta!.value)}`).join(' ');
-          const on = p.id === selected;
+    <div className="cmp-plot cmp-iv">
+      <svg viewBox={`0 0 ${PW} ${H}`} role="img" aria-label={`Correlation to BTC and ${driverLabel} per asset, ${window}-day window, with 95% intervals`}>
+        {panels.map((pn) => {
+          const sx = (v: number) => pn.x0 + ((v - pn.dom[0]) / (pn.dom[1] - pn.dom[0])) * panelW;
           return (
-            <g key={`t${p.id}`} className={`cmp-trail${on ? ' on' : ''}`}>
-              <polyline points={pts} stroke={on ? 'var(--orange)' : CLASS_COLOR[p.assetClass]} />
-              {tr.map((q, i) => (
-                <circle key={i} cx={sx(q.corr!.value)} cy={sy(q.beta!.value)} r={on ? 2.6 : 1.8} fill={on ? 'var(--orange)' : CLASS_COLOR[p.assetClass]} />
+            <g key={pn.key}>
+              <text x={pn.x0} y={12} className="cmp-iv-title">
+                {pn.title}
+              </text>
+              {ticksFor(pn.dom[0], pn.dom[1], 5).map((v) => (
+                <g key={v}>
+                  <line x1={sx(v)} x2={sx(v)} y1={20} y2={bottom} className="cmp-grid" />
+                  <text x={sx(v)} y={bottom + 16} className="cmp-tick" textAnchor="middle">
+                    {v === 0 ? '0' : signed(v, Math.abs(v) < 1 ? 2 : 1)}
+                  </text>
+                </g>
               ))}
-              {on && Math.hypot(sx(tr[0].corr!.value) - sx(p.corr!.value), sy(tr[0].beta!.value) - sy(p.beta!.value)) > 70 && (
-                <text x={sx(tr[0].corr!.value)} y={sy(tr[0].beta!.value) - 8} className="cmp-trail-label" textAnchor="middle">
-                  {p.symbol} {Math.max(...past.map((s) => s.offset))} days ago
-                </text>
-              )}
+              <line x1={sx(0)} x2={sx(0)} y1={20} y2={bottom} className="cmp-ref" />
             </g>
           );
         })}
-
-        {/* whiskers and dots; the selected asset last, so its ring and label sit on top */}
-        {[...placed.filter((p) => p.id !== selected), ...placed.filter((p) => p.id === selected)].map((p) => {
-          const c = CLASS_COLOR[p.assetClass] ?? 'var(--slate)';
-          const sig = significant(p.beta);
+        {layout.map((r) => {
+          if (r.kind === 'group')
+            return (
+              <text key={`g${r.label}`} x={0} y={r.y} className="cmp-iv-group">
+                {r.label}
+              </text>
+            );
+          const p = r.p;
           const on = p.id === selected;
-          const x = sx(p.corr!.value);
-          const y = sy(p.beta!.value);
+          const c = CLASS_COLOR[p.assetClass] ?? 'var(--slate)';
+          const desc = `${p.symbol}: correlation to BTC ${p.id === 'btc' ? 'itself' : p.corr ? `${fmtNum(p.corr.value, 2)} ${ci(p.corr)}` : 'none'}; ${driverLabel} ${p.beta ? `${signed(p.beta.value)} ${ci(p.beta)}, q ${p.beta.q != null ? fmtP(p.beta.q) : '—'}` : 'none'}`;
           return (
             <g
               key={p.id}
-              className={`cmp-pt${on ? ' on' : ''}`}
-              tabIndex={0}
+              className={`cmp-iv-row${on ? ' on' : ''}`}
               role="button"
-              aria-label={`${p.symbol}: correlation to BTC ${fmtNum(p.corr!.value, 2)}, ${driverLabel} ${signed(p.beta!.value)} ${ci(p.beta)}, ${sig ? 'significant' : 'not significant'}`}
+              tabIndex={0}
+              aria-label={desc}
+              aria-pressed={on}
               onClick={() => onSelect(p.id)}
               onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelect(p.id))}
-              onMouseEnter={() => setHover(p.id)}
-              onMouseLeave={() => setHover(null)}
-              onFocus={() => setHover(p.id)}
-              onBlur={() => setHover(null)}
             >
-              {p.beta!.lo != null && p.beta!.hi != null && <line x1={x} x2={x} y1={sy(p.beta!.lo)} y2={sy(p.beta!.hi)} stroke={c} className="cmp-whisker" />}
-              <circle cx={x} cy={y} r={14} className="cmp-hit" />
-              {on && <circle cx={x} cy={y} r={10} className="cmp-ring" />}
-              <circle cx={x} cy={y} r={5.5} fill={sig ? c : 'var(--panel)'} stroke={c} strokeWidth={sig ? 2 : 1.6} className="cmp-dot" />
-              {labels.has(p.id) && (
-                <text x={labels.get(p.id)!.x} y={labels.get(p.id)!.y} className="cmp-label" textAnchor={labels.get(p.id)!.anchor}>
-                  {p.symbol}
-                </text>
-              )}
+              <title>{desc}</title>
+              <rect x={0} y={r.y - ROW / 2} width={PW} height={ROW} className="cmp-iv-bg" />
+              <text x={8} y={r.y + 4} className="cmp-iv-sym">
+                {p.symbol}
+              </text>
+              {panels.map((pn) => {
+                const e = pn.key === 'corr' ? p.corr : p.beta;
+                if (!e) return null;
+                const sx = (v: number) => pn.x0 + ((v - pn.dom[0]) / (pn.dom[1] - pn.dom[0])) * panelW;
+                const self = pn.key === 'corr' && p.id === 'btc';
+                const sig = self || significant(e);
+                return (
+                  <g key={pn.key}>
+                    {!self && e.lo != null && e.hi != null && <line x1={sx(e.lo)} x2={sx(e.hi)} y1={r.y} y2={r.y} stroke={c} className="cmp-iv-ci" />}
+                    <circle cx={sx(e.value)} cy={r.y} r={4.5} fill={sig ? c : 'var(--panel)'} stroke={c} strokeWidth={sig ? 2 : 1.6} />
+                  </g>
+                );
+              })}
             </g>
           );
         })}
       </svg>
-      {hp && (
-        <div className="cmp-tip" style={{ left: `${(sx(hp.corr!.value) / W) * 100}%`, top: `${(sy(hp.beta!.value) / H) * 100}%` }} role="tooltip">
-          <b>{hp.symbol}</b> <span className="dim">{hp.name}</span>
-          <div>
-            Correlation to BTC {fmtNum(hp.corr!.value, 2)} <span className="dim">{ci(hp.corr)}</span>
-          </div>
-          <div>
-            {driverLabel} {signed(hp.beta!.value)} <span className="dim">{ci(hp.beta)}</span>
-          </div>
-          <div className="dim">q {hp.beta!.q != null ? fmtP(hp.beta!.q) : '—'}</div>
-        </div>
-      )}
-      {empty && <div className="cmp-empty">No asset could be placed for this setting.</div>}
     </div>
   );
 }
@@ -506,45 +435,27 @@ function niceStep(raw: number): number {
 
 function SelectedAsset({
   point,
-  all,
-  past,
+  then,
   data,
   driverId,
   driverLabel,
   driverWords,
   window,
-  onSelect,
 }: {
   point: RegimeMapPoint;
-  all: RegimeMapPoint[];
-  past: { offset: number; points: RegimeMapPoint[] }[];
+  then: RegimeMapPoint | null;
   data: ReturnType<typeof useRegimeMap>;
   driverId: string;
   driverLabel: string;
   driverWords: string;
   window: number;
-  onSelect: (id: string) => void;
 }) {
   const inst = data.universe.find((i) => i.id === point.id);
   const s = data.prices.get(point.id);
   const quote = s && inst ? tickerQuote(inst, s) : null;
-  const qNow = quadrantOf(point, driverWords);
-  const oldest = [...past].sort((a, b) => b.offset - a.offset)[0];
-  const then = oldest?.points.find((p) => p.id === point.id);
-  const qThen = then ? quadrantOf(then, driverWords) : null;
-  const moved = qNow && qThen && qNow.key !== qThen.key;
-  const spans = { x: 1, y: Math.max(0.1, ...all.filter((p) => p.beta).map((p) => Math.abs(p.beta!.value))) * 2 };
-  const near = closest(all, point.id, spans);
-  const changes = oldest
-    ? all.flatMap((p) => {
-        const a = oldest.points.find((o) => o.id === p.id);
-        const qa = a ? quadrantOf(a, driverWords) : null;
-        const qb = quadrantOf(p, driverWords);
-        return qa && qb && qa.key !== qb.key ? [{ p, from: qa.label, to: qb.label }] : [];
-      })
-    : [];
-  const claim = `${point.symbol} ${point.beta && point.beta.value < 0 ? 'falls' : 'rises'} when ${driverWords} rise, over the last ${window} days`;
-
+  const linkNow = linkLabel(point.beta, driverWords);
+  const day = new Date(data.asOf).toISOString().slice(0, 10);
+  const linkThen = then ? linkLabel(then.beta, driverWords) : null;
   return (
     <div className="cmp-sel">
       <div className="cmp-sel-head">
@@ -562,15 +473,6 @@ function SelectedAsset({
           <span className="dim">{data.prices.size ? 'No recent price' : 'Loading price…'}</span>
         )}
       </div>
-
-      {moved && (
-        <div className="cmp-moved">
-          <div className="cmp-moved-head">Moved quadrant</div>
-          <p>
-            From “{qThen!.label}” to “{qNow!.label}” over the last {oldest!.offset} days. Its {driverLabel.replace('β to ', 'β to ')} went from {signed(then!.beta!.value)} to {signed(point.beta!.value)}.
-          </p>
-        </div>
-      )}
 
       <RollingBeta id={point.id} driverId={driverId} window={window} label={`Rolling ${driverLabel}, ${window}D`} />
 
@@ -592,8 +494,8 @@ function SelectedAsset({
           </dd>
         </div>
         <div>
-          <dt>Quadrant</dt>
-          <dd>{qNow?.label ?? '—'}</dd>
+          <dt>Link to {driverWords}</dt>
+          <dd>{linkNow ?? '—'}</dd>
         </div>
         {point.volPct != null && (
           <div>
@@ -601,54 +503,19 @@ function SelectedAsset({
             <dd>percentile {Math.round(point.volPct)}</dd>
           </div>
         )}
-        {qThen && (
+        {linkThen && (
           <div>
-            <dt>{oldest!.offset} days ago</dt>
-            <dd>{qThen.label}</dd>
+            <dt>Link {PAST_OFFSET} days ago</dt>
+            <dd>{linkThen}</dd>
           </div>
         )}
       </dl>
-
-      {near.length > 0 && (
-        <>
-          <div className="cmp-sub">Closest profiles</div>
-          <div className="cmp-chips">
-            {near.map((p) => (
-              <button key={p.id} type="button" onClick={() => onSelect(p.id)}>
-                {p.symbol}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      {oldest && (
-        <>
-          <div className="cmp-sub">Quadrant changes, last {oldest.offset} days</div>
-          {changes.length ? (
-            <ul className="cmp-changes">
-              {changes.map((c) => (
-                <li key={c.p.id}>
-                  <button type="button" onClick={() => onSelect(c.p.id)}>
-                    {c.p.symbol}
-                  </button>
-                  <span>
-                    {c.from.split(' · ')[c.from.split(' · ')[0] === c.to.split(' · ')[0] ? 1 : 0]} → {c.to.split(' · ')[c.from.split(' · ')[0] === c.to.split(' · ')[0] ? 1 : 0]}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="dim small">No asset changed quadrant.</p>
-          )}
-        </>
-      )}
 
       <div className="cmp-actions">
         <Link className="wb-run cmp-open" href={`/app?y=${encodeURIComponent(point.id)}&x=${encodeURIComponent(driverId)}`}>
           Open in workstation
         </Link>
-        <Link className="wb-ctl cmp-test" href={`/lab?claim=${encodeURIComponent(claim)}`}>
+        <Link className="wb-ctl cmp-test" href={labHref({ cause: driverId, effect: point.id, timing: 'same', freq: '1d', from: daysBefore(day, Math.round((window * 7) / 5)), to: day })}>
           Test this move
         </Link>
       </div>
@@ -670,7 +537,7 @@ function RollingBeta({ id, driverId, window, label }: { id: string; driverId: st
     setRes(null);
     setErr(null);
     api
-      .runStudy({ studyId: 'rolling_beta', params: { x: driverId, y: id, window: `${window}D` }, range: rangeEnding(Date.now(), 120) })
+      .runStudy({ studyId: 'rolling_beta', params: { x: driverId, y: id, window: `${window}D` }, range: rangeEnding(Date.now(), 120), workspaceId: 'regime-map' })
       .then((r) => alive && setRes(r))
       .catch((e) => alive && setErr(describeError(e)));
     return () => {
