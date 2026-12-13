@@ -360,6 +360,22 @@ def weekend_assets():
     return payload
 
 
+@app.get("/events")
+def events(
+    types: str | None = Query(default=None),
+    from_raw: str | None = Query(default=None, alias="from"),
+    to_raw: str | None = Query(default=None, alias="to"),
+):
+    """US macro release calendar (CPI, FOMC decisions, nonfarm payrolls) with exact UTC timestamps."""
+    with source_feed("workstation", "Macro event calendar"):
+        provider = get_provider()
+        payload = provider.get_events(types_raw=types, from_raw=from_raw, to_raw=to_raw)
+    tags = provider.snapshot_tags()
+    if tags:
+        payload.update(tags)
+    return payload
+
+
 @app.get("/sources")
 def sources():
     if is_snapshot_mode():

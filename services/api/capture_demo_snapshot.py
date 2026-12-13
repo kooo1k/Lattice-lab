@@ -105,6 +105,8 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
             provider.resolve_pool_fee(pool_addr)
         # Capture the point-in-time perpetual derivatives snapshot (BTC, ETH, SOL).
         provider.get_derivatives_snapshot()
+        # Capture US macro release dates (CPI, FOMC, nonfarm payrolls) for event studies.
+        provider.get_events()
 
     archive = {
         "version": 1,

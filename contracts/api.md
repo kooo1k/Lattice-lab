@@ -105,3 +105,8 @@ bound applies. `feeKnown` indicates whether the pool fee was available, and `fee
 ## Weekend assets
 
 `GET /weekend/assets` lists every tokenized stock in the instrument universe with its weekend-gap eligibility (`minWeekends`, `strongVerdictMinWeekends`, `minActiveWeekendRatio`, `asOf`, `eligibleCount`, `assets[]`). Each entry in `assets[]` returns `asset`, `symbol`, `name`, `underlying`, `poolAddress`, `poolLabel`, `feeBps`, `feeKnown`, `poolUnavailableReason` (`"no on-chain pool"` when no usable Solana pool exists), `weekendCount`, `activeWeekendCount`, `activeWeekendRatio`, `medianAbsWeekendMovePct`, `liquidityCheck` (`{passed, activeWeekends, totalWeekends, minActiveRatio, medianAbsWeekendMovePct}`), `eligible`, `strongVerdictReady`, `ineligibleReason`, and `provenance`.
+
+
+## Event calendar (MO-01)
+
+`GET /events` (optional query params `types` comma-separated from `cpi,fomc,payrolls`, `from`, `to`) returns US macro release events (`cpi`, `fomc`, `payrolls`) for event studies across full data history plus scheduled upcoming dates. Response shape: `asOf`, `types`, `counts`, `total`, `dateRange` (`{from, to}`), `events[]` (`id`, `type`, `name`, `date`, `timestamp` in UTC, `releaseTimeEt`, `scheduled`, `source`), and `provenance[]`. Release minutes follow official schedules with `America/New_York` DST: `08:30 ET` (`13:30Z` EST / `12:30Z` EDT) for CPI and nonfarm payrolls, and `14:00 ET` (`19:00Z` EST / `18:00Z` EDT) for FOMC decisions.

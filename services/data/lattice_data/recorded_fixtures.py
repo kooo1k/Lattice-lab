@@ -353,6 +353,11 @@ def make_recorded_fred_transport(
             target = fred_dir / f"{series_id}.json"
             if target.is_file():
                 return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+        if request.url.path.endswith("/release/dates"):
+            release_id = (request.url.params.get("release_id") or "").strip()
+            target = fred_dir / f"release_dates_{release_id}.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
         return httpx.Response(
             404,
             json={"error_code": 404, "error_message": f"No recorded FRED fixture for {request.url.path}"},
