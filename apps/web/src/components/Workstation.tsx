@@ -601,6 +601,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
               <label className="mw-select">
                 <span className="sr-only">Asset</span>
                 <select
+                  style={{ width: `calc(${Math.max(12, ...(weekendAssets?.assets ?? []).map((a) => `${a.symbol} · ${a.weekendCount} weekends`.length))}ch + 40px)` }}
                   value={assetId ?? ''}
                   onChange={(e) => {
                     setHypothesis('');
@@ -625,10 +626,13 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
           python={modelResult?.pythonSnippet}
           actions={
             <>
-              <Link className="action-button" href={preset && assetId ? `/backtest?asset=${encodeURIComponent(assetId)}` : '/backtest'}>
+              <Link className="quiet-button" href={preset && assetId ? `/backtest?asset=${encodeURIComponent(assetId)}` : '/backtest'}>
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M2 13.5h12M3.5 10.5l3-3.5 2.5 2 4-5" />
+                </svg>
                 Backtest
               </Link>
-              <BlinkShareButton claim={preset ? (assetSymbol ? weekendClaim(assetSymbol) : null) : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />
+              <BlinkShareButton quiet claim={preset ? (assetSymbol ? weekendClaim(assetSymbol) : null) : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />
             </>
           }
           hypothesis={hypothesis}
