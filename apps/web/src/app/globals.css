@@ -1273,3 +1273,45 @@ body { background: var(--bg); color: var(--text); font-size: 12px; }
 .wsp-further .dim { margin-left: auto; }
 .calls-inline { position: static !important; width: auto; max-height: none; box-shadow: none; border: 0; }
 @media (max-width: 1100px) { .wsp-top, .wsp-main.has-inspector, .wsp-coef { grid-template-columns: minmax(0, 1fr); } }
+/* Backtest (v4). */
+.page > .card, .page > section { margin-bottom: 14px; }
+.bt-strategy { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 24px; padding: 16px 18px; }
+.bt-strategy p { margin: 8px 0 10px; font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.bt-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.bt-verdict { border-left: 1px solid #edf0ec; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.bt-verdict p { margin: 0; }
+.bt-refused { padding: 18px 20px; border-color: #e2cfb5; background: #fffcf7; }
+.bt-refused h2 { margin: 6px 0 6px; font-size: 16px; font-weight: 600; color: var(--text); }
+.bt-refused p { margin: 0 0 8px; line-height: 1.6; color: var(--text-2); max-width: 900px; }
+.bt-refused-actions { display: flex; gap: 8px; margin: 10px 0; }
+.bt-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 16px 0; }
+.bt-stat { display: flex; flex-direction: column; gap: 4px; padding: 0 18px; border-left: 1px solid #edf0ec; }
+.bt-stat:first-child { border-left: 0; }
+.bt-stat-label { font-size: 11.5px; color: var(--muted); }
+.bt-stat b { font-size: 24px; font-weight: 500; color: var(--text); letter-spacing: -0.02em; }
+.bt-stat-sub { font-size: 11px; color: var(--dim); }
+.bt-chart { padding: 14px 18px; }
+.bt-chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin: 4px 0 6px; }
+.bt-chart-head h2 { margin: 0; font-size: 13px; font-weight: 600; color: #22302a; }
+.bt-svg { width: 100%; height: auto; display: block; font-family: var(--sans); }
+.bt-mc { display: grid; grid-template-columns: 1fr 340px; gap: 20px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf0ec; }
+.bt-mc > div { display: flex; flex-direction: column; gap: 4px; }
+.bt-mc b { font-size: 22px; font-weight: 500; }
+.bt-mc figure { margin: 0; }
+.bt-detail .bt-tabpanel { padding: 14px 18px; }
+.bt-costs { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; }
+.bt-costs aside { border-left: 1px solid #edf0ec; padding-left: 18px; }
+.bt-costs aside p { margin: 6px 0 0; color: var(--text-2); line-height: 1.6; font-size: 12.5px; }
+.bt-row-main td { background: #f6f9f7; font-weight: 600; }
+.bt-trades { max-height: 520px; overflow: auto; }
+.bt-pos { color: #1f624d; }
+.bt-neg { color: #9a3b2a; }
+.bt-pools { padding: 14px 18px; }
+.bt-state { font-size: 12px; line-height: 1.5; }
+.bt-state-zero, .bt-state-sizes, .bt-state-fee { color: #87551f; }
+.bt-state-ok { color: #1f624d; }
+.bt-foot { margin: 4px 0 18px; }
+@media (max-width: 1100px) { .bt-strategy, .bt-costs, .bt-mc { grid-template-columns: minmax(0, 1fr); } .bt-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; } }
+.bt-svg .mf-tick { font-size: 9px; }
+.bt-pools .table-v4 { table-layout: fixed; }
+.bt-pools .table-v4 td { white-space: normal; overflow-wrap: anywhere; }

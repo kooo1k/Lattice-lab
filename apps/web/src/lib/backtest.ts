@@ -1,0 +1,191 @@
+// Backtest page (v4): the requests behind it and the plain-words reading of what the API returns. Nothing here
+// estimates anything; it names, orders and labels the signal_backtest and execution_cost results.
+import type { StudyResult } from '@contracts';
+import type { RunRequest } from './api';
+import { WEEKEND_MODEL } from './modelFit';
+
+export interface BacktestPool {
+  address: string;
+  label: string;
+  /** What the pool trades, for the strategy sentence. */
+  asset: string;
+}
+
+/** The traded pools the API records. NVDAx / USDC carries the weekend strategy; SOL / USDC is the cost comparison. */
+export const BACKTEST_POOLS: readonly BacktestPool[] = [
+  { address: '49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6', label: 'NVDAx / USDC · Raydium (CLMM)', asset: 'NVDAx' },
+  { address: 'Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE', label: 'SOL / USDC · Orca', asset: 'SOL' },
+];
+
+export const STRATEGY = {
+  name: 'Weekend gap strategy',
+  y: WEEKEND_MODEL.y,
+  x: 'nvdax_weekend_move',
+  pool: BACKTEST_POOLS[0].address,
+  from: WEEKEND_MODEL.from,
+  /** In plain words, as the API's backtest runs it (signal_backtest, weekly cadence). */
+  words:
+    'Each Monday at 08:00 ET, forecast the move from the last pre-open NVDAx price to the Monday open, using a regression fitted only on earlier weekends. If the forecast is positive, buy NVDAx in its Solana pool at the next observed price and sell at the Monday open; otherwise stay in cash. Every trade pays the pool’s size-dependent cost at entry and at exit.',
+};
+
+const iso = (sec: number) => new Date(sec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+export function backtestRequest(now = Date.now()): RunRequest {
+  const day = Math.floor(now / 86_400_000) * 86_400;
+  return {
+    studyId: 'signal_backtest',
+    params: { y: STRATEGY.y, x: STRATEGY.x, pool: STRATEGY.pool },
+    range: { from: STRATEGY.from, to: iso(day) },
+    workspaceId: 'weekend',
+  };
+}
+
+export function costRequest(pool: string, notionalUsd = 1000, now = Date.now()): RunRequest {
+  const day = Math.floor(now / 86_400_000) * 86_400;
+  return { studyId: 'execution_cost', params: { pool, notionalUsd }, range: { from: iso(day - 30 * 86_400), to: iso(day) } };
+}
+
+export interface EquityPoint {
+  date: string;
+  equity: number;
+  drawdownPct: number;
+}
+
+export interface Trade {
+  entry: string;
+  exit: string;
+  signalAt: string;
+  trainingThrough: string;
+  forecastPct: number;
+  grossReturnPct: number;
+  notionalUsd: number;
+  entryCostUsd: number;
+  exitCostUsd: number;
+  pnlUsd: number;
+}
+
+export interface BacktestData {
+  equity: EquityPoint[];
+  trades: Trade[];
+  totalReturnPct: number;
+  sharpe: number | null;
+  sharpeCi: [number, number] | null;
+  hitRate: number | null;
+  hitRateCi: [number, number] | null;
+  turnover: number;
+  sensitivity: { costMultiplier: number; totalReturnPct: number }[];
+  heldOut: number;
+  costCoverage: boolean;
+  pool: string;
+  costAsOf: string;
+  costMethod: string;
+  deflatedSharpe: number | null;
+  variantCount: number;
+  finding: string;
+  /** Monte Carlo resampling, when the API returns it (not yet in main). */
+  monteCarlo?: MonteCarlo | null;
+}
+
+export interface MonteCarlo {
+  paths: number;
+  bands: { date: string; p5: number; p25: number; p50: number; p75: number; p95: number }[];
+  lossProbability: number;
+  lossProbabilityCi?: [number, number] | null;
+  maxDrawdownPct: number[];
+}
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const pair = (v: unknown): [number, number] | null =>
+  Array.isArray(v) && v.length === 2 && num(v[0]) != null && num(v[1]) != null ? [v[0] as number, v[1] as number] : null;
+
+/** The backtest's data, or null when the payload is not a backtest table. */
+export function backtestData(r: StudyResult | null): BacktestData | null {
+  if (!r || r.studyId !== 'signal_backtest' || r.payload.kind !== 'lens') return null;
+  const d = r.payload.data as Record<string, unknown>;
+  if (!Array.isArray(d.equity) || !Array.isArray(d.trades)) return null;
+  return {
+    equity: d.equity as EquityPoint[],
+    trades: d.trades as Trade[],
+    totalReturnPct: num(d.totalReturnPct) ?? 0,
+    sharpe: num(d.sharpe),
+    sharpeCi: pair(d.sharpeCi),
+    hitRate: num(d.hitRate),
+    hitRateCi: pair(d.hitRateCi),
+    turnover: num(d.turnover) ?? 0,
+    sensitivity: Array.isArray(d.sensitivity) ? (d.sensitivity as BacktestData['sensitivity']) : [],
+    heldOut: num(d.heldOut) ?? 0,
+    costCoverage: d.costCoverage === true,
+    pool: String(d.pool ?? ''),
+    costAsOf: String(d.costAsOf ?? ''),
+    costMethod: String(d.costMethod ?? ''),
+    deflatedSharpe: num(d.deflatedSharpe),
+    variantCount: num(d.variantCount) ?? 1,
+    finding: String(d.finding ?? ''),
+    monteCarlo: (d.monteCarlo as MonteCarlo | undefined) ?? null,
+  };
+}
+
+export const COST_SCENARIO: Record<number, string> = { 0: 'No costs (0×)', 1: 'Measured costs (1×)', 2: 'Double costs (2×)' };
+
+export type CostState =
+  | { kind: 'ok'; text: string }
+  | { kind: 'zero'; text: string }
+  | { kind: 'sizes'; text: string }
+  | { kind: 'fee'; text: string };
+
+export interface CostReading {
+  method: string;
+  impactPct: number | null;
+  ciPct: [number, number] | null;
+  costUsd: number | null;
+  notionalUsd: number;
+  trades: number | null;
+  largestTradeUsd: number | null;
+  asOf: string | null;
+  states: CostState[];
+}
+
+/** The execution-cost result in words: its method, its estimate, and which caveats apply. */
+export function costReading(r: StudyResult): CostReading | null {
+  if (r.studyId !== 'execution_cost' || r.payload.kind !== 'lens') return null;
+  const d = r.payload.data as Record<string, unknown>;
+  const row = Array.isArray(d.rows) ? (d.rows[0] as unknown[]) : null;
+  if (!row) return null;
+  const notional = num(row[2]) ?? 0;
+  const slope = r.stats.find((s) => s.name === 'Impact per USD');
+  const largest = num(d.largestTradeUsd);
+  const states: CostState[] = [];
+  if (slope?.ci && slope.ci[0] <= 0)
+    states.push({ kind: 'zero', text: 'Not distinguishable from zero: the impact-per-dollar interval includes zero, so the cost shown is the fee plus a capped upper scenario.' });
+  if (largest != null && notional > largest)
+    states.push({ kind: 'sizes', text: `Insufficient trade sizes: the largest recorded trade is $${Math.round(largest).toLocaleString('en-US')}, below this $${Math.round(notional).toLocaleString('en-US')} trade.` });
+  if (d.feeKnown === false) states.push({ kind: 'fee', text: 'Fee unknown: the estimate is price impact only.' });
+  if (!states.length) states.push({ kind: 'ok', text: 'Calibrated: the interval excludes zero and this size is within the recorded trades.' });
+  return {
+    method: String(row[1] ?? ''),
+    impactPct: num(row[4]),
+    ciPct: num(row[5]) != null && num(row[6]) != null ? [row[5] as number, row[6] as number] : null,
+    costUsd: num(row[3]),
+    notionalUsd: notional,
+    trades: num(d.trades),
+    largestTradeUsd: largest,
+    asOf: typeof d.asOf === 'string' ? d.asOf : null,
+    states,
+  };
+}
+
+/** The API's refusal in plain words, with the part a reader can act on. */
+export function refusalWords(error: string): { title: string; detail: string } {
+  const msg = error.replace(/^[a-z_]+:\s*/i, '').replace(/^insufficient_data:\s*/i, '');
+  if (/look-ahead: pool costs must be observed before/i.test(error))
+    return {
+      title: 'No pool cost from before the first held-out trade',
+      detail:
+        'The API only charges costs measured before a trade is entered, and the earliest NVDAx / USDC pool record it has is later than the first weekend the strategy would trade. Running it with today’s costs would look ahead, so it refuses.',
+    };
+  if (/must match the traded asset/i.test(error)) return { title: 'This pool does not trade the strategy’s asset', detail: msg };
+  if (/at least 21 ordered pool trades/i.test(error))
+    return { title: 'Too few recorded trades in this pool', detail: 'An impact interval needs at least 21 ordered trades in the pool’s recorded window; fewer were observed before the data cut-off.' };
+  if (/outside the requested range/i.test(error)) return { title: 'No pool record in this period', detail: msg };
+  return { title: 'The API did not return a result', detail: msg };
+}
