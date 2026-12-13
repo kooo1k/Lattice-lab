@@ -5,10 +5,21 @@ app = "lattice-api"
 
 [env]
   LATTICE_FIXTURES = "0"
+  LATTICE_DATA_DIR = "/data"
+  LATTICE_SNAPSHOT_PATH = "/data/demo-snapshot.json.gz"
+  OPENBLAS_NUM_THREADS = "1"
+
+[mounts]
+  source = "lattice_data"
+  destination = "/data"
+
+[processes]
+  app = "python -m uvicorn app.actions:mounted_app --factory --host 0.0.0.0 --port 8080"
 
 [http_service]
   internal_port = 8080
   force_https = true
+  auto_stop_machines = "off"
 
   [[http_service.checks]]
     method = "GET"
