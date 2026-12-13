@@ -107,7 +107,7 @@ export interface BacktestData {
   /** The run at two cost levels: the pool fee only, and the fee plus the 95% impact bound (the headline figures). */
   costRange: CostRange | null;
   /** Trade size and starting equity, from the run's parameters. */
-  exposure: { notionalUsd: number | null; capitalUsd: number | null; positionFraction: number | null };
+  exposure: { notionalUsd: number | null; capitalUsd: number | null; positionFraction: number | null; label: string | null };
 }
 
 export interface CostLevel {
@@ -122,6 +122,8 @@ export interface CostLevel {
   roundTrips: number | null;
   verdict: StudyResult['verdict'] | null;
   finding: string | null;
+  /** The API flags a loss at this level as cost-driven: no edge before costs, a fully negative interval after. */
+  costDriven: boolean;
 }
 export interface CostRange {
   lower: CostLevel;
@@ -131,6 +133,7 @@ export interface CostRange {
   verdict: StudyResult['verdict'] | null;
   /** The API's wording across both levels, e.g. "no edge at either cost level". */
   finding: string | null;
+  costDriven: boolean;
 }
 
 function level(v: unknown): CostLevel | null {
@@ -148,6 +151,7 @@ function level(v: unknown): CostLevel | null {
     roundTrips: num(o.roundTrips),
     verdict: typeof o.verdict === 'string' ? (o.verdict as StudyResult['verdict']) : null,
     finding: typeof o.finding === 'string' ? o.finding : null,
+    costDriven: o.costDriven === true,
   };
 }
 function costRange(v: unknown): CostRange | null {
@@ -163,6 +167,7 @@ function costRange(v: unknown): CostRange | null {
     sizeNote: typeof o.sizeNote === 'string' ? o.sizeNote : null,
     verdict: typeof o.verdict === 'string' ? (o.verdict as StudyResult['verdict']) : null,
     finding: typeof o.finding === 'string' ? o.finding : null,
+    costDriven: o.costDriven === true,
   };
 }
 
@@ -317,7 +322,12 @@ export function backtestData(r: StudyResult | null): BacktestData | null {
     breakSplit: breakSplit(d.breakSplit),
     evidenceNote: evidence(d.evidenceNote),
     costRange: costRange(d.costRange),
-    exposure: { notionalUsd: num(r.params?.notionalUsd), capitalUsd: num(r.params?.capitalUsd), positionFraction: num(r.params?.positionFraction) },
+    exposure: {
+      notionalUsd: num(r.params?.notionalUsd),
+      capitalUsd: num(r.params?.capitalUsd),
+      positionFraction: num(r.params?.positionFraction),
+      label: d.exposure && typeof (d.exposure as Record<string, unknown>).label === 'string' ? ((d.exposure as Record<string, unknown>).label as string) : null,
+    },
   };
 }
 

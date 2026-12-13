@@ -12,7 +12,8 @@ describe('hypothesis lab (HL-04, HL-06)', () => {
     const chips = specChips(result.spec, sym);
     expect(chips.map((c) => c.label)).toEqual(['Cause', 'Effect', 'Direction', 'Sample', 'Significance']);
     expect(chips[0].value).toBe('NVDAx, weekend return');
-    expect(chips[1].value).toBe('NVDAx, Monday open gap, Monday 09:35 ET');
+    // The horizon is the API's own wording for the Monday-open measurement, passed through unchanged.
+    expect(chips[1].value).toBe(`NVDAx, Monday open gap, ${result.spec.effect.horizon}`);
     expect(chips[2].value).toBe('Same sign');
     expect(chips[3].value).toMatch(/weekly$/);
     expect(chips[4].value).toBe('5%, FDR-adjusted');

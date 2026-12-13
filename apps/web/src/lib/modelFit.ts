@@ -235,13 +235,14 @@ export function withOutcomeLabel(r: StudyResult, yLabel: string): StudyResult {
 
 /** What each variable of the recorded weekend-gap model measures, for the left panel. */
 const RECORDED_DEFS: Record<string, string> = {
-  y: 'The tokenized stock at 09:35 ET Monday vs Friday close, %',
+  y: 'The tokenized stock at the Monday open vs Friday close, %',
   weekend: 'The tokenized stock over the weekend, %',
   stress_weekend: 'The weekend move when BTC is in its high-volatility state',
 };
-export function recordedVars(m: { yLabel: string; terms: readonly ModelTermSpec[] }): { name: string; def: string; role: 'y' | 'x' }[] {
+/** `openNote` is the API's method note for how the Monday open is measured (the weekend-gap study's assumption). */
+export function recordedVars(m: { yLabel: string; terms: readonly ModelTermSpec[] }, openNote?: string | null): { name: string; def: string; role: 'y' | 'x' }[] {
   return [
-    { name: m.yLabel, def: RECORDED_DEFS.y, role: 'y' },
+    { name: m.yLabel, def: openNote ? `${RECORDED_DEFS.y}. ${openNote}` : RECORDED_DEFS.y, role: 'y' },
     ...m.terms.map((t) => ({ name: t.label ?? t.id, def: RECORDED_DEFS[t.id] ?? ('role' in t && t.role === 'interaction' ? 'interaction term' : 'regressor'), role: 'x' as const })),
   ];
 }

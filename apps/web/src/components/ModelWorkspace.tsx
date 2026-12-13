@@ -78,6 +78,8 @@ export interface ModelWorkspaceProps {
   python?: string;
   /** The outcome's display name, for "Tracks <outcome>". */
   outcome: string;
+  /** How the outcome is measured, in the API's words (the Monday-open note), shown on the formula. */
+  outcomeNote?: string | null;
   hypothesis: string;
   onHypothesis: (text: string) => void;
   /** The text on screen is the one sent with the latest run (so the ledger has it). */
@@ -149,7 +151,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
           )}
         </div>
         <h1 className="mw-h1">{props.title}</h1>
-        {p && <Formula p={p} unitWord={props.unitWord} />}
+        {p && <Formula p={p} unitWord={props.unitWord} note={props.outcomeNote ?? null} />}
         <Hypothesis value={props.hypothesis} onChange={props.onHypothesis} saved={props.hypothesisSaved ?? true} />
       </header>
 
@@ -229,14 +231,14 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
 }
 
 /** The model as a formula built from its spec (outcome ~ regressors), its estimator, sample size and date range. */
-function Formula({ p, unitWord }: { p: ModelPayload; unitWord: [string, string] }) {
+function Formula({ p, unitWord, note }: { p: ModelPayload; unitWord: [string, string]; note: string | null }) {
   const regs = p.spec.terms.filter((t) => t.role === 'regressor' || !t.role);
   const est = p.spec.estimator === 'HAC' ? `OLS with Newey–West errors${p.spec.hacLags ? ` (${p.spec.hacLags} lags)` : ''}` : 'OLS';
   const first = p.series[0]?.date;
   const last = p.series[p.series.length - 1]?.date;
   return (
     <p className="mw-formula-line">
-      <code>
+      <code title={note ?? undefined}>
         {p.spec.y} ~ {regs.map((t) => termLabel(t.label)).join(' + ')}
       </code>
       <span>{est}</span>

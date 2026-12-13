@@ -152,9 +152,9 @@ export function BacktestPage() {
             </span>
           )}
           {spec?.poolLabel && <span>traded in {spec.poolLabel}</span>}
-          {ex?.notionalUsd != null && (
+          {ex && (ex.label || ex.notionalUsd != null) && (
             <span title={data?.costRange?.sizeNote ?? undefined}>
-              exposure {usd0(ex.notionalUsd)} per trade{ex.capitalUsd != null ? ` from ${usd0(ex.capitalUsd)} starting equity` : ''}
+              exposure {ex.label ?? `${usd0(ex.notionalUsd!)} per trade${ex.capitalUsd != null ? ` from ${usd0(ex.capitalUsd)} starting equity` : ''}`}
             </span>
           )}
         </p>
@@ -229,6 +229,7 @@ function CostLevelRow({ l }: { l: CostLevel }) {
       </span>
       <span className="bt-level-v">
         {pct(l.totalReturnPct)} {l.totalReturnCi && <span className="dim">[{pct(l.totalReturnCi[0])}, {pct(l.totalReturnCi[1])}]</span>} {verdictPill(l.verdict ?? undefined, ' pill-sm')}
+        {l.costDriven && <span className="pill pill-warn pill-sm no-dot" title="No edge before costs, and the return interval after costs is entirely below zero">cost-driven loss</span>}
       </span>
     </span>
   );

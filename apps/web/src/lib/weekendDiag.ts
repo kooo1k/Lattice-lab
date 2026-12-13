@@ -26,6 +26,12 @@ export function fixText(s: string): string {
   }
 }
 
+/** How the study measures the Monday open, in the API's words (the weekend-gap method's "Monday open proxy" note). */
+export function mondayOpenNote(r: StudyResult | null | undefined): string | null {
+  const a = r?.method?.assumptions?.find((x) => /monday open/i.test(x.name));
+  return a?.detail ? fixText(a.detail) : null;
+}
+
 export interface BreakTest {
   methodName: string;
   date: string;
@@ -70,10 +76,14 @@ export function influenceOf(r: StudyResult | null | undefined): Influence | null
   if (!d) return null;
   const diags = Array.isArray(d.diagnostics) ? (d.diagnostics as Data[]) : [];
   const cook = diags.find((x) => x.id === 'cooks_distance');
-  const flagged = Array.isArray(cook?.flaggedDates) ? (cook!.flaggedDates as unknown[]).filter((x): x is string => typeof x === 'string').map(day) : [];
-  const fits = Array.isArray(d.sensitivityFits) ? (d.sensitivityFits as Data[]) : [];
-  const ols = fits.find((f) => f.excludedDate == null && !/huber/i.test(String(f.methodName ?? '')));
-  const huber = fits.find((f) => /huber/i.test(String(f.methodName ?? '')));
+  const inf = (d.influence ?? null) as Data | null;
+  const rawFlagged = Array.isArray(inf?.flaggedDates) ? (inf!.flaggedDates as unknown[]) : Array.isArray(cook?.flaggedDates) ? (cook!.flaggedDates as unknown[]) : [];
+  const flagged = rawFlagged.filter((x): x is string => typeof x === 'string').map(day);
+  // Named fits (sensitivity.fullFit / withoutFlaggedWeekend / huberFit) when the API sends them, else the list.
+  const named = d.sensitivity && typeof d.sensitivity === 'object' && !Array.isArray(d.sensitivity) ? (d.sensitivity as Record<string, Data | null>) : null;
+  const fits = named ? (Object.values(named).filter((f): f is Data => !!f && typeof f === 'object')) : Array.isArray(d.sensitivityFits) ? (d.sensitivityFits as Data[]) : [];
+  const ols = named?.fullFit ?? fits.find((f) => f.excludedDate == null && !/huber/i.test(String(f.methodName ?? '')));
+  const huber = named?.huberFit ?? fits.find((f) => /huber/i.test(String(f.methodName ?? '')));
   const points = Array.isArray((d.influence as Data | undefined)?.points) ? ((d.influence as Data).points as Data[]) : [];
   const without = flagged.flatMap((date) => {
     const f = fits.find((x) => typeof x.excludedDate === 'string' && day(x.excludedDate) === date);

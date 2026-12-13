@@ -9,6 +9,7 @@ import { asOfOf, RelationshipHead } from './ModelPage';
 import Link from 'next/link';
 import { recordedVars, WEEKEND_MODEL, weekendModel, withOutcomeLabel } from '@/lib/modelFit';
 import { hypothesisFor, saveHypothesis } from '@/lib/hypothesisNotes';
+import { mondayOpenNote } from '@/lib/weekendDiag';
 import { SAMPLE_MODEL, useModelFit } from './useModelFit';
 import { WeekendVerdict } from './WeekendVerdict';
 import { ModelWorkspace } from './ModelWorkspace';
@@ -348,7 +349,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     [gapRun, modelResult, modelIsSample],
   );
   const verdictBlock = !preset ? null : contrast ? (
-    <WeekendVerdict c={contrast} note="Monday open is a proxy: tokenized price near 09:35 ET." />
+    <WeekendVerdict c={contrast} note={mondayOpenNote(gapRun && gapRun !== 'error' && gapRun !== 'loading' ? gapRun : null) ?? undefined} />
   ) : (
     <div className="wv wv-pending" role="status">
       {gapRun === 'error' ? 'The out-of-sample test did not run; see the weekend-gap lens for the reason.' : 'Testing forecasts against the pre-open price…'}
@@ -606,6 +607,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
         <ModelWorkspace
           title={preset ? `${workspaceName} · ${assetSymbol ?? '…'}` : `${workspaceName} · ${fit.y ? labelOf(fit.y) : 'no outcome yet'}`}
           outcome={yLabel || 'the outcome'}
+          outcomeNote={preset ? mondayOpenNote(gapRun && gapRun !== 'error' && gapRun !== 'loading' ? gapRun : null) : null}
           asOf={asOfOf(modelResult)}
           asset={
             preset ? (
@@ -713,7 +715,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
                 ? (() => {
                     const mp = modelResult?.payload.kind === 'model' ? (modelResult.payload as ModelPayload) : null;
                     return {
-                      vars: recordedVars(WEEKEND_MODEL),
+                      vars: recordedVars(fixedModel ?? WEEKEND_MODEL, mondayOpenNote(gapRun && gapRun !== 'error' && gapRun !== 'loading' ? gapRun : null)),
                       rows: mp?.fit.n ?? null,
                       unit: ['week', 'weeks'] as [string, string],
                       from: mp?.series[0]?.date ?? null,

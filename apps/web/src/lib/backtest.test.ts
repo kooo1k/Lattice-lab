@@ -31,7 +31,7 @@ describe('backtest page reading', () => {
     } as unknown as StudyResult;
     const d = backtestData(bt)!;
     expect(d.costRange).toMatchObject({ lower: { label: 'Pool fee only' }, finding: 'no edge at either cost level' });
-    expect(d.exposure).toEqual({ notionalUsd: 1000, capitalUsd: 10000, positionFraction: null });
+    expect(d.exposure).toEqual({ notionalUsd: 1000, capitalUsd: 10000, positionFraction: null, label: null });
     expect(costLabel(d)).toBe('1× = pool fee plus impact bound, 16.2 bp per leg at $1,000');
   });
 
