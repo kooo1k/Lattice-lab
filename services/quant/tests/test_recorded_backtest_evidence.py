@@ -58,14 +58,16 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
                     "range": demo["weekendGap"]["range"], "params": {"y": "nvdax_monday_gap",
                     "pool": "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6"}})
     data = original["payload"]["data"]
-    assert data["sampleSize"] == 75 and original["verdict"] == "not_significant"
+    assert data["sampleSize"] == 75 and original["verdict"] == "significant" and data["direction"] == "negative"
     assert data["variantCount"] == 1 and data["deflationApplied"] is False
     assert data["deflationNote"] == "1 variant tested, no deflation applied"
-    assert data["fixedCostBps"] == 20 and data["feeBps"] == data["impactAllowanceBps"] == 10
-    assert data["costBasis"] == "fixed scenario: fee 10 bp + impact allowance 10 bp"
-    assert data["totalReturnPct"] == pytest.approx(-11.671720489247361)
-    assert data["totalReturnCi"] == pytest.approx([-26.261577, 3.970028])
-    assert data["deflatedSharpe"] == pytest.approx(.10515552)
+    assert data["fixedCostBps"] is None and data["feeBps"] == 10 and data["impactAllowanceSource"] == "measured"
+    assert data["impactMeasurementAsOf"] == "2026-12-11T14:31:00+00:00"
+    assert "applied to the whole history because no earlier calibration exists" in data["costBasis"]
+    assert data["trades"][0]["entryImpactBps"] == pytest.approx(83.2763694)
+    assert data["totalReturnPct"] == pytest.approx(-50.359819873782975)
+    assert data["totalReturnCi"] == pytest.approx([-58.991283, -40.619659])
+    assert data["deflatedSharpe"] == pytest.approx(6.23141366e-9)
     assert any(source["source"] == "solana" for source in original["provenance"])
     assert data["evidenceNote"]["additionalObservations"] is None
     assert data["evidenceNote"]["directionMismatch"] is True
@@ -92,7 +94,20 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
                      "y": "nvdax_monday_gap", "pool": "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6"}})
     short_data = short["payload"]["data"]
     assert short_data["sampleSize"] == 14 and short_data["heldOut"] == 6
-    assert short_data["fixedCostBps"] == 20
+    assert short_data["impactAllowanceSource"] == "measured"
     assert short_data["sensitivity"][0]["totalReturnCi"][0] > 0
     assert short["verdict"] == "conditional"
     assert short_data["finding"] == "too few held-out periods for a firm verdict (n = 6)"
+
+    # SPYx's recorded prices are available. Its pool has no recorded fee or impact calibration here.
+    spy = post("/studies/run", {"studyId": "signal_backtest", "workspaceId": "spy-weekend-verdict",
+               "range": demo["weekendGap"]["range"], "params": {"y": "spyx_monday_gap",
+                   "pool": "9sRL56L93yiyCJbn3a8WCDQ4dYZxiyzUPoh7uYZbwhQN", "feeBps": 10, "fallbackImpactBps": 10}})
+    spy_data = spy["payload"]["data"]
+    assert spy_data["sampleSize"] == 75 and spy_data["heldOut"] == 67
+    assert spy_data["costBasis"] == "fixed scenario: fee 10 bp + assumed impact allowance 10 bp"
+    assert spy_data["impactAllowanceSource"] == "assumed"
+    assert spy_data["sensitivity"][0]["totalReturnCi"] == pytest.approx([-.45969395, 5.1007219])
+    assert spy_data["totalReturnCi"] == pytest.approx([-22.27623249, -18.01494238])
+    assert spy["verdict"] == "significant" and spy_data["direction"] == "negative"
+    assert spy_data["finding"] == "no edge before costs; the loss comes mainly from trading costs"

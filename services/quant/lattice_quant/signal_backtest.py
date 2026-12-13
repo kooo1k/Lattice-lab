@@ -55,7 +55,7 @@ def walk_forward(frame: pd.DataFrame, train_size: int) -> list[Forecast]:
 
 
 def _simulate(forecasts: list[Forecast], cost_rate: Callable[[float], float], capital: float, fraction: float,
-              multiple: int) -> tuple[list, list[dict], np.ndarray, float]:
+              multiple: int, fee: float) -> tuple[list, list[dict], np.ndarray, float]:
     equity, peak, turnover = capital, capital, 0.
     path = [{"date": forecasts[0].entry.isoformat(), "equity": equity, "drawdownPct": 0.}]
     trades, returns = [], []
@@ -63,16 +63,19 @@ def _simulate(forecasts: list[Forecast], cost_rate: Callable[[float], float], ca
         net = 0.
         if item.predicted > 0 and equity > 0:
             amount = equity * fraction
-            entry_cost = amount * min(1., multiple * cost_rate(amount))
+            entry_rate = cost_rate(amount)
+            entry_cost = amount * min(1., multiple * entry_rate)
             proceeds = (amount - entry_cost) * (1 + item.actual)
-            exit_cost = proceeds * min(1., multiple * cost_rate(proceeds))
+            exit_rate = cost_rate(proceeds)
+            exit_cost = proceeds * min(1., multiple * exit_rate)
             net = proceeds - exit_cost - amount
             turnover += (amount + proceeds) / equity
             trades.append({"entry": item.entry.isoformat(), "exit": item.exit.isoformat(),
                            "signalAt": item.known.isoformat(), "trainingThrough": item.train_through.isoformat(),
                            "forecastPct": item.predicted * 100, "grossReturnPct": item.actual * 100,
                            "notionalUsd": amount, "exitNotionalUsd": proceeds, "entryCostUsd": entry_cost,
-                           "exitCostUsd": exit_cost, "pnlUsd": net})
+                           "exitCostUsd": exit_cost, "entryImpactBps": max(0., entry_rate - fee) * 10_000,
+                           "exitImpactBps": max(0., exit_rate - fee) * 10_000, "pnlUsd": net})
         returns.append(net / equity if equity > 0 else 0.)
         equity = max(0., equity + net)
         peak = max(peak, equity)
@@ -171,14 +174,17 @@ def _verdict(gross: tuple[float, float], net: tuple[float, float], sharpe: tuple
         return "conditional", None, f"too few held-out periods for a firm verdict (n = {held_out})"
     if gross[0] > 0 and net[1] < 0:
         return "conditional", None, "edge before costs; significantly loses after costs"
+    if gross[0] <= 0 <= gross[1] and net[1] < 0:
+        finding = "no edge before costs; the loss comes mainly from trading costs"
+        if sharpe is not None and sharpe[1] < 0:
+            return "significant", "negative", finding
+        return "not_significant", None, finding
     if net[0] <= 0 <= net[1] or (sharpe is not None and sharpe[0] <= 0 <= sharpe[1]):
         if gross[0] > 0:
             return "conditional", None, "edge before costs; not distinguishable from zero after costs"
         return "not_significant", None, "The results after costs do not show a clear gain or loss."
     if sharpe is not None and sharpe[0] > 0 and net[0] > 0:
         return "significant", "positive", "the strategy makes money"
-    if sharpe is not None and sharpe[1] < 0 and net[1] < 0 and gross[1] >= 0:
-        return "significant", "negative", "the strategy loses money"
     return "not_significant", None, "The results after costs do not show a clear gain or loss."
 
 
@@ -244,40 +250,49 @@ def run(ctx: ModelContext) -> StudyResult:
     if not dated and not weekly:
         raise ValueError("Look-ahead: pool costs must be observed before the first held-out trade entry")
     curve = None
-    if dated:
+    if dated or (weekly and not pd.isna(cost_time) and cost_time.tz is not None):
         try:
-            curve = fit_execution_cost(raw)
+            curve = fit_execution_cost(raw, allow_reserve_only=weekly)
         except ValueError as exc:
             if not weekly or not str(exc).startswith("insufficient_data:"):
                 raise
             fallback_reason = str(exc).removeprefix("insufficient_data: ")
     fixed_bps, allowance_bps = None, None
-    if curve is None:
+    measurement = None
+    if not dated or curve is None:
         fallback_reason = fallback_reason or "No pool calibration was available before the first held-out entry."
-        if "fallbackCostBps" in ctx.params and "fallbackImpactBps" not in ctx.params:
-            total = finite(ctx.params["fallbackCostBps"], "fallbackCostBps")
+    if curve is None:
+        legacy_total = next((key for key in ("fallbackCostBps", "fixedCostBps", "costBps") if key in ctx.params), None)
+        if legacy_total is not None:
+            total = finite(ctx.params[legacy_total], legacy_total)
             if total < fee_bps:
-                raise ValueError("fallbackCostBps must cover the pool fee")
+                raise ValueError(f"{legacy_total} must cover the pool fee")
             allowance_bps = total - fee_bps
         else:
             allowance_bps = finite(ctx.params.get("fallbackImpactBps", 10), "fallbackImpactBps")
         fixed_bps = fee_bps + allowance_bps
         if fixed_bps >= 10_000:
             raise ValueError("The fee plus impact allowance must be below 10000 bp")
-        cost_basis = f"fixed scenario: fee {fee_bps:g} bp + impact allowance {allowance_bps:g} bp"
+        cost_basis = f"fixed scenario: fee {fee_bps:g} bp + assumed impact allowance {allowance_bps:g} bp"
         def cost_rate(_: float) -> float:
             return fixed_bps / 10_000
     else:
         cost_rate = curve.conservative_rate
-        cost_basis = (f"Fee {fee_bps:g} bp plus exact price impact from the recorded pool reserves." if curve.slope is None else
-                      f"Fee {fee_bps:g} bp plus the smaller of the 95% trade-based impact bound and the full-range "
-                      "reserve bound. Outside the recorded trade sizes, use the reserve bound.")
+        if not dated:
+            measurement = pd.Timestamp(raw.get("impactAsOf") or cost_time)
+            cost_basis = (f"fee {fee_bps:g} bp + impact bound at each trade size, measured on {measurement.date()}, "
+                          "applied to the whole history because no earlier calibration exists")
+        elif raw["kind"] == "constant_product":
+            cost_basis = f"Fee {fee_bps:g} bp plus exact price impact from the recorded pool reserves."
+        else:
+            cost_basis = (f"Fee {fee_bps:g} bp plus the smaller of the 95% trade-based impact bound and the full-range "
+                          "reserve bound. Use the reserve bound when a trade-based bound is unavailable.")
     capital = finite(ctx.params.get("capitalUsd", 10000), "capitalUsd", positive=True)
     fraction = finite(ctx.params.get("positionFraction", 1), "positionFraction", positive=True)
     if fraction > 1:
         raise ValueError("positionFraction must be at most 1")
     annual = np.sqrt(52 if weekly else 365)
-    simulations = [_simulate(forecasts, cost_rate, capital, fraction, m) for m in (0, 1, 2)]
+    simulations = [_simulate(forecasts, cost_rate, capital, fraction, m, fee) for m in (0, 1, 2)]
     path, trades, returns, turnover = simulations[1]
     total_return = 100 * (path[-1]["equity"] / capital - 1)
     block_size = 3 if weekly else 5
@@ -301,7 +316,7 @@ def run(ctx: ModelContext) -> StudyResult:
                     "totalReturnCi": return_ci if i == 1 else stationary_interval(
                         scenario[2], _return_pct, block_size=block_size, reps=399).ci}
                    for i, scenario in enumerate(simulations)]
-    cost_coverage = curve is not None and all(curve.unavailable_reason(trade[key]) is None
+    cost_coverage = dated and curve is not None and all(curve.unavailable_reason(trade[key]) is None
                         for trade in trades for key in ("notionalUsd", "exitNotionalUsd"))
     result = StudyResult(
         study_id="signal_backtest", params={"trainSize": train, "capitalUsd": capital, "positionFraction": fraction},
@@ -313,8 +328,11 @@ def run(ctx: ModelContext) -> StudyResult:
             "sharpe": float(annual * sharpe) if moments else None, "sharpeCi": sharpe_ci,
             "sharpeMoments": moments, "hitRate": hit_rate, "hitRateCi": hit_ci, "turnover": turnover, "sensitivity": sensitivity,
             "heldOut": len(forecasts), "sampleSize": len(frame), "costCoverage": cost_coverage,
-            "pool": raw.get("pool", ctx.params.get("pool")), "costAsOf": cost_time.isoformat() if curve else None,
-            "costMethod": curve.method if curve else "Fixed cost scenario", "costBasis": cost_basis,
+            "pool": raw.get("pool", ctx.params.get("pool")), "costAsOf": cost_time.isoformat() if dated and curve else None,
+            "costMethod": ("Measured impact scenario" if measurement is not None else
+                           curve.method if curve else "Fixed cost scenario"), "costBasis": cost_basis,
+            "impactAllowanceSource": ("measured" if measurement is not None else "assumed" if curve is None else None),
+            "impactMeasurementAsOf": measurement.isoformat() if measurement is not None else None,
             "feeBps": fee_bps, "feeKnown": True, "feeAsOf": raw.get("feeAsOf"),
             "fixedCostBps": fixed_bps, "impactAllowanceBps": allowance_bps, "costFallbackReason": fallback_reason,
         }),
@@ -344,4 +362,5 @@ register(Model(StudyDef(id="signal_backtest", name="Signal backtest", category="
                         question="Would this signal have worked after trading costs?",
                         method="Expanding walk-forward regression, pool execution costs and deflated Sharpe",
                         inputs=[StudyInput(name="pool", kind="choice"), StudyInput(name="y", kind="instrument"),
-                                StudyInput(name="x", kind="instrument", default="us10y_real")]), VERSION, run, min_obs=6))
+                                StudyInput(name="x", kind="instrument", default="us10y_real"),
+                                StudyInput(name="fallbackImpactBps", kind="number", default=10)]), VERSION, run, min_obs=6))

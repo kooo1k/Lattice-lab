@@ -123,6 +123,14 @@ body of `POST /studies/share`. The API saves the submitted snapshot and returns
 `id` and `blinkUrl`. The public Solana Action is `/actions/study/{id}`. Its button
 opens `/study-results/{id}`, with the full saved study at `/studies/shared/{id}`.
 
+## Snapshot regime fits
+
+The snapshot capture CLI writes a `.regimes.json` file next to the archive.
+Upload both files together. A saved label is used only when the archive's
+SHA-256, the QE-15 version, and the pre-cutoff return history match. Otherwise
+the model fits that history and memoizes the resulting label in-process.
+Clearing the API's study cache during refresh preserves these labels.
+
 ## BT-04 and BT-01: execution costs and backtest
 
 Run `execution_cost` with a Solana pool address in `params.pool`, a dated
@@ -136,13 +144,15 @@ Run `signal_backtest` with `params.pool`, price instrument `y`, and driver
 `x`. Use `y=nvdax_monday_gap` for the weekend strategy. `trainSize`,
 `capitalUsd`, and `positionFraction` are optional. A historical run needs a
 BT-04 calibration recorded before the first held-out entry. Pass that object
-as `historicalCost` and its source array as `costProvenance`. Weekend runs
-use the known pool fee plus `fallbackImpactBps` (default 10 bp per leg) as a
-fixed scenario if a usable calibration was unavailable at entry. Read
-`feeBps`, `impactAllowanceBps`, `fixedCostBps` (the total), `costBasis`, and
-`costFallbackReason`. `feeAsOf` records when the fee was observed, if known.
-`fallbackCostBps` still sets the total for older callers
-and must cover the fee. Unknown fees prevent a costed backtest.
+as `historicalCost` and its source array as `costProvenance`. If earlier
+calibration is missing, weekend runs use a later measured impact bound at the
+size of each leg and identify its `impactMeasurementAsOf` in `costBasis`.
+`impactAllowanceSource` is `measured` in that scenario and `fixedCostBps` is
+null. Use `trades[].entryImpactBps` and `exitImpactBps` for the applied price
+impact. With no measured bound, `impactAllowanceSource` is `assumed` and
+`fallbackImpactBps` (default 10 bp) is added to the known pool fee.
+`fixedCostBps` is the resulting total per leg. `feeAsOf` records when the fee
+was observed, if known. Unknown fees prevent a costed backtest.
 
 Dated calibrations add the fee to the impact bound on each leg. On an execution
 quote render `payload.data.costLabel` and read `feeBps`, `impactBoundBps`, and
@@ -160,6 +170,8 @@ Sharpe and workspace q-values. `GET /ledger?workspaceId=…` returns the audit l
 Each `sensitivity` row now has `totalReturnCi`. Render `finding` alongside
 `verdict` and use `direction` to distinguish positive and negative significant
 results. The verdict is conditional below 30 held-out periods or 20 round trips.
+If the 0× return interval includes zero and the 1× return interval is fully
+negative, the finding says trading costs mainly explain the loss.
 Use `deflationApplied` to label `deflatedSharpe`. At one variant show
 it as probabilistic Sharpe with `deflationNote`.
 

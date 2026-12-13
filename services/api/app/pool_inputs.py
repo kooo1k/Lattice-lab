@@ -92,7 +92,10 @@ def execution_inputs(provider: DataProvider, params: dict[str, Any], start: date
         if quote.provenance is not None:
             fee_source.append(quote.provenance)
     try:
-        cost, sources = _observed_execution_inputs(provider, params, start, end)
+        # A later observation can price an explicitly labelled weekend scenario.
+        # Its timestamp still prevents it from serving as a historical calibration.
+        weekly = y.endswith("_monday_gap")
+        cost, sources = _observed_execution_inputs(provider, params, start, end, weekend_scenario=weekly)
         return cost, sources + fee_source
     except ApiError as exc:
         if not y.endswith("_monday_gap") or exc.status_code not in (404, 422, 502):
@@ -117,11 +120,12 @@ def _execution_fee(params: dict, supplied_fee: float | None) -> dict:
 
 
 def _observed_execution_inputs(provider: DataProvider, params: dict[str, Any], start: datetime,
-                               end: datetime) -> tuple[dict[str, Any], list[Provenance]]:
+                               end: datetime, *, weekend_scenario: bool = False
+                               ) -> tuple[dict[str, Any], list[Provenance]]:
     address = _mint(params.get("pool"))
     data, market = _market_pool(provider, address)
     cutoff = pd.Timestamp(market.as_of)
-    if not pd.Timestamp(start) <= cutoff <= pd.Timestamp(end):
+    if cutoff < pd.Timestamp(start) or (not weekend_scenario and cutoff > pd.Timestamp(end)):
         raise ApiError(422, "insufficient_data", "The observed pool reserves are outside the requested range")
     attrs, rel = data.get("attributes", {}), data.get("relationships", {})
     base = rel.get("base_token", {}).get("data", {}).get("id", "").removeprefix("solana_")
@@ -153,16 +157,22 @@ def _observed_execution_inputs(provider: DataProvider, params: dict[str, Any], s
             raise ValueError("Pool type is unavailable; specify the pool's normalized reserves or concentrated type")
     except ValueError as exc:
         raise ApiError(422, "insufficient_data", str(exc)) from exc
-    if cutoff > pd.Timestamp(end):
+    if not weekend_scenario and cutoff > pd.Timestamp(end):
         raise ApiError(422, "insufficient_data", "The supplied reserves are after the requested end")
     fee_as_of = pd.Timestamp(fee["feeAsOf"])
     as_of = max(cutoff, fee_as_of) if not pd.isna(fee_as_of) else cutoff
     result = {"kind": kind, "pool": address, "reserveUsd": reserve, **fee,
-              "reserveSource": reserve_source, "asOf": as_of.isoformat(), "base": base}
+              "reserveSource": reserve_source, "asOf": as_of.isoformat(),
+              "impactAsOf": cutoff.isoformat(), "base": base}
     provenance = [market]
     if kind == "concentrated":
-        result["trades"], source = _trades(provider, address, base, pd.Timestamp(start), cutoff)
-        provenance.append(source)
+        try:
+            result["trades"], source = _trades(provider, address, base, pd.Timestamp(start), cutoff)
+        except ApiError as exc:
+            if not weekend_scenario or exc.status_code not in (404, 422, 502):
+                raise
+        else:
+            provenance.append(source)
     return result, provenance
 
 

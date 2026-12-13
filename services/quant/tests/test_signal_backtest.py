@@ -78,12 +78,12 @@ def test_equity_costs_and_uncertainty_match_reference(context):
     scenario = get("signal_backtest").run(replace(ctx, params={**ctx.params, "cadence": "weekly",
                                                                 "executionCost": future_cost}))
     data = scenario.payload.data
-    assert scenario.verdict == "significant" and data["fixedCostBps"] == 15 and data["costAsOf"] is None
-    assert data["feeBps"] == 5 and data["impactAllowanceBps"] == 10
-    assert data["costBasis"] == "fixed scenario: fee 5 bp + impact allowance 10 bp"
+    assert scenario.verdict == "significant" and data["fixedCostBps"] is None and data["costAsOf"] is None
+    assert data["feeBps"] == 5 and data["impactAllowanceSource"] == "measured"
+    assert "measured on 2024-03-01, applied to the whole history because no earlier calibration exists" in data["costBasis"]
     assert "before the first held-out entry" in data["costFallbackReason"]
     first = data["trades"][0]
-    assert first["entryCostUsd"] == pytest.approx(first["notionalUsd"] * 0.0015)
+    assert first["entryCostUsd"] == pytest.approx(first["notionalUsd"] * (5 + first["entryImpactBps"]) / 10_000)
     equity = np.array([row["equity"] for row in data["equity"]])
     weekly_returns = equity[1:] / equity[:-1] - 1
     ref = StationaryBootstrap(3, weekly_returns, seed=0).conf_int(
@@ -120,7 +120,10 @@ def test_deflated_sharpe_penalizes_the_actual_number_of_trials():
     ((1, 2), (-1, 1), (1, 2), "conditional", None, "edge before costs; not distinguishable from zero after costs"),
     ((-1, 2), (1, 2), (-1, 1), "not_significant", None, "The results after costs do not show a clear gain or loss."),
     ((1, 2), (1, 2), (1, 2), "significant", "positive", "the strategy makes money"),
-    ((-1, 1), (-2, -1), (-2, -1), "significant", "negative", "the strategy loses money"),
+    ((-1, 1), (-2, -1), (-2, -1), "significant", "negative",
+     "no edge before costs; the loss comes mainly from trading costs"),
+    ((-1, 1), (-2, -1), (-2, 1), "not_significant", None,
+     "no edge before costs; the loss comes mainly from trading costs"),
 ])
 def test_backtest_verdict_rules(gross, net, sharpe, verdict, direction, finding):
     assert _verdict(gross, net, sharpe, held_out=30, round_trips=20) == (verdict, direction, finding)

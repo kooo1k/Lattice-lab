@@ -77,7 +77,7 @@ def fee_rate(raw: dict) -> float | None:
     return fee
 
 
-def fit_execution_cost(raw: dict) -> CostCurve:
+def fit_execution_cost(raw: dict, *, allow_reserve_only: bool = False) -> CostCurve:
     reserve = finite(raw.get("reserveUsd"), "USD value of one side of the pool", positive=True)
     fee = fee_rate(raw)
     if raw.get("kind") == "constant_product":
@@ -86,6 +86,8 @@ def fit_execution_cost(raw: dict) -> CostCurve:
         raise ValueError("execution costs require a constant-product or concentrated pool")
     trades = np.asarray(raw.get("trades", []), dtype=float)
     if len(trades) < 21:
+        if allow_reserve_only:
+            return CostCurve("Full-range reserve impact estimate", reserve, fee)
         raise ValueError("insufficient_data: need at least 21 ordered pool trades for a 95% interval")
     if (trades.ndim != 2 or trades.shape[1] != 3 or not np.isfinite(trades).all()
             or (trades[:, :2] <= 0).any() or not np.isin(trades[:, 2], [-1, 1]).all()):
