@@ -30,6 +30,7 @@ import type { RegimeFit } from './Companions';
 
 import { CorrHeatmap } from './CorrHeatmap';
 import { Term, Terms } from './Term';
+import { EventToggles, useEventToggles, useMacroEvents } from './EventMarkers';
 /** The API's evidence note: how far the result is from changing its answer. */
 export interface EvidenceNote {
   text: string;
@@ -125,6 +126,9 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
   const [tab, setTab] = useState<Tab>('Diagnostics');
   const [picked, setPicked] = useState<ModelRow | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Macro releases: on by default on the macro panes, off on the denser weekend panes.
+  const events = useMacroEvents();
+  const [evOn, evToggle] = useEventToggles(!!props.macro);
   const tabsRef = useRef<HTMLElement>(null);
   const macro = props.macro;
   const mb = macro && p && result ? modelBreak(result, p) : null;
@@ -216,7 +220,8 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                       Charts and tests →
                     </button>
                   </div>
-                  <Panes p={p} u={u} linked title={`${p.spec.y} over time`} compact breakAt={brk} fullRange={fullRange} regimeStates={macro.regimes} separateOutcome onPick={setPicked} />
+                  <EventToggles on={evOn} toggle={evToggle} />
+                  <Panes p={p} u={u} linked title={`${p.spec.y} over time`} compact breakAt={brk} fullRange={fullRange} regimeStates={macro.regimes} separateOutcome onPick={setPicked} events={events} eventsOn={evOn} />
                 </section>
               </div>
             </>
@@ -240,7 +245,8 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                   Charts and tests →
                 </button>
               </div>
-              <Panes p={p} u={u} linked title={`${p.spec.y} over time`} fits={props.fits} compact breakAt={brk} influential={influential} fullRange={fullRange} onPick={setPicked} />
+              <EventToggles on={evOn} toggle={evToggle} />
+              <Panes p={p} u={u} linked title={`${p.spec.y} over time`} fits={props.fits} compact breakAt={brk} influential={influential} fullRange={fullRange} onPick={setPicked} events={events} eventsOn={evOn} />
             </section>
           </div>
           </>

@@ -40,6 +40,9 @@ import type { RunRequest } from '@/lib/api';
 import { useRegimeFits } from './useRegimeFits';
 
 import { Terms } from './Term';
+import { SvgEventMarks } from './EventMarkers';
+import { placeEvents } from '@/lib/events';
+import type { MacroEvent } from '@/lib/api';
 const C = { x: V4.barPos, y: V4.outcome, fit: V4.fit, resid: V4.residual, beta: V4.fit, out: V4.copper };
 
 function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { w: number; h: number }] {
@@ -217,6 +220,8 @@ export function Panes({
   regimeStates,
   separateOutcome = false,
   onPick,
+  events,
+  eventsOn,
 }: {
   p: ModelPayload;
   u: Units;
@@ -237,6 +242,9 @@ export function Panes({
   regimeStates?: readonly { from: string; to: string; state: string }[];
   /** The outcome in a pane of its own, first (one pane per unit: outcome, then each unit of the terms). */
   separateOutcome?: boolean;
+  /** The API's macro releases, and which types to mark across the panes. */
+  events?: MacroEvent[] | null;
+  eventsOn?: ReadonlySet<string>;
 }) {
   const unit = u.y;
   const [ref, { w: W }] = useSize<HTMLDivElement>();
@@ -694,6 +702,11 @@ export function Panes({
                 </g>
               );
             })()}
+
+          {/* macro releases (GET /events), each at the bar that holds it */}
+          {events && eventsOn && eventsOn.size > 0 && (
+            <SvgEventMarks items={placeEvents(events, eventsOn, t)} x={sx} top={boxes[0].top} bottom={boxes[boxes.length - 1].top + boxes[boxes.length - 1].height} />
+          )}
 
           {/* the detected structural break, across every pane */}
           {breakAt &&

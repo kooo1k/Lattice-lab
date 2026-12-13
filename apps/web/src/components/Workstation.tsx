@@ -47,6 +47,7 @@ import { VerdictBadge } from './StudyResultView';
 import { TradeCost } from './TradeCost';
 import { useWorkspace } from './useWorkspace';
 
+import { EventToggles, useEventToggles, useMacroEvents } from './EventMarkers';
 const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
   ssr: false,
   loading: () => <div className="chart-loading">Loading chart…</div>,
@@ -291,6 +292,10 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   // fallback when it fails. The centre shows the model by default; "Charts and tests" keeps the panes and tests.
   // The view is saved with the workspace; a starter workspace says which it opens on (BL-11).
   const onchain = workspaceId === 'onchain';
+  // Macro releases on the stacked panes: off by default, these charts are dense.
+  const chartEvents = useMacroEvents();
+  const [evOn, evToggle] = useEventToggles(false);
+  const chartEventItems = useMemo(() => (chartEvents ? { all: chartEvents, on: evOn } : null), [chartEvents, evOn]);
   const stored: CenterView = doc?.layout.centerView ?? 'series';
   const centerView: CenterView = stored === 'pools' && !onchain ? 'series' : stored;
   const setCenterView = useCallback((view: CenterView) => dispatch({ type: 'centerView', view }), [dispatch]);
@@ -861,6 +866,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
             ) : (
               <span className="dim">Drag across the chart to select a range · double-click clears</span>
             )}
+            <EventToggles on={evOn} toggle={evToggle} />
             {chartState == null && paneFailures.length > 0 && (
               // A load error is a small status in the header, never a banner over the plot.
               <span className="chart-status" role="status" title={paneFailures.map((i) => nameOf(i)).join(', ')}>
@@ -873,6 +879,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
           <div className="chart-area">
             {chartState ?? (
             <StackedChart
+              events={chartEventItems}
               panes={model}
               height={Math.max(320, model.length * 190 + 30)}
               selection={selection}

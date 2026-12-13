@@ -14,6 +14,9 @@ import { rangeEnding } from '@/lib/regimeMap';
 import { formatDay } from '@/lib/time';
 
 import { Term } from './Term';
+import { EventToggles, SvgEventMarks, useEventToggles, useMacroEvents } from './EventMarkers';
+import { placeEvents } from '@/lib/events';
+import type { MacroEvent } from '@/lib/api';
 type Span = { from: string; to: string; state: string };
 interface StateStat {
   state: string;
@@ -106,6 +109,9 @@ export function MarketState({ asOf, outcome, outcomeName }: { asOf: number | nul
     }
   })();
   const now = sum?.currentState ?? null;
+  // Macro releases: off by default on this dense daily timeline.
+  const events = useMacroEvents();
+  const [evOn, evToggle] = useEventToggles(false);
 
   return (
     <section className="card rm-card" aria-labelledby="rm-state">
@@ -132,7 +138,16 @@ export function MarketState({ asOf, outcome, outcomeName }: { asOf: number | nul
       {regime.status === 'error' && <p className="dim">The volatility regime did not load: {regime.error}</p>}
       {smoothed.length > 0 && (
         <>
-          <PriceWithRegimes spans={smoothed} realtime={realtime} series={price.status === 'ok' ? price.value : null} name={outcomeName} priceError={price.status === 'error' ? price.error : null} />
+          <EventToggles on={evOn} toggle={evToggle} />
+          <PriceWithRegimes
+            spans={smoothed}
+            realtime={realtime}
+            series={price.status === 'ok' ? price.value : null}
+            name={outcomeName}
+            priceError={price.status === 'error' ? price.error : null}
+            events={events}
+            eventsOn={evOn}
+          />
           <div className="rm-states">
             {STATES.map((st) => {
               const v = sum?.stateStats.find((x) => x.state === st) ?? null;
@@ -165,7 +180,23 @@ export function MarketState({ asOf, outcome, outcomeName }: { asOf: number | nul
 }
 
 /** The price line over the regime band, both on one time axis; hover reads the day's price and state. */
-function PriceWithRegimes({ spans, realtime, series, name, priceError }: { spans: Span[]; realtime: Span[]; series: Series | null; name: string; priceError: string | null }) {
+function PriceWithRegimes({
+  spans,
+  realtime,
+  series,
+  name,
+  priceError,
+  events,
+  eventsOn,
+}: {
+  spans: Span[];
+  realtime: Span[];
+  series: Series | null;
+  name: string;
+  priceError: string | null;
+  events: MacroEvent[] | null;
+  eventsOn: ReadonlySet<string>;
+}) {
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   const W = 1320;
@@ -245,6 +276,9 @@ function PriceWithRegimes({ spans, realtime, series, name, priceError }: { spans
             {formatDay(new Date(t).toISOString(), false).replace(/^\d+ /, '')}
           </text>
         ))}
+          {events && eventsOn.size > 0 && (
+            <SvgEventMarks items={placeEvents(events, eventsOn, pts.map(([t]) => Date.parse(t)))} x={sx} top={m.t} bottom={rtY + BAND} />
+          )}
         {hp && (
           <g>
             <line x1={sx(Date.parse(hp[0]))} x2={sx(Date.parse(hp[0]))} y1={m.t} y2={rtY + BAND} className="rm-cross" />
