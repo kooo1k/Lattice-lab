@@ -46,6 +46,21 @@ class SourceCalls:
 
         client.get_with_meta = observe
 
+    def bind_solana(self, client) -> None:
+        call = client.get_account_info
+
+        @wraps(call)
+        def observe(pubkey):
+            try:
+                response = call(pubkey)
+            except RuntimeError:
+                self._append("solana", "solana:getAccountInfo", "upstream_error")
+                raise
+            self._append("solana", "solana:getAccountInfo", "snapshot" if self._snapshot_at else "ok")
+            return response
+
+        client.get_account_info = observe
+
     def _append(self, source: str, endpoint: str, status: str | int) -> None:
         screen, consumer = _consumer.get()
         time = (self._snapshot_at or datetime.now(UTC)).isoformat()

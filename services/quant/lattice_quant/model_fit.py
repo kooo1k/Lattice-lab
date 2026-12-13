@@ -12,7 +12,9 @@ from lattice_contracts.models import (
     ModelFitSpec, ModelFitSummary, ModelPayload, ModelQqPoint, ModelTerm, Range, Stat,
     StudyDef, StudyInput, StudyResult,
 )
-from lattice_quant.helpers import aligned_frame, positive_integer
+from lattice_contracts.models import RegimeCounts
+from lattice_quant.amm import finite
+from lattice_quant.helpers import ObservationShortfall, aligned_frame, position_exposure, positive_integer
 from lattice_quant.evidence import check, evidence_note
 from lattice_quant.model_fit_diagnostics import expanding_walk, residual_diagnostics, shift_placebo
 from lattice_quant.regimes import STATES, pre_period_regimes
@@ -34,7 +36,7 @@ def _regime_definition(source: str) -> str:
 
 
 def _design(ctx: ModelContext) -> tuple[
-    pd.Series, pd.DataFrame, pd.Series, list[ModelTerm], set[str], dict[str, dict[str, str]]
+    pd.Series, pd.DataFrame, pd.Series, list[ModelTerm], set[str], dict[str, dict[str, str]], RegimeCounts | None
 ]:
     y_key = str(ctx.params.get("y", "y"))
     selection = ctx.params.get("regime", "all")
@@ -149,12 +151,13 @@ def _design(ctx: ModelContext) -> tuple[
             if unit != "1" and not label.endswith(f" ({unit})"):
                 label = f"{label} ({unit})"
         definitions.append(ModelTerm(id=term_id, label=label, role=role))
+    counts = (RegimeCounts(**{state: int(states.eq(state).sum()) for state in STATES}) if states.notna().any() else None)
     if selection != "all":
         keep = states == selection
         frame, design, states = frame.loc[keep], design.loc[keep], states.loc[keep]
     if not np.isfinite(design.to_numpy()).all():
         raise ValueError("regressor terms must be finite")
-    return frame[y_key], design, states, definitions, required_states, term_metadata
+    return frame[y_key], design, states, definitions, required_states, term_metadata, counts
 
 
 def _check_design(terms: pd.DataFrame, labels: pd.Series, definitions: list[ModelTerm],
@@ -218,7 +221,7 @@ def _comparison(y: np.ndarray, design: np.ndarray, terms: list[ModelTerm],
 
 
 def run(ctx: ModelContext) -> StudyResult:
-    target, terms, labels, definitions, required_states, term_metadata = _design(ctx)
+    target, terms, labels, definitions, required_states, term_metadata, counts = _design(ctx)
     estimator = str(ctx.params.get("estimator", "OLS")).upper()
     if estimator not in ("OLS", "HAC"):
         raise ValueError("estimator must be OLS or HAC")
@@ -231,9 +234,23 @@ def run(ctx: ModelContext) -> StudyResult:
     n, k = design.shape
     minimum = max(MIN_OBS, k + 5, lags + 1)
     if n < minimum:
-        raise ValueError(f"insufficient_data: model_fit needs at least {minimum} selected observations")
+        regime = str(ctx.params.get("regime", "all"))
+        raise ObservationShortfall(f"Model fit needs at least {minimum} selected observations", n, minimum,
+                                   regime=regime if regime != "all" else None, regime_counts=counts)
     weekly_gap = str(target.name).casefold().replace(" ", "_").endswith("monday_gap")
     unit = "weekends" if weekly_gap else "observations"
+    exposure = None
+    if any(key in ctx.params for key in ("notionalUsd", "tradeSizeUsd", "capitalUsd", "startingCapitalUsd",
+                                         "accountSizeUsd", "positionFraction", "feeBps", "costBps")):
+        capital = finite(ctx.params.get("accountSizeUsd", ctx.params.get("capitalUsd", ctx.params.get("startingCapitalUsd", 10_000))),
+                         "accountSizeUsd", positive=True)
+        fraction = finite(ctx.params.get("positionFraction", 1), "positionFraction", positive=True)
+        if fraction > 1:
+            raise ValueError("positionFraction must be at most 1")
+        size = ctx.params.get("tradeSizeUsd", ctx.params.get("notionalUsd"))
+        if size is None and weekly_gap:
+            size = 1_000
+        exposure = position_exposure(capital, fraction, finite(size, "tradeSizeUsd", positive=True) if size is not None else None)
     if weekly_gap and n >= 60:
         # A third of the selected sample gives several windows while keeping at least 20 weekends per fit.
         window = min(60, n // 3) if window == 30 else max(20, window)
@@ -310,6 +327,7 @@ def run(ctx: ModelContext) -> StudyResult:
         acf_bound=1.96 / np.sqrt(n),
         qq=[ModelQqPoint(theoretical=a, sample=b) for a, b in zip(*qq, strict=True)],
         placebo=placebo, walk_forward=walk, comparison=_comparison(y, design, definitions, fit),
+        regime_counts=counts, exposure=exposure,
         finding=f"The fitted model explains {fit.rsquared:.0%} of the selected variation, and {phrase}.",
     )
     return StudyResult(

@@ -2,7 +2,7 @@
 
 1. **Landing (15 s).** The pitch: messy long-tail data in, tested answers out, without code. "Open the workstation".
 2. **The question (30 s).** Weekend gap workspace: "Does weekend trading in tokenized NVIDIA predict where NVIDIA opens on Monday?" Show the cleaned, aligned weekends (cleaning log one click away) and the paired weekend-move and Monday-gap view.
-3. **The honest answer (40 s).** Across 75 recorded NVDAx weekends, the in-sample beta is **1.20** (95% HAC interval **1.01 to 1.39**, placebo **p = 0.013**). The out-of-sample model has no edge over carrying forward the pre-open price (**p = 0.84**). The model's Bai–Perron diagnostic flags a break starting the week of 14 September 2026 (**p = 0.005**). Weekend-gap verdict **not significant**. The outcome is a tokenized opening proxy.
+3. **The honest answer (40 s).** Across 75 recorded NVDAx weekends, the in-sample beta is **1.20** (95% HAC interval **1.01 to 1.39**, placebo **p = 0.013**). The out-of-sample model has no edge over carrying forward the pre-open price (**p = 0.84**). The model's Bai–Perron diagnostic flags a break starting the week of 14 September 2026 (**p = 0.005**). Weekend-gap verdict **not significant**. The opening proxy is the 10:00 ET tokenized hourly bar, 30 minutes after the NYSE open.
 4. **Backtest and ledger (35 s).** Use eight training weekends and walk forward over 67 held-out weekends, taking 58 round trips. The **conditional** verdict reflects the uncertainty and the fixed-cost assumption. Show that the result changes sign after costs.
 
    | Backtest measure | Recorded result |

@@ -137,7 +137,8 @@ def test_exact_0935_et_selection_when_5m_observations_exist() -> None:
         ),
     )
 
-    windows = extract_monday_open_windows(series)
+    assert extract_monday_open_windows(series) == []  # The hourly method cannot substitute a finer bar.
+    windows = extract_monday_open_windows(series, include_recent_5m=True)
     assert len(windows) == 1
     w = windows[0]
     assert w.exact_0935 is True
@@ -150,7 +151,7 @@ def test_exact_0935_et_selection_when_5m_observations_exist() -> None:
     assert pytest.approx(w.weekend_return) == 0.04
     assert pytest.approx(w.monday_gap) == 0.03
 
-    open_series = monday_open_proxy_series(series, metric="monday_open_price")
+    open_series = monday_open_proxy_series(series, metric="monday_open_price", include_recent_5m=True)
     assert open_series.points == [("2026-12-07T14:35:00Z", 103.0)]
     assert MONDAY_OPEN_ASSUMPTION.name == "Monday open proxy"
     assert MONDAY_OPEN_ASSUMPTION.detail == (
@@ -165,7 +166,7 @@ def test_good_friday_uses_thursday_1600_et_close() -> None:
         (format_iso_utc(datetime(2026, 4, 2, 16, 0, tzinfo=NY_TZ)), 200.0),
         (format_iso_utc(datetime(2026, 4, 3, 16, 0, tzinfo=NY_TZ)), 205.0),
         (format_iso_utc(datetime(2026, 4, 6, 9, 0, tzinfo=NY_TZ)), 210.0),
-        (format_iso_utc(datetime(2026, 4, 6, 9, 35, tzinfo=NY_TZ)), 208.0),
+        (format_iso_utc(datetime(2026, 4, 6, 10, 0, tzinfo=NY_TZ)), 208.0),
     ]
     series = Series(
         instrument_id="nvdax",

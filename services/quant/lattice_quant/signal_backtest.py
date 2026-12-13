@@ -13,7 +13,7 @@ from lattice_quant.amm import finite
 from lattice_quant.bootstrap import stationary_interval
 from lattice_quant.evidence import check, evidence_note
 from lattice_quant.execution_cost import fee_rate, fit_execution_cost
-from lattice_quant.helpers import positive_integer
+from lattice_quant.helpers import ObservationShortfall, position_exposure, positive_integer
 from lattice_quant.registry import Model, ModelContext, register
 from lattice_quant.study_helpers import VERSION
 
@@ -280,7 +280,8 @@ def run(ctx: ModelContext) -> StudyResult:
     train = positive_integer(ctx.params.get("trainSize", 30), "trainSize", 3)
     forecasts = walk_forward(frame, train)
     if len(forecasts) < 6:
-        raise ValueError("insufficient_data: backtest needs at least six out-of-sample observations after training")
+        raise ObservationShortfall("Backtest needs at least six out-of-sample observations after training",
+                                   len(forecasts), 6)
     weekly = ctx.params.get("cadence") == "weekly"
     raw = ctx.params.get("executionCost") or {}
     fee = fee_rate(raw)
@@ -354,12 +355,7 @@ def run(ctx: ModelContext) -> StudyResult:
     fraction = finite(ctx.params.get("positionFraction", 1), "positionFraction", positive=True)
     if fraction > 1:
         raise ValueError("positionFraction must be at most 1")
-    initial_trade = min(capital * fraction, max_notional) if max_notional is not None else capital * fraction
-    initial_share = 100 * initial_trade / capital
-    trade_label = f"${initial_trade:,.2f}".removesuffix(".00")
-    account_label = f"${capital:,.2f}".removesuffix(".00")
-    exposure = {"tradeSizeUsd": initial_trade, "accountSizeUsd": capital, "accountSharePct": initial_share,
-                "label": f"{trade_label} per trade, {initial_share:.4g}% of a {account_label} account"}
+    exposure = position_exposure(capital, fraction, max_notional).model_dump(by_alias=True)
     annual = np.sqrt(52 if weekly else 365)
     simulations = [_simulate(forecasts, cost_rate, capital, fraction, m, fee, max_notional) for m in (0, 1, 2)]
     lower_path, lower_trades, lower_returns, _ = _simulate(

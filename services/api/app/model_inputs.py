@@ -12,6 +12,7 @@ from lattice_data.fred_client import FredAPIError
 from lattice_data.monday_open import NY_TZ, extract_monday_open_windows
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import ModelContext
+from lattice_quant.helpers import ObservationShortfall
 from lattice_quant.series_units import change_description, change_unit, percent_log_return, period_change, series_change
 
 from app.provider import ApiError, DataProvider
@@ -228,7 +229,9 @@ def build_model_context(provider: DataProvider, params: dict[str, Any], start: d
             values = percent_log_return([w.monday_gap if gap else w.weekend_return for w in windows_by_asset[asset]])
             label = f"{inst.symbol} {'Monday gap' if gap else 'weekend move'}"
             return InputSeries(pd.Series(values, index=pd.to_datetime(stamps, utc=True), dtype=float),
-                               raw.provenance, f"{key} percent log return from DA-28 tokenized prices",
+                               raw.provenance, (f"{key} percent log return from the 10:00 ET hourly bar, "
+                                                "30 minutes after the NYSE open" if gap else
+                                                f"{key} percent log return from DA-28 tokenized prices"),
                                label, "%", weekly=True)
         if key not in daily:
             daily[key] = daily_changes(provider, key, start - timedelta(days=14), end)
@@ -256,8 +259,7 @@ def build_model_context(provider: DataProvider, params: dict[str, Any], start: d
         loaded[name] = source
     frame = frame.dropna()
     if len(frame) < 12:
-        raise ApiError(422, "insufficient_data",
-                       f"Model fit needs at least 12 causally aligned outcomes; {len(frame)} available.")
+        raise ObservationShortfall("Model fit needs at least 12 causally aligned outcomes", len(frame), 12)
     provenance = []
     for name, source in loaded.items():
         prov = source.provenance.model_copy(deep=True)

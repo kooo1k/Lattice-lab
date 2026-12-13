@@ -123,7 +123,7 @@ def test_invalid_design_and_missing_regime(context):
         get("model_fit").run(replace(ctx, params=params))
     with pytest.raises(ValueError, match="requires the regime input"):
         get("model_fit").run(replace(context, params=params))
-    with pytest.raises(ValueError, match="insufficient_data"):
+    with pytest.raises(ValueError, match="needs at least 12 selected observations"):
         get("model_fit").run(replace(ctx, range_to=ctx.inputs["x"].index[3].isoformat()))
 
 

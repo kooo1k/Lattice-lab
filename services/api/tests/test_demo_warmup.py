@@ -23,6 +23,7 @@ def test_startup_warms_the_http_demo_requests(monkeypatch):
     evaluator.clear_cache()
     try:
         with TestClient(app) as client:
+            client.portal.call(app.state.demo_ready.wait)
             assert computed == ["weekend_gap", "model_fit", "compass", "model_fit", "compass"]
             requests = client.get("/demo/studies").json()
             assert set(requests) == {"weekendGap", "weekendModel", "compass", "macroModel"}

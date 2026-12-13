@@ -536,7 +536,8 @@ class CoinGeckoAdapter(Adapter):
             end=_to_utc(end),
             include_recent_5m=include_recent_5m,
         )
-        return extract_monday_open_windows(series, respect_nyse_holidays=respect_nyse_holidays)
+        return extract_monday_open_windows(series, respect_nyse_holidays=respect_nyse_holidays,
+                                           include_recent_5m=include_recent_5m)
 
     def fetch_monday_open_proxy(
         self,
@@ -560,6 +561,7 @@ class CoinGeckoAdapter(Adapter):
             series,
             metric=metric,
             respect_nyse_holidays=respect_nyse_holidays,
+            include_recent_5m=include_recent_5m,
         )
 
     def fetch(

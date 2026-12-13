@@ -1,6 +1,7 @@
 """Directional Granger F-test, with VAR lag order selected by BIC."""
 import numpy as np
-from lattice_contracts.models import Assumption, Stat, StudyInput, StudyResult
+from lattice_contracts.models import Assumption, LagEffect, Stat, StudyInput, StudyResult
+from scipy.stats import norm
 from statsmodels.tsa.api import VAR
 
 from lattice_quant.helpers import positive_integer
@@ -39,10 +40,11 @@ def run(ctx: ModelContext) -> StudyResult:
     values = pair(ctx).to_numpy()
     maximum = positive_integer(ctx.params.get("maxlags", 5), "maxlags")
     statistic, p, lag = granger_test(values, maximum)
-    return result(ctx, "granger", QUESTION, Stat(name="Granger F", value=statistic, p=p),
+    tested = result(ctx, "granger", QUESTION, Stat(name="Granger F", value=statistic, p=p),
                   "Y_t = c + sum a_j Y_(t-j) + sum b_j X_(t-j); H0: all b_j=0",
                   "BIC selects lag order including zero; lag zero gives F=0,p=1 (no lagged test). "
-                  "Nominal post-selection F p-value; q=p for this direction. Prediction, not causation.",
+                  "Nominal post-selection F p-value; q=p for this direction. Lag effects use the full requested "
+                  "VAR order with pointwise normal 95% intervals. Prediction, not causation.",
                   "import numpy as np\nfrom lattice_quant.granger import granger_test\n"
                   f"F, p, lag = granger_test(np.column_stack([x, y]), maxlags={maximum})\nprint(F, p, lag)",
                   params={"maxlags": maximum, "lag": lag},
@@ -50,6 +52,15 @@ def run(ctx: ModelContext) -> StudyResult:
                   assumptions=[Assumption(name="stationary inputs and well-specified VAR", ok=False,
                                           detail="Not established; supply stationary transformations. "
                                           "Classical F calibration assumes homoskedastic innovations.")])
+    full = VAR(values[:, [1, 0]]).fit(maximum, trend="c")
+    if np.linalg.matrix_rank(full.endog_lagged) == full.endog_lagged.shape[1]:
+        effects = full.params[2::2, 0]
+        errors = full.stderr[2::2, 0] * norm.isf(.025)
+        if np.isfinite(effects).all() and np.isfinite(errors).all():
+            tested.payload.lag_effects = [LagEffect(lag=i, beta=beta, ci_low=beta - width, ci_high=beta + width,
+                                                    selected=i <= lag)
+                                          for i, (beta, width) in enumerate(zip(effects, errors, strict=True), start=1)]
+    return tested
 
 
 install(definition("granger", QUESTION, "VAR; BIC-selected lag; directional F-test",

@@ -14,6 +14,7 @@ from lattice_quant.registry import ModelContext
 from pydantic import BaseModel, Field
 
 from app.actions import blink_url, load_result, save_result
+from app.executor import STUDY_EXECUTOR
 from app.ledger import input_hash, record_results, workspace_id
 from app.model_inputs import _series
 from app.provider import ApiError, DataProvider, get_provider, parse_query_timestamp
@@ -79,7 +80,7 @@ def parse_claim(claim: str, provider: DataProvider) -> HypothesisSpec:
     spec = HypothesisSpec(
         claim=claim.strip(), cause={"instrumentId": cause.id, "transform": x},
         effect={"instrumentId": effect.id, "transform": y,
-                "horizon": "Monday 09:35 ET" if weekend else None},
+                "horizon": "Monday 10:00 ET hourly bar" if weekend else None},
         direction=direction, sample={"from": (end - timedelta(days=100 if weekend else 365)).isoformat(),
                                      "to": end.isoformat(), "freq": "1w" if weekend else "1d"},
     )
@@ -165,8 +166,13 @@ def parse(body: ParseRequest):
 
 
 @router.post("/hypothesis/run")
-def run(body: HypothesisSpec, request: Request, workspaceId: str | None = None):
-    workspace = workspace_id(workspaceId)
+async def run(body: HypothesisSpec, request: Request, workspaceId: str | None = None):
+    raw = await request.json()
+    workspace = workspace_id(workspaceId if workspaceId is not None else raw.get("workspaceId"))
+    return await STUDY_EXECUTOR.run(lambda: _run(body, request, workspace))
+
+
+def _run(body: HypothesisSpec, request: Request, workspace: str):
     if not 0 < body.alpha < 1 or not body.claim.strip() or len(body.claim) > 600:
         raise ApiError(400, "invalid_params", "Supply a claim and alpha between zero and one")
     try:

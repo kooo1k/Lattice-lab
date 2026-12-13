@@ -306,8 +306,8 @@ model values, not confidence in future execution. No model fetches tick data.
 
 `/studies/run` loads observed hourly tokenized-stock prices with gap filling
 disabled. The quant model applies DA-28 to those prices in the requested range.
-DA-28 targets 09:35 ET and reports its first-observation fallback when the
-hourly feed lacks an exact print. The full recorded NVDAx run uses 75 complete
+DA-28 uses the 10:00 ET hourly bar, 30 minutes after the NYSE open. Windows
+without that bar are excluded. The full recorded NVDAx run uses 75 complete
 weekends and reports the HAC interval. `payload.data.detectedBreak` identifies
 the Bai–Perron break in the selected sample. `breakTests` names the method and
 sample for each p-value. Only the selected sample can block a supportive verdict.

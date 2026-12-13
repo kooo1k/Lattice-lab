@@ -36,7 +36,7 @@ def write(name, model, obj, many=False):
         data = [model.model_validate(o).model_dump(by_alias=True, mode="json") for o in obj]
     else:
         data = model.model_validate(obj).model_dump(by_alias=True, mode="json")
-    (OUT / f"{name}.json").write_text(json.dumps(data, indent=1))
+    (OUT / f"{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
 
 
 def sig(i, c, w):
@@ -133,16 +133,16 @@ write("study_weekend_gap", StudyResult, {
         "points": [{"x": round(float(a), 3), "y": round(float(b), 3), "group": "weekend"} for a, b in zip(wk, gap)],
         "fits": [{"group": "weekend", "slope": 0.71, "intercept": 0.0, "ci": [0.48, 0.94]}]}},
     "method": {"model": "weekend_gap", "version": "0.1.0", "assumptions": [
-        {"name": "Monday open proxy", "ok": True, "detail": "tokenized price at 09:35 ET; Friday close at 16:00 ET"}]},
+        {"name": "Monday open proxy", "ok": True, "detail": "10:00 ET hourly bar, 30 minutes after the NYSE open"}]},
     "provenance": [prov("coingecko", "/rwas/{id}/market_chart")]})
 
 spec = {"claim": "Weekend trading in tokenized NVDA predicts Monday's open",
         "cause": {"instrumentId": "nvdax", "transform": "weekend_return"},
-        "effect": {"instrumentId": "nvdax", "transform": "monday_gap", "horizon": "Monday 09:35 ET"},
+        "effect": {"instrumentId": "nvdax", "transform": "monday_gap", "horizon": "Monday 10:00 ET hourly bar"},
         "direction": "same", "sample": {"from": iso(DAYS[0]), "to": iso(DAYS[-1]), "freq": "1w"}, "alpha": 0.05}
 write("hypothesis_spec", HypothesisSpec, spec)
-gr = json.loads((OUT / "study_granger.json").read_text())
-wg = json.loads((OUT / "study_weekend_gap.json").read_text())
+gr = json.loads((OUT / "study_granger.json").read_text(encoding="utf-8"))
+wg = json.loads((OUT / "study_weekend_gap.json").read_text(encoding="utf-8"))
 write("hypothesis_result", HypothesisResult, {
     "id": "hyp_sample_001", "spec": spec, "tests": [wg, gr], "overall": "significant", "passed": 5, "total": 6,
     "wouldChange": ["Walk-forward hit rate falling below 55% over the next 12 weekends"],

@@ -4,7 +4,7 @@
   "asset": "nvdax",
   "train_size": 8.0,
   "seriesMetadata": "{\"x\": {\"label\": \"Weekend move, percent log return\", \"unit\": \"%\"}, \"y\": {\"label\": \"Monday gap, percent log return\", \"unit\": \"%\"}}",
-  "label": "Weekend tokenized trading → opening-price proxy",
+  "label": "Weekend tokenized trading \u2192 opening-price proxy",
   "methodName": "DA-28; bootstrap; walk-forward; persistence baseline; placebo"
  },
  "range": {
@@ -62,8 +62,8 @@
    "q": null
   },
   {
-   "name": "Exact 09:35 observations",
-   "value": 0.0,
+   "name": "10:00 ET hourly observations",
+   "value": 14.0,
    "ci": null,
    "p": null,
    "q": null
@@ -82,7 +82,7 @@
  "payload": {
   "kind": "lens",
   "lens": "scatter",
-  "title": "Weekend tokenized trading → opening-price proxy",
+  "title": "Weekend tokenized trading \u2192 opening-price proxy",
   "data": {
    "points": [
     {
@@ -176,8 +176,8 @@
   "assumptions": [
    {
     "name": "Monday open proxy",
-    "ok": false,
-    "detail": "DA-28: Friday 16:00 ET; latest price before 09:30 ET; open target 09:35 ET. Hourly fallback is first price at/after 09:35 within 30 minutes (usually 10:00 ET). NYSE holidays shift to adjacent sessions; ET DST is respected. 0/14 openings observed exactly at 09:35 ET."
+    "ok": true,
+    "detail": "tokenized price at the 10:00 ET hourly bar (30 minutes after the NYSE open); Friday close at 16:00 ET"
    },
    {
     "name": "adequate validation history",
@@ -187,7 +187,7 @@
    {
     "name": "incremental prediction",
     "ok": false,
-    "detail": "The primary 95% slope interval uses Bartlett Newey–West with finite-sample correction and normal critical values, consistent with the test of beta=1. The paired bootstrap percentile interval is a separate sensitivity check and can be asymmetric. Forecasts must beat holding the pre-open price. Max of three prespecified p-values gates the conjunction; no cross-study FDR claim."
+    "detail": "The primary 95% slope interval uses Bartlett Newey\u2013West with finite-sample correction and normal critical values, consistent with the test of beta=1. The paired bootstrap percentile interval is a separate sensitivity check and can be asymmetric. Forecasts must beat holding the pre-open price. Max of three prespecified p-values gates the conjunction; no cross-study FDR claim."
    },
    {
     "name": "weak dependence and shift-invariant null",

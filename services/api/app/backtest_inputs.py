@@ -8,6 +8,7 @@ from lattice_contracts.models import CleaningStep, Provenance
 from lattice_data.monday_open import NY_TZ, extract_monday_open_windows
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import ModelContext
+from lattice_quant.helpers import ObservationShortfall
 from lattice_quant.weekend_gap import detected_weekend_break
 
 from app.model_inputs import _series, _stamp, daily_changes
@@ -54,10 +55,10 @@ def _frames(provider: DataProvider, key: str, x: str, start: datetime, end: date
                              prices.iloc[i + 1] / prices.iloc[i] - 1))
     frame = pd.DataFrame(rows, columns=["entry", "signal_at", "exit_at", "signal", "gross_return"]).set_index("entry")
     if frame.empty:
-        raise ApiError(422, "insufficient_data", "No observed signal and later execution prices overlap")
+        raise ObservationShortfall("No observed signal and later execution prices overlap", 0, 6)
     provenance = [source.model_copy(deep=True) for source in provenance]
     provenance[0].cleaning.append(CleaningStep(kind="calendar_align", count=len(frame), detail=(
-        "Friday close to Monday 08:00 ET signal, next observed pre-open entry and DA-28 opening exit."
+        "Friday close to Monday 08:00 ET signal, next observed pre-open entry and 10:00 ET hourly exit."
         if weekly else "Each entry uses the latest observed signal strictly before the entry and the next observed exit."
     )))
     return frame, provenance, instrument, weekly, weekend_break

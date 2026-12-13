@@ -88,9 +88,8 @@ has contract, provenance, range/future-exclusion and two-second runtime checks.
 `weekend_gap` (HL-07) accepts raw positive intraday tokenized prices keyed by
 `params.asset` (default `nvdax`), with unchanged source provenance. It calls DA-28
 `extract_monday_open_windows` directly: ET/DST and NYSE holidays are respected.
-The pre-open observation is strictly before 09:30 ET; the opening target is
-09:35 ET, with DA-28's first-observation fallback up to 10:05 ET. Pure hourly data
-normally supplies 10:00 ET, explicitly labelled as a fallback. No model fetches
+The pre-open observation is strictly before 09:30 ET. The opening proxy uses
+the 10:00 ET hourly bar, 30 minutes after the NYSE open. No model fetches
 prices or reads files. Models need `services/data` on PYTHONPATH for this adapter.
 
 Weekend x and Monday y are simple returns relative to the same Friday close.

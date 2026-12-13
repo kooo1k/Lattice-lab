@@ -174,6 +174,14 @@ class TestStatistic(_M):
     value: float
 
 
+class LagEffect(_M):
+    lag: int
+    beta: float
+    ci_low: float
+    ci_high: float
+    selected: bool
+
+
 class TestPayload(_M):
     kind: Literal["test"] = "test"
     question: str
@@ -182,6 +190,7 @@ class TestPayload(_M):
     q: Optional[float] = None
     verdict: Verdict
     note: Optional[str] = None
+    lag_effects: Optional[list[LagEffect]] = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ModelTerm(_M):
@@ -280,6 +289,19 @@ class ModelComparison(_M):
     delta_aic: float
 
 
+class RegimeCounts(_M):
+    calm: int
+    normal: int
+    stressed: int
+
+
+class PositionExposure(_M):
+    trade_size_usd: float
+    account_size_usd: float
+    account_share_pct: float
+    label: str
+
+
 class ModelPayload(_M):
     kind: Literal["model"] = "model"
     spec: ModelFitSpec
@@ -294,11 +316,21 @@ class ModelPayload(_M):
     walk_forward: ModelWalkForward
     comparison: list[ModelComparison]
     finding: str
+    regime_counts: Optional[RegimeCounts] = Field(default=None, exclude_if=lambda value: value is None)
+    exposure: Optional[PositionExposure] = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Range(_M):
     from_: Iso = Field(alias="from")
     to: Iso
+
+
+class StudyRefusal(_M):
+    reason: str
+    observation_count: int
+    minimum_required: int
+    regime: Optional[str] = Field(default=None, exclude_if=lambda value: value is None)
+    regime_counts: Optional[RegimeCounts] = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class StudyResult(_M):
@@ -311,6 +343,7 @@ class StudyResult(_M):
     method: MethodInfo
     provenance: list[Provenance] = Field(default_factory=list)
     python_snippet: Optional[str] = None
+    refusal: Optional[StudyRefusal] = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class HypothesisSide(_M):

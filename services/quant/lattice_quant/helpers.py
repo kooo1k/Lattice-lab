@@ -3,6 +3,24 @@ from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
+from lattice_contracts.models import PositionExposure, RegimeCounts
+
+
+def position_exposure(capital: float, fraction: float, maximum: float | None = None) -> PositionExposure:
+    trade = min(capital * fraction, maximum) if maximum is not None else capital * fraction
+    share = 100 * trade / capital
+    trade_label = f"${trade:,.2f}".removesuffix(".00")
+    account_label = f"${capital:,.2f}".removesuffix(".00")
+    return PositionExposure(trade_size_usd=trade, account_size_usd=capital, account_share_pct=share,
+                            label=f"{trade_label} per trade, {share:.4g}% of a {account_label} account")
+
+
+class ObservationShortfall(ValueError):
+    def __init__(self, reason: str, count: int, minimum: int, *, regime: str | None = None,
+                 regime_counts: RegimeCounts | None = None):
+        super().__init__(reason)
+        self.count, self.minimum = count, minimum
+        self.regime, self.regime_counts = regime, regime_counts
 
 
 def aligned_frame(inputs: Mapping[str, pd.Series], min_obs: int = 30) -> pd.DataFrame:
@@ -22,7 +40,7 @@ def aligned_frame(inputs: Mapping[str, pd.Series], min_obs: int = 30) -> pd.Data
         if not pd.api.types.is_numeric_dtype(series) or not np.isfinite(series).all():
             raise ValueError(f"{name}: values must be finite numeric observations")
     if len(first) < min_obs:
-        raise ValueError(f"insufficient_data: at least {min_obs} observations required")
+        raise ObservationShortfall(f"insufficient_data: at least {min_obs} observations required", len(first), min_obs)
     return pd.DataFrame(inputs).astype(float)
 
 

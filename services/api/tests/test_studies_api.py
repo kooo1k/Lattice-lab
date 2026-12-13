@@ -194,7 +194,7 @@ def test_post_studies_run_honours_requested_range_and_caches_results(
         set_provider_for_tests(None, fixture_mode=True)
 
 
-def test_post_studies_run_returns_422_insufficient_data_with_min_obs(
+def test_post_studies_run_returns_structured_insufficient_data_with_min_obs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -210,10 +210,10 @@ def test_post_studies_run_returns_422_insufficient_data_with_min_obs(
                 "range": {"from": "2026-12-01T00:00:00Z", "to": "2026-12-10T00:00:00Z"},
             },
         )
-        assert res.status_code == 422
-        err = res.json()["error"]
-        assert err["code"] == "insufficient_data"
-        assert "30" in err["message"]
+        assert res.status_code == 200
+        refusal = res.json()["refusal"]
+        assert refusal["minimumRequired"] == 30
+        assert refusal["observationCount"] < 30
     finally:
         set_provider_for_tests(None, fixture_mode=True)
 
@@ -242,7 +242,7 @@ def test_weekend_gap_runs_on_recorded_hourly_prices(
         stats_100d = {s.name: s for s in wg_100d.stats}
         assert stats_100d["Complete weekends"].value == 14.0
         assert stats_100d["Held-out weekends"].value == 6.0
-        assert stats_100d["Exact 09:35 observations"].value == 0.0
+        assert stats_100d["10:00 ET hourly observations"].value == 14.0
         assert wg_100d.provenance[0].endpoint == "/rwas/{id}/market_chart"
         assert wg_100d.provenance[0].sample is True
 
@@ -263,7 +263,7 @@ def test_weekend_gap_runs_on_recorded_hourly_prices(
         stats_by_name = {s.name: s for s in wg.stats}
         assert stats_by_name["Complete weekends"].value >= 70.0
         assert stats_by_name["Held-out weekends"].value >= 60.0
-        assert stats_by_name["Exact 09:35 observations"].value == 0.0
+        assert stats_by_name["10:00 ET hourly observations"].value == stats_by_name["Complete weekends"].value
         assert stats_by_name["Monday-gap beta"].ci is not None
         assert stats_by_name["Walk-forward MSE gain over pre-open persistence"].ci is not None
         assert len(wg.payload.data["points"]) == int(stats_by_name["Complete weekends"].value)

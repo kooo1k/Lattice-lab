@@ -152,3 +152,31 @@ If the fee is unknown the backtest returns 422 without a costed result.
 ## Monday-open proxy
 
 Weekend-gap studies (`weekend_gap`, weekend `model_fit`, and weekend `signal_backtest`) measure the Monday open using the **10:00 ET hourly bar, 30 minutes after the NYSE open** (paired with the Friday 16:00 ET close and the latest observed pre-open bar before 09:30 ET; NYSE holidays shift to adjacent sessions and `America/New_York` DST is respected).
+
+## Study admission and result fields
+
+- `/studies/run`, `/studies/run-batch`, and `/hypothesis/run` can return
+  `503 study_queue_full` (`Retry-After: 5`) or `504 study_timeout`
+  (`Retry-After: 10`). The request deadline includes queue time.
+- Pass `workspaceId` with a study request. A batch item can override the batch
+  workspace. Requests without a workspace go to `unassigned`, which is excluded
+  from workspace correction. `/ledger` provides `distinctTestCount` for tests
+  with usable p-values and `survivorCount` for adjusted q-values below 0.05.
+- A study with too few observations can return HTTP 200 with `refusal` containing
+  `reason`, `observationCount`, and `minimumRequired`. A regime refusal can also
+  include `regime` and `regimeCounts` (`calm`, `normal`, and `stressed`). These
+  results carry no coefficient estimates and do not enter the ledger's test family.
+- `model_fit.payload.regimeCounts` counts the aligned sample before filtering when
+  regime labels are available. `model_fit.payload.exposure` uses `tradeSizeUsd`,
+  `accountSizeUsd`, `accountSharePct`, and `label` for requests specifying costs
+  or a position. This is sizing metadata for the regression.
+- `granger.payload.lagEffects` lists `lag`, `beta`, `ciLow`, `ciHigh`, and
+  `selected` for the driver coefficients in the full requested VAR. Intervals
+  are pointwise 95% intervals and `selected` marks lags included by BIC.
+- `execution_cost.payload.data.impactPoints` carries `tradeSizeUsd`, signed
+  `impactBps`, and `side` for each trade used by the regression. `impactBand`
+  gives `tradeSizeUsd`, `fitBps`, `ciLowBps`, and `ciHighBps` within the observed
+  size range. Constant-product quotes have empty empirical arrays.
+- `/sources` includes a Solana RPC row with pool fee calls. `/sources/calls`
+  also lists those requests under `solana:getAccountInfo` and omits RPC URLs
+  and account keys.

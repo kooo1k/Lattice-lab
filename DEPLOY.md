@@ -51,6 +51,21 @@ Invoke-RestMethod "https://$flyApp.fly.dev/health"
 
 Expect `ok` to be true and `fixtures` to be false. Use the same app and volume for subsequent deploys.
 
+## Study capacity on one Machine
+
+`fly.toml` allocates two shared CPUs and 2 GB RAM to one Uvicorn worker. That
+process admits two active study jobs and six waiting jobs. Fly Proxy uses HTTP
+request concurrency with a soft limit of 16 and a hard limit of 32, leaving
+ingress capacity for `/health` and other lightweight routes during bursts.
+[Fly app configuration](https://docs.fly.io/reference/configuration/)
+
+Study requests can return `503 study_queue_full` with `Retry-After: 5` or
+`504 study_timeout` with `Retry-After: 10` after 45 seconds, including queue
+time. An ongoing computation keeps its slot until it finishes. A queued job
+whose client timed out skips computation when a worker reaches it. Startup
+precompute and scheduled refresh share the bounded study pool. The health
+check can respond while the cache warms.
+
 ## Switch to snapshot mode during judging
 
 Setting the mode restarts the Machine. The API reads `/data/demo-snapshot.json.gz` and reports `dataMode: snapshot` and `snapshotAt` on `/health`.

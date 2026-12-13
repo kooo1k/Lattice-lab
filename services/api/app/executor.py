@@ -10,14 +10,15 @@ import asyncio
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from math import isfinite
 import os
 import threading
 from typing import TypeVar
 
 T = TypeVar("T")
 
-DEFAULT_STUDY_WORKERS = 4
-DEFAULT_STUDY_MAX_QUEUE = 20
+DEFAULT_STUDY_WORKERS = 2
+DEFAULT_STUDY_MAX_QUEUE = 6
 DEFAULT_STUDY_TIMEOUT_SECONDS = 45.0
 
 
@@ -63,7 +64,7 @@ def study_timeout_seconds() -> float:
     if raw:
         try:
             val = float(raw)
-            if val > 0.0:
+            if isfinite(val) and val > 0.0:
                 return val
         except ValueError:
             pass
@@ -93,12 +94,12 @@ class BoundedStudyExecutor:
 
     def shutdown(self) -> None:
         with self._lock:
-            if self._executor is not None:
-                self._executor.shutdown(wait=False, cancel_futures=True)
-                self._executor = None
-                self._executor_workers = 0
+            pool, self._executor = self._executor, None
+            self._executor_workers = 0
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
 
-    async def run(self, fn: Callable[[], T]) -> T:
+    async def run(self, fn: Callable[[], T], *, enforce_timeout: bool = True) -> T:
         workers = study_workers_count()
         capacity = workers + study_max_queue()
         timeout = study_timeout_seconds()
@@ -108,17 +109,37 @@ class BoundedStudyExecutor:
                 raise StudyQueueFullError(retry_after=5)
             self._in_flight += 1
 
-        pool = self._get_pool(workers)
         ctx = copy_context()
-        loop = asyncio.get_running_loop()
-        try:
-            fut = loop.run_in_executor(pool, ctx.run, fn)
-            return await asyncio.wait_for(fut, timeout=timeout)
-        except TimeoutError as exc:
-            raise StudyTimeoutError(timeout_seconds=timeout, retry_after=10) from exc
-        finally:
+        abandoned = threading.Event()
+
+        def work() -> T:
+            if abandoned.is_set():
+                raise StudyTimeoutError(timeout_seconds=timeout)
+            return ctx.run(fn)
+
+        def release() -> None:
             with self._lock:
-                self._in_flight = max(0, self._in_flight - 1)
+                self._in_flight -= 1
+
+        try:
+            job = self._get_pool(workers).submit(work)
+        except BaseException:
+            release()
+            raise
+        # A timed-out running thread still occupies a slot. A timed-out queued job
+        # occupies its slot until dequeued, then skips execution without doing work.
+        job.add_done_callback(lambda _: release())
+        wrapped = asyncio.wrap_future(job)
+        wrapped.add_done_callback(lambda future: None if future.cancelled() else future.exception())
+        try:
+            done, _ = await asyncio.wait({wrapped}, timeout=timeout if enforce_timeout else None)
+            if not done:
+                abandoned.set()
+                raise StudyTimeoutError(timeout_seconds=timeout)
+            return wrapped.result()
+        except asyncio.CancelledError:
+            abandoned.set()
+            raise
 
 
 STUDY_EXECUTOR = BoundedStudyExecutor()

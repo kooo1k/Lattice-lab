@@ -11,7 +11,7 @@ from scipy.stats import norm
 
 from lattice_quant.bootstrap import stationary_interval
 from lattice_quant.evidence import check, evidence_note, minimum_detectable_effect
-from lattice_quant.helpers import aligned_frame, positive_integer
+from lattice_quant.helpers import ObservationShortfall, aligned_frame, positive_integer
 from lattice_quant.model_fit_diagnostics import single_break
 from lattice_quant.registry import Model, ModelContext, register
 from lattice_quant.verdicts import evidence_verdict
@@ -118,9 +118,11 @@ def sensitivity_fits(x: np.ndarray, y: np.ndarray, dates: list[str], full: Weeke
 
 def weekend_evidence(values: np.ndarray, train_size: int = 8) -> WeekendEvidence:
     train_size = positive_integer(train_size, "train_size", 8)
-    if (values.ndim != 2 or values.shape[1] != 2 or len(values) < max(12, train_size + 4)
-            or not np.isfinite(values).all()):
-        raise ValueError(f"insufficient_data: at least {max(12, train_size + 4)} complete weekends required")
+    if values.ndim != 2 or values.shape[1] != 2 or not np.isfinite(values).all():
+        raise ValueError("Weekend evidence needs two finite columns")
+    minimum = max(12, train_size + 4)
+    if len(values) < minimum:
+        raise ObservationShortfall(f"At least {minimum} complete weekends required", len(values), minimum)
     x, y = values.T
     fitted = ols_hac(x, y)
     # Testing beta=0 would mostly rediscover the shared Friday-price denominator.
@@ -208,7 +210,6 @@ def run(ctx: ModelContext) -> StudyResult:
                          "squared percentage points", "Reduction in forecast error versus the pre-open price",
                          checks, one_sided=True, expected_sign=1)
     note["betaMinimumDetectableEffect"] = minimum_detectable_effect(evidence.beta_se)
-    exact = sum(w.exact_0935 for w in windows)
     stats = [Stat(name="Monday-gap beta", value=evidence.beta, ci=evidence.beta_ci,
                   p=evidence.slope_p, q=evidence.slope_p),
              Stat(name="Walk-forward MSE gain over pre-open persistence", value=evidence.gain,
@@ -218,7 +219,7 @@ def run(ctx: ModelContext) -> StudyResult:
              Stat(name="Incremental-direction hit rate", value=evidence.hit_rate),
              Stat(name="Complete weekends", value=len(windows)),
              Stat(name="Held-out weekends", value=len(evidence.predictions)),
-             Stat(name="Exact 09:35 observations", value=exact),
+             Stat(name="10:00 ET hourly observations", value=len(windows)),
              Stat(name="Monday-gap beta (stationary bootstrap percentile)", value=evidence.beta,
                   ci=evidence.beta_percentile_ci)]
     return StudyResult(
@@ -243,12 +244,10 @@ def run(ctx: ModelContext) -> StudyResult:
         method=MethodInfo(model="weekend_gap", version=VERSION,
                           formula="x=100 log(P_pre/P_Fri); y=100 log(P_open/P_Fri); y=a+b*x; incremental null b=1",
                           assumptions=[
-                              Assumption(name="Monday open proxy", ok=exact == len(windows),
-                                         detail="DA-28: Friday 16:00 ET; latest price before 09:30 ET; "
-                                         "open target 09:35 ET. Hourly fallback is first price at/after "
-                                         "09:35 within 30 minutes (usually 10:00 ET). NYSE holidays "
-                                         "shift to adjacent sessions; ET DST is respected. "
-                                         f"{exact}/{len(windows)} openings observed exactly at 09:35 ET."),
+                              Assumption(name="Monday open proxy", ok=True,
+                                         detail="DA-28 uses the 10:00 ET hourly bar, 30 minutes after the NYSE open. "
+                                         "It pairs the Friday 16:00 ET close with the latest price before 09:30 ET. "
+                                         "NYSE holidays shift the session and timestamps respect ET daylight saving."),
                               Assumption(name="adequate validation history", ok=adequate,
                                          detail="Strong verdict requires 30 complete weekends and 12 "
                                          "held-out weekends; shorter history is conditional."),

@@ -121,6 +121,7 @@ export interface TestPayload {
   q?: number;
   verdict: Verdict;
   note?: string;
+  lagEffects?: Array<{ lag: number; beta: number; ciLow: number; ciHigh: number; selected: boolean }>;
 }
 
 export interface ModelPayload {
@@ -148,6 +149,18 @@ export interface ModelPayload {
     rate: number | null; ciLow: number | null; ciHigh: number | null; p: number | null };
   comparison: Array<{ model: string; terms: string[]; r2: number; aic: number; deltaAic: number }>;
   finding: string;
+  regimeCounts?: RegimeCounts;
+  exposure?: PositionExposure;
+}
+
+export interface RegimeCounts { calm: number; normal: number; stressed: number }
+export interface PositionExposure { tradeSizeUsd: number; accountSizeUsd: number; accountSharePct: number; label: string }
+export interface StudyRefusal {
+  reason: string;
+  observationCount: number;
+  minimumRequired: number;
+  regime?: string;
+  regimeCounts?: RegimeCounts;
 }
 
 export interface StudyResult {
@@ -160,6 +173,7 @@ export interface StudyResult {
   method: MethodInfo;
   provenance: Provenance[];
   pythonSnippet?: string; // "Copy as Python"
+  refusal?: StudyRefusal;
 }
 
 export interface HypothesisSpec {

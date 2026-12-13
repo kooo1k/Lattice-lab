@@ -21,11 +21,14 @@ import pandas as pd
 from lattice_contracts.models import (
     CleaningStep,
     Instrument,
+    LensPayload,
+    MethodInfo,
     Provenance,
     Range,
     Series,
     StudyDef,
     StudyInput,
+    StudyRefusal,
     StudyResult,
 )
 from lattice_data.cleaning import causal_utc_day, winsorize_innovations
@@ -38,6 +41,7 @@ from lattice_data.recorded_fixtures import (
 from lattice_data.solana_fees import DEFAULT_XSTOCK_POOLS
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import Model, ModelContext, catalogue
+from lattice_quant.helpers import ObservationShortfall
 from lattice_quant.registry import get as get_registered_model
 from lattice_quant.series_units import change_description, change_unit, series_change
 
@@ -375,19 +379,15 @@ class StudyEvaluator:
                     bt_fee_quote = provider.resolve_pool_fee(bt_pool)
                     if bt_fee_quote.fee_known and bt_fee_quote.fee_bps is not None:
                         eval_params = {**resolved_params, "feeBps": bt_fee_quote.fee_bps}
-            ctx = self._build_context(
-                provider, model=model, params=eval_params, start_dt=start_dt, end_dt=end_dt,
-                range_from_iso=range_from_iso, range_to_iso=range_to_iso,
-            )
-            result = self._run_model(model, ctx)
-            if study_id in _WEEKEND_HOURLY_STUDY_IDS and result.method and result.method.assumptions:
-                for assumption in result.method.assumptions:
-                    if assumption.name == "Monday open proxy":
-                        assumption.detail = (
-                            "DA-28: Friday 16:00 ET close; latest pre-open price before 09:30 ET; "
-                            "Monday open proxy uses the 10:00 ET hourly bar, 30 minutes after the "
-                            "NYSE open. NYSE holidays shift to adjacent sessions; ET DST is respected."
-                        )
+            try:
+                ctx = self._build_context(
+                    provider, model=model, params=eval_params, start_dt=start_dt, end_dt=end_dt,
+                    range_from_iso=range_from_iso, range_to_iso=range_to_iso,
+                )
+            except ObservationShortfall as exc:
+                result = self._refusal(model, Range(from_=range_from_iso, to=range_to_iso), exc)
+            else:
+                result = self._run_model(model, ctx)
             if bt_fee_quote is not None and bt_fee_quote.fee_known and bt_fee_quote.provenance is not None:
                 result.provenance.append(bt_fee_quote.provenance)
             result.params["parameterHash"] = digest(resolved_params)
@@ -409,11 +409,25 @@ class StudyEvaluator:
         return result
 
     @staticmethod
+    def _refusal(model: Model, range_: Range, exc: ObservationShortfall,
+                 provenance: list[Provenance] | None = None) -> StudyResult:
+        reason = str(exc).removeprefix("insufficient_data: ")
+        return StudyResult(study_id=model.definition.id, range=range_, verdict="conditional",
+                           params={"label": model.definition.name, "methodName": model.definition.method},
+                           method=MethodInfo(model=model.definition.id, version=model.version), provenance=provenance or [],
+                           payload=LensPayload(lens="table", title="Insufficient observations",
+                                               data={"columns": ["Reason"], "rows": [[reason]]}),
+                           refusal=StudyRefusal(reason=reason, observation_count=exc.count, minimum_required=exc.minimum,
+                                                regime=exc.regime, regime_counts=exc.regime_counts))
+
+    @staticmethod
     def _run_model(model: Model, ctx: ModelContext) -> StudyResult:
         try:
             result = model.run(ctx)
             result.params["dataHash"] = input_hash(ctx)
             return result
+        except ObservationShortfall as exc:
+            return StudyEvaluator._refusal(model, Range(from_=ctx.range_from, to=ctx.range_to), exc, ctx.provenance)
         except ValueError as exc:
             msg = str(exc)
             if "insufficient_data" in msg:
@@ -441,7 +455,9 @@ class StudyEvaluator:
                 {"pool", "notionalUsd", "feeBps", "poolState", "poolKind", "as_of", "sizes", "impactBps", "y"}
             )
         elif study_id == "model_fit":
-            allowed_keys.update({"y", "terms", "estimator", "hacLags", "rollingWindow", "lags"})
+            allowed_keys.update({"y", "terms", "estimator", "hacLags", "rollingWindow", "lags", "regimeSource",
+                                 "notionalUsd", "tradeSizeUsd", "accountSizeUsd", "capitalUsd", "startingCapitalUsd",
+                                 "positionFraction", "feeBps", "costBps"})
         elif study_id == "signal_backtest":
             allowed_keys.update(
                 {
@@ -576,11 +592,7 @@ class StudyEvaluator:
                 observed_only=True,
             )
             if len(series.points) < 3:
-                raise ApiError(
-                    422,
-                    "insufficient_data",
-                    "Weekend gap requires at least 12 complete weekends",
-                )
+                raise ObservationShortfall("Weekend gap requires at least 12 complete weekends", 0, 12)
             # DA-28 extracts the close, pre-open and opening proxy from observed intraday prices.
             index = pd.to_datetime([stamp for stamp, _ in series.points], utc=True)
             prices = pd.Series([value for _, value in series.points], index=index, dtype=float)
@@ -670,12 +682,8 @@ class StudyEvaluator:
                 if np.isfinite(val):
                     by_day[causal_utc_day(ts_iso)] = float(val)
             if not by_day:
-                raise ApiError(
-                    422,
-                    "insufficient_data",
-                    f"Instrument '{inst_id}' has 0 observations in requested range "
-                    f"(minimum sample size: {model.min_obs})",
-                )
+                raise ObservationShortfall(f"Instrument '{inst_id}' has no observations in the requested range",
+                                           0, model.min_obs)
             ordered_days = sorted(by_day.items(), key=lambda pair: pair[0])
             idx = pd.DatetimeIndex([d for d, _ in ordered_days], tz="UTC")
             vals = pd.Series([v for _, v in ordered_days], index=idx, dtype=float)
@@ -690,12 +698,8 @@ class StudyEvaluator:
             )
 
         if common_index is None or len(common_index) < 2:
-            raise ApiError(
-                422,
-                "insufficient_data",
-                f"Study '{model.definition.id}' requires at least {model.min_obs} aligned "
-                f"observations in range (got 0).",
-            )
+            raise ObservationShortfall(f"Study requires at least {model.min_obs} aligned observations",
+                                       0 if common_index is None else len(common_index), model.min_obs)
 
         common_index = common_index.sort_values()
         use_levels = model.definition.id in _LEVEL_REGRESSION_STUDY_IDS
@@ -725,12 +729,8 @@ class StudyEvaluator:
         frame = frame.loc[ts_start:ts_end]
 
         if len(frame) < model.min_obs:
-            raise ApiError(
-                422,
-                "insufficient_data",
-                f"Study '{model.definition.id}' requires at least {model.min_obs} aligned "
-                f"observations in range (got {len(frame)}).",
-            )
+            raise ObservationShortfall(f"Study requires at least {model.min_obs} aligned observations",
+                                       len(frame), model.min_obs)
 
         provenance_list: list[Provenance] = []
         for inst_id in requested_inst_ids:

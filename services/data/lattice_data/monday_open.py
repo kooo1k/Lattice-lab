@@ -176,6 +176,7 @@ def extract_monday_open_windows(
     series: Series,
     *,
     respect_nyse_holidays: bool = True,
+    include_recent_5m: bool = False,
 ) -> list[MondayOpenWindow]:
     """Extract Friday 16:00 ET close, pre-open weekend close, and Monday 10:00 ET hourly open proxy (30m after open)."""
     if not series.points:
@@ -220,7 +221,8 @@ def extract_monday_open_windows(
 
         close_target = _ny_datetime_to_utc(close_date, time(16, 0))
         nyse_open = _ny_datetime_to_utc(open_date, time(9, 30))
-        open_proxy_target = _ny_datetime_to_utc(open_date, time(9, 35))
+        hourly = not include_recent_5m
+        open_proxy_target = _ny_datetime_to_utc(open_date, time(10) if hourly else time(9, 35))
 
         fri_obs = _latest_at_or_before(
             times,
@@ -238,7 +240,7 @@ def extract_monday_open_windows(
             times,
             values,
             lower_inclusive=open_proxy_target,
-            upper_inclusive=open_proxy_target + _OPEN_PROXY_MAX_DELAY,
+            upper_inclusive=open_proxy_target if hourly else open_proxy_target + _OPEN_PROXY_MAX_DELAY,
         )
 
         if fri_obs is None or wk_obs is None or mon_obs is None:
@@ -258,7 +260,7 @@ def extract_monday_open_windows(
                 monday_open=mon_px,
                 weekend_return=(wk_px / fri_px) - 1.0,
                 monday_gap=(mon_px / fri_px) - 1.0,
-                exact_0935=(mon_dt == open_proxy_target),
+                exact_0935=(not hourly and mon_dt == open_proxy_target),
             )
         )
 
@@ -270,9 +272,11 @@ def monday_open_proxy_series(
     *,
     metric: ProxyMetric = "monday_open_price",
     respect_nyse_holidays: bool = True,
+    include_recent_5m: bool = False,
 ) -> Series:
     """Build a weekly aligned Series for the weekend-gap / Monday-open proxy study."""
-    windows = extract_monday_open_windows(series, respect_nyse_holidays=respect_nyse_holidays)
+    windows = extract_monday_open_windows(series, respect_nyse_holidays=respect_nyse_holidays,
+                                          include_recent_5m=include_recent_5m)
 
     points: list[Point]
     out_field: FieldName
@@ -297,8 +301,10 @@ def monday_open_proxy_series(
             kind="calendar_align",
             count=len(points),
             detail=(
+                "Aligned 24/7 tokenized prices to Friday 16:00 ET close and the intraday opening-price proxy."
+                if include_recent_5m else
                 "Aligned 24/7 tokenized prices to Friday 16:00 ET close and the "
-                "Monday 10:00 ET hourly bar (30 minutes after the NYSE open)."
+                "10:00 ET hourly bar (30 minutes after the NYSE open)."
             ),
         )
     )

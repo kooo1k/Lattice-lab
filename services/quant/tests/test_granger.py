@@ -6,6 +6,7 @@ import pytest
 from lattice_contracts.models import StudyResult
 from lattice_quant.granger import granger_test
 from lattice_quant.registry import get
+from scipy.stats import norm
 from statsmodels.tsa.api import VAR
 
 
@@ -47,4 +48,10 @@ def test_registered_contract(context):
     actual = get("granger").run(ctx)
     assert actual.verdict == "significant"
     assert actual.provenance == ctx.provenance
+    full = VAR(values[:, [1, 0]]).fit(5)
+    for effect in actual.payload.lag_effects:
+        index = 2 * effect.lag
+        expected = full.params[index, 0]
+        error = full.stderr[index, 0] * norm.isf(.025)
+        assert (effect.beta, effect.ci_low, effect.ci_high) == pytest.approx((expected, expected - error, expected + error))
     assert StudyResult.model_validate_json(actual.model_dump_json(by_alias=True)) == actual

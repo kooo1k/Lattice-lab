@@ -14,11 +14,11 @@ import os
 import threading
 import time
 
-from fastapi.concurrency import run_in_threadpool
 from lattice_data.adapters.coingecko import CoinGeckoAdapter
 from lattice_data.adapters.fred import FredAdapter
 
 from app.demo import demo_requests
+from app.executor import STUDY_EXECUTOR, StudyQueueFullError
 from app.provider import ApiError, DataProvider
 from app.source_calls import source_feed
 from app.studies import StudyEvaluator
@@ -218,12 +218,10 @@ async def run_refresh_loop(
         while True:
             await asyncio.sleep(interval_seconds)
             try:
-                await run_in_threadpool(
-                    refresh_demo_cache,
-                    provider,
-                    evaluator,
-                    pace_seconds=pace_seconds,
-                )
+                await STUDY_EXECUTOR.run(lambda: refresh_demo_cache(provider, evaluator, pace_seconds=pace_seconds),
+                                         enforce_timeout=False)
+            except StudyQueueFullError:
+                logger.info("Skipped scheduled refresh while the study queue is full")
             except Exception:
                 logger.exception("Unexpected error during scheduled demo refresh")
     except asyncio.CancelledError:

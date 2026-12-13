@@ -47,30 +47,31 @@ FIX = Path(__file__).resolve().parents[3] / "contracts" / "fixtures"
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
-    refresh_task: asyncio.Task[None] | None = None
-    try:
-        provider = get_provider()
-        live_keys = all(os.getenv(key) for key in ("COINGECKO_API_KEY", "FRED_API_KEY"))
-        if provider.fixture_mode or provider.snapshot_at or live_keys:
-            await run_in_threadpool(warm_demo, provider, get_study_evaluator())
+async def lifespan(server: FastAPI):
+    server.state.demo_ready = asyncio.Event()
+
+    async def prepare_demo() -> None:
+        try:
+            provider = await run_in_threadpool(get_provider)
+            live_keys = all(os.getenv(key) for key in ("COINGECKO_API_KEY", "FRED_API_KEY"))
+            evaluator = get_study_evaluator()
+            if provider.fixture_mode or provider.snapshot_at or live_keys:
+                await STUDY_EXECUTOR.run(lambda: warm_demo(provider, evaluator), enforce_timeout=False)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Demo warmup unavailable: %s", redact_sensitive(str(exc)))
+            return
+        finally:
+            server.state.demo_ready.set()
         if should_enable_refresh(provider) and live_keys:
-            refresh_task = asyncio.create_task(
-                run_refresh_loop(
-                    provider,
-                    get_study_evaluator(),
-                    interval_seconds=refresh_interval_seconds(),
-                )
-            )
-    except ApiError as exc:
-        logging.getLogger(__name__).warning("Demo warmup unavailable (%s): %s", exc.code, exc.message)
+            await run_refresh_loop(provider, evaluator, interval_seconds=refresh_interval_seconds())
+
+    background = asyncio.create_task(prepare_demo())
     try:
         yield
     finally:
-        if refresh_task is not None:
-            refresh_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await refresh_task
+        background.cancel()
+        with suppress(asyncio.CancelledError):
+            await background
         STUDY_EXECUTOR.shutdown()
 
 
@@ -205,9 +206,10 @@ async def security_and_snapshot_middleware(request: Request, call_next):
     tags: dict[str, str] | None = None
     if is_snapshot_mode():
         try:
-            tags = get_provider().snapshot_tags()
+            tags = await run_in_threadpool(lambda: get_provider().snapshot_tags())
         except ApiError as exc:
             return handle_api_error(request, exc)
+    request.state.snapshot_tags = tags
 
     response = await call_next(request)
     response.headers["X-Request-Id"] = req_id
@@ -251,10 +253,10 @@ def _evaluate_study_item(body: dict[str, Any]) -> StudyResult:
 
 
 @app.get("/health")
-async def health():
+async def health(request: Request):
     status = {"ok": True, "version": app.version, "fixtures": is_fixture_mode()}
-    if is_snapshot_mode():
-        status.update(get_provider().snapshot_tags())
+    if request.state.snapshot_tags:
+        status.update(request.state.snapshot_tags)
     return status
 
 
@@ -313,11 +315,18 @@ async def run_batch(body: dict[str, Any]):
 
     def _compute() -> list[dict[str, Any]]:
         runs = []
+        groups = {}
         try:
             for item in raw_items:
-                runs.append((_evaluate_study_item(item), item.get("params")))
+                if not isinstance(item, dict):
+                    raise ApiError(400, "invalid_params", "Request body must be a JSON object")
+                item_workspace = workspace_id(item.get("workspaceId", workspace))
+                run = (_evaluate_study_item(item), item.get("params"))
+                runs.append(run)
+                groups.setdefault(item_workspace, []).append(run)
         finally:
-            record_results(workspace, runs, hypothesis=hypothesis)
+            for item_workspace, group in groups.items():
+                record_results(item_workspace, group, hypothesis=hypothesis)
         return [result.model_dump(by_alias=True, mode="json") for result, _ in runs]
 
     return await STUDY_EXECUTOR.run(_compute)
@@ -431,14 +440,28 @@ def events(
 
 @app.get("/sources")
 def sources():
+    provider = get_provider()
     if is_snapshot_mode():
-        captured = get_provider().snapshot_at
+        captured = provider.snapshot_at
         age = max(0, (datetime.now(UTC) - captured).total_seconds())
-        return [{"source": source, "status": "degraded", "lastSuccess": captured.isoformat(),
+        rows = [{"source": source, "status": "degraded", "lastSuccess": captured.isoformat(),
                  "freshnessSeconds": age, "usagePct": None, "feeds": feeds}
                 for source, feeds in (("coingecko", ["Snapshot prices and pool screen"]),
                                       ("fred", ["Snapshot US yields and reserves"]))]
-    return fixture("sources")
+    else:
+        rows = fixture("sources")
+    calls = [row for row in provider.source_calls.recent(None) if row["source"] == "solana"]
+    recent = calls[0] if calls else None
+    successes = [call["time"] for row in calls for call in row["calls"] if call["status"] in ("ok", "snapshot")]
+    last = max(successes, default=None)
+    solana = next((row for row in rows if row["source"] == "solana"), None)
+    feeds = [*(solana["feeds"] if solana else []), "Pool swap fees"]
+    rows = [row for row in rows if row["source"] != "solana"]
+    rows.append({"source": "solana", "status": ("not_connected" if recent is None else
+                 "live" if recent["status"] == "ok" and not provider.fixture_mode else "degraded"),
+                 "lastSuccess": last, "freshnessSeconds": max(0, (datetime.now(UTC) - datetime.fromisoformat(last)).total_seconds())
+                 if last else None, "usagePct": None, "feeds": feeds, "calls": calls})
+    return rows
 
 
 @app.get("/sources/calls")

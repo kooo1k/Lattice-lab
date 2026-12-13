@@ -98,6 +98,8 @@ class DataProvider:
         self.snapshot_at = snapshot_at
         self._solana_rpc = solana_rpc
         self.source_calls = SourceCalls(snapshot_at=snapshot_at)
+        if solana_rpc is not None:
+            self.source_calls.bind_solana(solana_rpc)
         self._series_cache_lock = threading.Lock()
         self._series_cache_ttl_seconds = 300.0
         self._series_cache: dict[
@@ -687,11 +689,15 @@ def build_default_provider(*, fixture_mode: bool) -> DataProvider:
     )
 
 
+_SNAPSHOT_LOAD_LOCK = threading.Lock()
+
+
 def get_provider() -> DataProvider:
     if is_snapshot_mode():
         from app.snapshot import snapshot_path
 
-        return _snapshot_provider(snapshot_path())
+        with _SNAPSHOT_LOAD_LOCK:
+            return _snapshot_provider(snapshot_path())
     mode = is_fixture_mode()
     provider = _PROVIDERS.get(mode)
     if provider is None:

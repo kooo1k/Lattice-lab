@@ -23,7 +23,7 @@ from app.provider import ApiError, PROJECT_ROOT
 
 router = APIRouter()
 LEDGER_DB = PROJECT_ROOT / "data" / "research-ledger.sqlite3"
-DEFAULT_WORKSPACE = "default"
+DEFAULT_WORKSPACE = "unassigned"
 MAX_HYPOTHESIS_CHARS = 500
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
@@ -133,6 +133,8 @@ def _primary(result: StudyResult) -> Stat | None:
 
 
 def _family(conn: sqlite3.Connection, workspace: str) -> dict[tuple[str, str], float]:
+    if workspace == DEFAULT_WORKSPACE:
+        return {}
     rows = conn.execute("""
         SELECT variant, data_hash, p FROM runs WHERE id IN (
             SELECT MAX(id) FROM runs WHERE workspace=? GROUP BY variant, data_hash
@@ -154,6 +156,10 @@ def record_results(
     hypothesis: str | None = None,
 ) -> None:
     """Record each distinct test and count subsequent executions as re-runs."""
+    for result, _ in runs:
+        if result.refusal is not None:
+            result.params["workspaceId"] = workspace
+    runs = [(result, params) for result, params in runs if result.refusal is None]
     if not runs:
         return
     version = code_version()
@@ -212,6 +218,8 @@ def count_variants(workspace: str, study_id: str, *, including: str | None = Non
 
 
 def _count_variants(conn: sqlite3.Connection, workspace: str, study_id: str, *, including: str | None) -> int:
+    if workspace == DEFAULT_WORKSPACE:
+        return int(including is not None)
     variants = {row[0] for row in conn.execute("SELECT DISTINCT variant FROM runs WHERE workspace=? AND study=?",
                                                (workspace, study_id))}
     if including:
@@ -239,7 +247,8 @@ def list_runs(workspaceId: str | None = None, limit: int = Query(100, ge=1, le=1
                             LEFT JOIN run_results ON run_results.run_id = tests.id
                             WHERE (? IS NULL OR tests.id < ?) ORDER BY tests.id DESC LIMIT ?""",
                             (workspace, before, before, limit)).fetchall()
-    return {"workspaceId": workspace, "testCount": len(family), "runs": [
+    return {"workspaceId": workspace, "testCount": len(family), "distinctTestCount": len(family),
+            "survivorCount": sum(q < .05 for q in family.values()), "runs": [
         {"id": row["id"], "studyId": row["study"], "params": json.loads(row["parameters"]),
          "dataHash": row["data_hash"], "codeVersion": row["version"], "timestamp": row["timestamp"],
          "statistic": row["primary_stat"], "p": row["p"], "q": row["q"], "verdict": row["verdict"],
