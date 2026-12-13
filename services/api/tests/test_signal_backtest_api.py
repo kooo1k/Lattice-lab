@@ -49,7 +49,8 @@ def test_weekend_backtest_enters_after_preopen_signal(monkeypatch):
                 "base": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh"}}})
     assert response.status_code == 200, response.text
     result = response.json()
-    assert result["verdict"] == "conditional"
+    assert (result["verdict"], result["payload"]["data"]["finding"]) == (
+        "conditional", "edge before costs; significantly loses after costs")
     data = result["payload"]["data"]
     assert data["heldOut"] == 6
     assert all(trade["signalAt"] < trade["entry"] < trade["exit"] for trade in data["trades"])

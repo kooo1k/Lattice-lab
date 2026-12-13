@@ -22,6 +22,11 @@ class CostCurve:
     largest_trade: float | None = None
     smallest_trade: float | None = None
 
+    def interval_upper_rate(self, size: float) -> float | None:
+        if self.slope_ci is None or not self.smallest_trade <= size <= self.largest_trade:
+            return None
+        return min(1., self.fee + (1 - self.fee) * max(0., self.slope_ci[1]) * size)
+
     def unavailable_reason(self, size: float) -> str | None:
         if self.slope_ci is None:
             return None
@@ -49,7 +54,8 @@ class CostCurve:
         if notional == 0:
             return 0.
         _, interval, cap = self.quote(notional)
-        return interval[1] if interval is not None else cap
+        upper = self.interval_upper_rate(notional)
+        return min(cap, upper) if upper is not None else interval[1] if interval is not None else cap
 
 
 def fit_execution_cost(raw: dict) -> CostCurve:
@@ -89,13 +95,20 @@ def run(ctx: ModelContext) -> StudyResult:
     point, interval, cap = curve.quote(size)
     observed = curve.slope is None and raw.get("reserveSource") == "supplied"
     reason = curve.unavailable_reason(size)
+    ci_upper = curve.interval_upper_rate(size)
+    applied_bound = curve.conservative_rate(size)
+    bound_label = f"at most {ci_upper * 10_000:.4g} bp (95%)" if reason and ci_upper is not None else None
     calibrated = curve.slope is not None and reason is None and raw.get("feeKnown", True)
     impact = None if point is None else 100 * point
     bounds = (None, None) if interval is None else tuple(100 * bound for bound in interval)
     if reason:
         stats = [Stat(name="Full-range reserve scenario cap (%)", value=100 * cap)]
+        if bound_label is not None:
+            stats.insert(0, Stat(name="95% upper cost bound (bp)", value=ci_upper * 10_000, p=curve.p))
         finding = (f"For ${size:,.0f}, {reason}; the observed sizes were ${curve.smallest_trade:,.2f} to "
                    f"${curve.largest_trade:,.2f} and the full-range reserve scenario cap is {100 * cap:.4g}%.")
+        if bound_label is not None:
+            finding += f" The trade data puts the cost {bound_label}."
     else:
         stats = [Stat(name="Estimated all-in impact (%)" if raw.get("feeKnown", True) else "Estimated impact (%)",
                       value=impact, ci=bounds, p=curve.p)]
@@ -111,6 +124,9 @@ def run(ctx: ModelContext) -> StudyResult:
             "rows": [[raw["pool"], curve.method, size, None if point is None else size * point, impact,
                       *bounds, cap * 100]],
             "finding": finding, "unavailableReason": reason, "regressionP": curve.p,
+            "ciUpperBoundBps": None if ci_upper is None else ci_upper * 10_000,
+            "reserveBoundBps": cap * 10_000, "appliedCostBoundBps": applied_bound * 10_000,
+            "boundLabel": bound_label,
             "trades": curve.trades, "smallestTradeUsd": curve.smallest_trade, "largestTradeUsd": curve.largest_trade,
             "feeKnown": raw.get("feeKnown", True),
             "asOf": raw["asOf"], "calibration": raw,

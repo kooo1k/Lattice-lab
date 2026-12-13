@@ -12,6 +12,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from lattice_contracts.models import HypothesisResult, ModelPayload, Provenance, Stat, StudyResult
+from lattice_quant.hypothesis_runner import HypothesisEvidenceResult
 
 from app.provider import ApiError
 
@@ -79,7 +80,7 @@ def save_result(result: HypothesisResult) -> None:
 
 def load_result(result_id: str) -> HypothesisResult | None:
     body = _load(result_id) if not result_id.startswith("study_") else None
-    return HypothesisResult.model_validate_json(body) if body is not None else None
+    return HypothesisEvidenceResult.model_validate_json(body) if body is not None else None
 
 
 def _load_study(result_id: str) -> StudyResult | None:

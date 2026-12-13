@@ -8,7 +8,7 @@ from lattice_contracts.models import HypothesisResult, HypothesisSpec
 from statsmodels.stats.multitest import multipletests
 
 from lattice_quant.hypothesis_battery import choose_battery
-from lattice_quant.hypothesis_runner import combine_battery, prepare_pair, run_hypothesis
+from lattice_quant.hypothesis_runner import HypothesisEvidenceResult, combine_battery, prepare_pair, run_hypothesis
 
 
 def spec(context, claim="X correlates with Y", direction="same"):
@@ -26,7 +26,11 @@ def test_actual_battery_primary_bh_and_contract(context):
     ps = [test.stats[0].p for test in actual.tests]
     np.testing.assert_allclose([test.stats[0].q for test in actual.tests], multipletests(ps, method="fdr_bh")[1])
     assert all(test.provenance == ctx.provenance for test in actual.tests)
-    assert HypothesisResult.model_validate_json(actual.model_dump_json(by_alias=True)) == actual
+    wire = actual.model_dump_json(by_alias=True)
+    assert HypothesisEvidenceResult.model_validate_json(wire) == actual
+    legacy = json.loads(wire)
+    assert legacy.pop("evidenceNote") == actual.evidence_note
+    assert HypothesisResult.model_validate_json(wire).model_dump(mode="json", by_alias=True) == legacy
     assert run_hypothesis(spec(ctx), ctx).id == actual.id
 
 
@@ -110,7 +114,7 @@ def test_weekend_six_test_execution_and_small_sample(context):
     assert actual.total == 6
     assert actual.overall == "conditional"
     assert sum(bool(test.stats) for test in actual.tests) == 4
-    assert HypothesisResult.model_validate_json(actual.model_dump_json(by_alias=True)) == actual
+    assert HypothesisEvidenceResult.model_validate_json(actual.model_dump_json(by_alias=True)) == actual
     assert all(test.provenance == context.provenance for test in actual.tests)
     assert all(test.params["label"] and test.params["methodName"] for test in actual.tests)
     assert len({test.params["label"] for test in actual.tests}) == 6
