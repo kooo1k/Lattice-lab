@@ -1583,3 +1583,9 @@ body { background: var(--background); color: var(--text); }
 .sources .table-v4 td.nowrap, .sources .table-v4 td.mono { white-space: nowrap; }
 .sources .src-feeds { min-width: 220px; max-width: 420px; }
 .sources .table-v4 td.mono.src-ep { white-space: normal; word-break: break-all; }
+
+/* Ledger: hypothesis column */
+.ledger-hyp { font-size: 13px; line-height: 18px; }
+.ledger-hyp-text { font-style: italic; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ledger-hyp-orig { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-v4 td.ledger-hyp { white-space: normal; }

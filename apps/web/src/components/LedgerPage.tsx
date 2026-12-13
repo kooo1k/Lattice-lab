@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, describeError, type LedgerResponse, type LedgerRun } from '@/lib/api';
 import { fmtP } from '@/lib/format';
-import { ALPHA, DERIVED_NAMES, fmtQ, latestTests, paramWords, pipeline, survivors, type Stage } from '@/lib/ledger';
+import { ALPHA, DERIVED_NAMES, fmtQ, latestTests, paramWords, pipeline, plainHypothesis, survivors, type Stage } from '@/lib/ledger';
 import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
 import { ReproKeyRun } from './ReproKey';
@@ -36,7 +36,8 @@ function useLoad<T>(fn: () => Promise<T>, key: string): [Load<T>, () => void] {
 }
 
 export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactNode }) {
-  const list = useWorkspaceList();
+  // Scripted and landing-page runs keep their own ledgers; the switcher shows the research workspaces only.
+  const list = useWorkspaceList().filter((w) => !HIDDEN_WORKSPACES.has(w.id));
   const [ws, setWs] = useState('weekend');
   const [ledger, retry] = useLoad<LedgerResponse>(() => api.ledger(ws), ws);
   const [defs] = useLoad<StudyDef[]>(() => api.studies(), 'defs');
@@ -91,22 +92,26 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
             <section className="card ledger-table" aria-label="Runs">
               <table className="table-v4">
                 <colgroup>
-                  <col style={{ width: '14%' }} />
-                  <col style={{ width: '21%' }} />
-                  <col style={{ width: '10%' }} />
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '17%' }} />
+                  <col style={{ width: '15%' }} />
+                  <col style={{ width: '9%' }} />
                   <col style={{ width: '6%' }} />
-                  <col style={{ width: '8%' }} />
-                  <col style={{ width: '10%' }} />
+                  <col style={{ width: '7%' }} />
+                  <col style={{ width: '9%' }} />
+                  <col style={{ width: '5%' }} />
                   <col />
                 </colgroup>
                 <thead>
                   <tr>
                     <th>Study</th>
+                    <th>Hypothesis</th>
                     <th>Parameters</th>
                     <th>Time</th>
                     <th className="n">Raw p</th>
                     <th className="n">Workspace q</th>
                     <th>Verdict</th>
+                    <th className="n" title="Times the same test (study, parameters and data) was run again">Re-runs</th>
                     <th>Pipeline</th>
                   </tr>
                 </thead>
@@ -121,6 +126,9 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                             <b>{studyName(r.studyId)}</b>
                             {r.statistic && <div className="dim small">{r.statistic}</div>}
                           </td>
+                          <td className="ledger-hyp">
+                            <HypothesisCell latest={plainHypothesis(r.hypothesis)} original={plainHypothesis(r.originalHypothesis)} />
+                          </td>
                           <td className="ledger-params">{paramWords(r.params, nameOf) || '—'}</td>
                           <td className="nowrap">
                             {formatDay(r.timestamp, false)} {formatClock(r.timestamp)}
@@ -128,6 +136,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                           <td className="n">{r.p != null ? fmtP(r.p) : '—'}</td>
                           <td className={`n${r.workspaceQ != null && r.workspaceQ < ALPHA ? ' ledger-survive' : ''}`}>{r.workspaceQ != null ? fmtQ(r.workspaceQ) : '—'}</td>
                           <td>{r.verdict ? verdictPill(r.verdict) : <span className="dim">—</span>}</td>
+                          <td className="n">{r.rerunCount != null ? r.rerunCount : '—'}</td>
                           <td>
                             <button type="button" className="ledger-pipe" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.id)} title="Show the pipeline">
                               <Tracker stages={stages} compact />
@@ -136,7 +145,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                         </tr>
                         {isOpen && (
                           <tr className="ledger-detail">
-                            <td colSpan={7}>
+                            <td colSpan={9}>
                               <Tracker stages={stages} />
                               <ReproKeyRun run={r} />
                               {rowExtra?.(r)}
@@ -159,6 +168,24 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
   );
 }
 
+const HIDDEN_WORKSPACES = new Set(['qa', 'landing', 'loadtest']);
+
+/** The hypothesis the run was submitted with: the latest, and the first one when it was different. */
+function HypothesisCell({ latest, original }: { latest: string | null; original: string | null }) {
+  if (!latest && !original) return <span className="dim">—</span>;
+  const changed = !!original && !!latest && original !== latest;
+  return (
+    <>
+      <span className="ledger-hyp-text">{latest ?? original}</span>
+      {changed && (
+        <span className="dim small ledger-hyp-orig" title={original}>
+          first: {original}
+        </span>
+      )}
+    </>
+  );
+}
+
 const STATE_WORDS = { passed: 'passed', failed: 'stopped here', locked: 'locked', next: 'next' } as const;
 
 export function Tracker({ stages, compact = false }: { stages: Stage[]; compact?: boolean }) {
@@ -168,7 +195,8 @@ export function Tracker({ stages, compact = false }: { stages: Stage[]; compact?
         <li key={s.name} className={`tracker-${s.state}`} title={`${s.name}: ${STATE_WORDS[s.state]}. ${s.why}`}>
           {i > 0 && <span className="tracker-arrow" aria-hidden="true">→</span>}
           <span className="tracker-dot" aria-hidden="true" />
-          <span className="tracker-name">{s.name}</span>
+          {(!compact || s.state !== 'locked') && <span className="tracker-name">{s.name}</span>}
+          {compact && s.state === 'locked' && <span className="sr-only">{s.name}</span>}
           {!compact && (
             <span className="tracker-why">
               <b>{STATE_WORDS[s.state]}</b> {s.why}
