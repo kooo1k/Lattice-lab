@@ -183,6 +183,15 @@ Starting equity defaults to $10,000. An explicit `notionalUsd` overrides the
 trade size. `sizeNote` explains a default
 adjustment or reserve-only pricing when the requested size or an exit is larger
 than the recorded trades.
+The result, cost levels, and cost sensitivity rows carry `exposure` with
+`tradeSizeUsd`, `accountSizeUsd`, `accountSharePct`, and a display `label`.
+This is initial exposure. Each executed trade gives its actual `notionalUsd`,
+`accountSizeUsd`, and `accountSharePct`. `pnlPerDollarTraded` is net P&L
+divided by `entryNotionalTradedUsd`. Each round trip contributes its entry
+notional once. Values are null when no capital was traded. `costDriven` marks
+a loss at a cost level when the 0× interval includes zero and the level's
+return interval is fully negative. It can appear alongside a significant
+negative verdict.
 Use `deflationApplied` to label `deflatedSharpe`. At one variant show
 it as probabilistic Sharpe with `deflationNote`.
 
@@ -302,10 +311,13 @@ hourly feed lacks an exact print. The full recorded NVDAx run uses 75 complete
 weekends and reports the HAC interval. `payload.data.detectedBreak` identifies
 the Bai–Perron break in the selected sample. `breakTests` names the method and
 sample for each p-value. Only the selected sample can block a supportive verdict.
-`sensitivityFits` gives the full and leave-23-Nov-2026-out OLS fits and a Huber fit.
-`diagnostics` flags influential dates and `influence.points` reports Cook's
-distance and the slope change on removing each date. A slope shift greater than
-one full-fit Newey–West standard error triggers the flag.
+`sensitivity.fullFit`, `sensitivity.withoutFlaggedWeekend`, and
+`sensitivity.huberFit` give named fits for rendering. The deletion fit picks the
+flagged weekend with the largest slope shift and includes `excludedWeekend`
+with its date and Cook's distance. That fit is null with no flagged dates.
+`influence.flaggedWeekends` carries all flagged dates and their measurements.
+A slope shift greater than one full-fit Newey–West standard error triggers the
+flag. The selected sample and Huber fit keep the flagged weekends in the data.
 
 Universe jobs operate on every series supplied in ModelContext. The generic API
 can bind the default x/y pair; a larger universe requires the API owner to load
