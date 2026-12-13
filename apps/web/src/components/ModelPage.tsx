@@ -12,6 +12,7 @@ import { firstRegressor, signed } from '@/lib/modelFit';
 import { formatClock, formatDay } from '@/lib/time';
 import { modelUnits } from '@/lib/units';
 import { ApiCallsInline } from './ApiCallsPanel';
+import { ReproKey } from './ReproKey';
 import { CleaningLog } from './BottomPanel';
 import { CoefficientsTable, ComparisonTable, DataTable, DiagnosticRow, DiagnosticsTable, FitSummary } from './ModelFitView';
 
@@ -104,6 +105,7 @@ export function Headline({ result, sample, unitWord }: { result: StudyResult; sa
           <span className="dim">Not returned: too few rows to hold any out.</span>
         )}
       </div>
+      {!sample && <ReproKey result={result} />}
     </section>
   );
 }

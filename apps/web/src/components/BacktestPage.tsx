@@ -25,6 +25,7 @@ import { formatClock, formatDay } from '@/lib/time';
 import { V4 } from '@/lib/theme';
 import { verdictPill } from './ModelPage';
 import { useReportProvenance } from './ProvenanceProvider';
+import { ReproKey } from './ReproKey';
 import { State } from './State';
 
 type Run = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
@@ -93,6 +94,7 @@ export function BacktestPage() {
             <>
               {verdictPill(result.verdict)}
               <p>{data.finding}</p>
+              <ReproKey result={result} />
             </>
           ) : (
             <>

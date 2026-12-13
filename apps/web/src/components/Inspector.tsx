@@ -3,6 +3,7 @@
 // Inspector (UI-03): any result in three layers. Glance: verdict and the number that matters. Explain: the same in
 // words, with what is not established. Prove: formula, every stat with its interval, assumptions, inputs, sources,
 // cleaning, and "Copy as Python".
+import { ReproKey } from './ReproKey';
 import type { Series, StudyResult } from '@contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { fmtCi, fmtNum, fmtP } from '@/lib/format';
@@ -222,6 +223,7 @@ function StudyProve({ r }: { r: StudyResult }) {
   const stats = r.stats as LooseStat[];
   return (
     <div className="insp-prove">
+      <ReproKey result={r} />
       <Section title="Method">
         <div className="mono small">
           {r.method.model} v{r.method.version}

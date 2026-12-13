@@ -1348,3 +1348,13 @@ body { background: var(--bg); color: var(--text); font-size: 12px; }
 .ledger-params { white-space: normal; overflow-wrap: anywhere; }
 .tracker-compact { flex-wrap: nowrap; gap: 4px; }
 .tracker-compact li { font-size: 10.5px; gap: 4px; }
+/* Reproducibility key (RL-02). */
+.repro { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #e3ebe6; width: 100%; }
+.repro .eyebrow { flex: 1 1 100%; }
+.repro-key { all: unset; cursor: pointer; font-family: var(--monofont); font-size: 11px; color: var(--text-2); background: #fff; border: 1px solid #dfe3dd; border-radius: 5px; padding: 4px 7px; }
+.repro-key:hover { border-color: #bfc8c1; }
+.repro-key:focus-visible { outline: 2px solid var(--blue); }
+.repro-run { height: 28px; }
+.repro-status { flex: 1 1 100%; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.repro-ok { color: #1f624d; }
+.repro-bad { color: #9a3b2a; }

@@ -134,7 +134,7 @@ export function compareWithRun(run: LedgerRun, archived: StudyResult): RerunChec
   const stat = run.statistic ? archived.stats.find((s) => s.name === run.statistic) : null;
   if (run.statistic && !stat) diffs.push(`${run.statistic} missing from the archived run`);
   if (stat && run.p != null && (stat.p == null || Math.abs(stat.p - run.p) > 1e-12 * Math.max(1, run.p))) diffs.push(`p ${run.p} vs ${stat.p ?? '—'}`);
-  return diffs.length ? { status: 'differ', diffs } : { status: 'match', compared: stat ? 2 : 1 };
+  return diffs.length ? { status: 'differ', diffs } : { status: 'match', compared: stat ? 1 : 0 };
 }
 
 /** The reproducibility key a result carries, when the API recorded it. */

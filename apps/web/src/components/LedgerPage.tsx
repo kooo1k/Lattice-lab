@@ -11,6 +11,7 @@ import { fmtP } from '@/lib/format';
 import { ALPHA, fmtQ, latestTests, paramWords, pipeline, survivors, type Stage } from '@/lib/ledger';
 import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
+import { ReproKeyRun } from './ReproKey';
 import { State } from './State';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
@@ -138,6 +139,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                           <tr className="ledger-detail">
                             <td colSpan={7}>
                               <Tracker stages={stages} />
+                              <ReproKeyRun run={r} />
                               {rowExtra?.(r)}
                             </td>
                           </tr>
