@@ -1,23 +1,33 @@
 'use client';
 
-// Research ledger as a notebook: one row per research question asked in a workspace (its note, the variants tried,
-// the current verdict and pipeline stage), expanding to each variant's parameters, time, raw p, workspace q,
-// verdict and re-runs, with the correction said in plain words, and a ranked p-value chart. Only deliberate runs
-// (Run model, Run tests, Signal check) are meant to be recorded. Every value is GET /ledger's.
+// Research ledger (RL-02): every run recorded in a workspace, with its study, parameters, time, raw p, the q
+// corrected for every test in the workspace, and its verdict; and on each result the pipeline it has cleared
+// (Hypothesis → Robustness → Backtest → Paper). Every value is GET /ledger's.
 import type { Instrument, StudyDef } from '@contracts';
 import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, describeError, type LedgerResponse, type LedgerRun } from '@/lib/api';
 import { fmtP } from '@/lib/format';
-import { ALPHA, correctionWords, DERIVED_NAMES, fmtQ, paramWords, pipeline, questions, type Stage } from '@/lib/ledger';
+import { ALPHA, DERIVED_NAMES, fmtQ, paramWords, pipeline, plainHypothesis, type Stage } from '@/lib/ledger';
 import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
 import { ReproKeyRun } from './ReproKey';
 import { State } from './State';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
-/** Parameters naming what a question is about; the others distinguish its variants. */
-const SUBJECT = new Set(['asset', 'y', 'x', 'driver', 'pool', 'series', 'cause', 'effect', 'terms']);
+/** An ⓘ button whose explanation shows on hover or focus. */
+function InfoTip({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="info-tip">
+      <button type="button" aria-label={label} className="info-tip-btn">
+        ⓘ
+      </button>
+      <span role="tooltip" className="info-tip-body">
+        {children}
+      </span>
+    </span>
+  );
+}
 
 type Load<T> = { status: 'loading' } | { status: 'ok'; value: T } | { status: 'error'; error: string };
 
@@ -44,33 +54,38 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
   const [ledger, retry] = useLoad<LedgerResponse>(() => api.ledger(ws), ws);
   const [defs] = useLoad<StudyDef[]>(() => api.studies(), 'defs');
   const [insts] = useLoad<Instrument[]>(() => api.instruments(), 'instruments');
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
+  const [show, setShow] = useState<Filter>('all');
   const studyName = (id: string) => (defs.status === 'ok' ? defs.value.find((d) => d.id === id)?.name : null) ?? id.replace(/_/g, ' ');
   const nameOf = (id: string) => (insts.status === 'ok' ? insts.value.find((i) => i.id === id)?.name : null) ?? DERIVED_NAMES[id] ?? id;
   const data = ledger.status === 'ok' ? ledger.value : null;
-  const qs = useMemo(() => (data ? questions(data.runs) : []), [data]);
-  // The API lists one row per distinct test (re-runs counted on it); its own count is the correction's family size.
-  const tests = useMemo(() => (data ? (data.distinctTestCount ?? data.runs.filter((r) => r.p != null).length) : 0), [data]);
-  const subject = (r: LedgerRun) => {
-    const keep = Object.fromEntries(Object.entries(r.params ?? {}).filter(([k]) => SUBJECT.has(k)));
-    return paramWords(keep, nameOf);
-  };
-  const variantParams = (r: LedgerRun) => {
-    const rest = Object.fromEntries(Object.entries(r.params ?? {}).filter(([k]) => !SUBJECT.has(k)));
-    return paramWords(rest, nameOf);
-  };
+  // One row per test (the API counts re-runs on it); a test survives when its workspace q is below ALPHA.
+  const counts = useMemo(() => {
+    const runs = data?.runs ?? [];
+    return { all: runs.length, survive: runs.filter(survives).length, fail: runs.filter(fails).length };
+  }, [data]);
+  const rows = useMemo(() => (data?.runs ?? []).filter((r) => show === 'all' || (show === 'survive' ? survives(r) : fails(r))), [data, show]);
   const wsName = list.find((w) => w.id === ws)?.name ?? ws;
 
   return (
     <div className="page ledger">
       <header className="page-head">
         <div>
-          <p className="page-kicker">Research ledger · the questions you tested</p>
+          <p className="page-kicker">Research ledger · every test, recorded</p>
           <h1 className="page-title">Research ledger</h1>
           <p className="page-sub">
-            Each question asked in a workspace, the variants tried, and where it stands. Every p is corrected for all the tests run in the workspace; a result
-            counts only if it survives that correction.
+            Every run in a workspace, with each p corrected for all the tests run there. A result counts only if it survives that correction.
           </p>
+        </div>
+      </header>
+
+      <div className="ledger-bar">
+        <div className="ledger-filter" role="group" aria-label="Show">
+          {FILTERS.map((f) => (
+            <button key={f.id} type="button" aria-pressed={show === f.id} onClick={() => setShow(f.id)} disabled={!data}>
+              {f.label} <span className="ledger-count">{data ? counts[f.id] : ''}</span>
+            </button>
+          ))}
         </div>
         <div className="seg-v4" role="tablist" aria-label="Workspace">
           {list.map((w) => (
@@ -79,101 +94,90 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
             </button>
           ))}
         </div>
-      </header>
+      </div>
 
       {ledger.status === 'loading' && <State kind="loading" title="Reading the ledger…" />}
       {ledger.status === 'error' && <State kind="error" title="The ledger could not be read" error={ledger.error} action={{ label: 'Retry', onClick: retry }} />}
       {data && (
         <>
-          {data.runs.some((r) => r.p != null) && <RankedP runs={data.runs} tests={tests} label={(r) => `${studyName(r.studyId)} · ${subject(r)}`} />}
-
           {data.runs.length === 0 ? (
             <div className="empty-v4">
               <b>No runs recorded in {wsName} yet.</b> Open the <Link href={`/app/${ws}`}>workspace</Link>; every study it runs is recorded here.
             </div>
           ) : (
-            <section className="card ledger-table" aria-label="Research questions">
-              <table className="table-v4 ledger-nb">
+            <section className="card ledger-table" aria-label="Runs">
+              <table className="table-v4">
                 <colgroup>
-                  <col style={{ width: '30%' }} />
-                  <col style={{ width: '24%' }} />
-                  <col style={{ width: '8%' }} />
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '17%' }} />
                   <col style={{ width: '13%' }} />
+                  <col style={{ width: '9%' }} />
+                  <col style={{ width: '6%' }} />
+                  <col style={{ width: '9%' }} />
+                  <col style={{ width: '9%' }} />
+                  <col style={{ width: '5%' }} />
                   <col />
                 </colgroup>
                 <thead>
                   <tr>
-                    <th>Question</th>
-                    <th>Hypothesis note</th>
-                    <th className="n">Variants</th>
-                    <th>Current verdict</th>
-                    <th>Pipeline stage</th>
+                    <th>Study</th>
+                    <th>Hypothesis</th>
+                    <th>Parameters</th>
+                    <th>Time</th>
+                    <th className="n">Raw p</th>
+                    <th className="n">
+                      Workspace q
+                      <InfoTip label="What workspace q means">
+                        q is each test&rsquo;s raw p corrected for the false discovery rate across all {data.testCount} tests run in {wsName}. A test survives
+                        correction when q is below {ALPHA}. Running the same test again counts once.
+                      </InfoTip>
+                    </th>
+                    <th>Verdict</th>
+                    <th className="n" title="Times the same test (study, parameters and data) was run again">Re-runs</th>
+                    <th>Pipeline</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {qs.map((q) => {
-                    const r = q.latest;
+                  {rows.length === 0 && (
+                    <tr>
+                      <td colSpan={9} className="dim">
+                        No test in {wsName} matches this filter.
+                      </td>
+                    </tr>
+                  )}
+                  {rows.map((r) => {
                     const stages = pipeline(r, data.runs);
-                    const isOpen = open === q.key;
-                    const words = correctionWords(r.p, r.workspaceQ, tests);
+                    const isOpen = open === r.id;
                     return (
-                      <Fragment key={q.key}>
-                        <tr className={`ledger-q${isOpen ? ' ledger-open' : ''}`} onClick={() => setOpen(isOpen ? null : q.key)}>
+                      <Fragment key={r.id}>
+                        <tr className={isOpen ? 'ledger-open' : undefined}>
                           <td>
-                            <button type="button" className="ledger-toggle" aria-expanded={isOpen} onClick={(e) => (e.stopPropagation(), setOpen(isOpen ? null : q.key))}>
-                              <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span> <b>{studyName(r.studyId)}</b>
-                            </button>
-                            <div className="dim small">{subject(r) || r.statistic || ''}</div>
-                            {words && <div className={`ledger-corr small${r.workspaceQ != null && r.workspaceQ < ALPHA ? ' ok' : ''}`}>{words}</div>}
+                            <b>{studyName(r.studyId)}</b>
+                            {r.statistic && <div className="dim small">{r.statistic}</div>}
                           </td>
                           <td className="ledger-hyp">
-                            <HypothesisCell latest={q.note} original={q.firstNote} />
+                            <HypothesisCell latest={plainHypothesis(r.hypothesis)} original={plainHypothesis(r.originalHypothesis)} />
                           </td>
-                          <td className="n">{q.variants.length}</td>
+                          <td className="ledger-params">{paramWords(r.params, nameOf) || '—'}</td>
+                          <td className="nowrap">
+                            {formatDay(r.timestamp, false)} {formatClock(r.timestamp)}
+                          </td>
+                          <td className="n">{r.p != null ? fmtP(r.p) : '—'}</td>
+                          <td className={`n${r.workspaceQ != null && r.workspaceQ < ALPHA ? ' ledger-survive' : ''}`}>{r.workspaceQ != null ? fmtQ(r.workspaceQ) : '—'}</td>
                           <td>{r.verdict ? verdictPill(r.verdict) : <span className="dim">—</span>}</td>
+                          <td className="n">{r.rerunCount != null ? r.rerunCount : '—'}</td>
                           <td>
-                            <Tracker stages={stages} compact />
+                            <button type="button" className="ledger-pipe" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.id)} title="Show the pipeline">
+                              <Tracker stages={stages} compact />
+                            </button>
                           </td>
                         </tr>
                         {isOpen && (
                           <tr className="ledger-detail">
-                            <td colSpan={5}>
-                              <table className="ledger-variants">
-                                <thead>
-                                  <tr>
-                                    <th>Variant</th>
-                                    <th>Time</th>
-                                    <th className="n">Raw p</th>
-                                    <th className="n">Workspace q</th>
-                                    <th>Verdict</th>
-                                    <th className="n" title="Times this exact variant (parameters and data) was run again">Re-runs</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {q.variants.map((v) => (
-                                    <Fragment key={v.id}>
-                                      <tr>
-                                        <td className="ledger-params">{variantParams(v) || 'default settings'}</td>
-                                        <td className="nowrap">
-                                          {formatDay(v.timestamp, false)} {formatClock(v.timestamp)}
-                                        </td>
-                                        <td className="n">{v.p != null ? fmtP(v.p) : '—'}</td>
-                                        <td className={`n${v.workspaceQ != null && v.workspaceQ < ALPHA ? ' ledger-survive' : ''}`}>{v.workspaceQ != null ? fmtQ(v.workspaceQ) : '—'}</td>
-                                        <td>{v.verdict ? verdictPill(v.verdict) : <span className="dim">—</span>}</td>
-                                        <td className="n">{v.rerunCount ?? '—'}</td>
-                                      </tr>
-                                      <tr className="ledger-variant-foot">
-                                        <td colSpan={6}>
-                                          <span className="dim small">{correctionWords(v.p, v.workspaceQ, tests) ?? 'No p-value for this run.'}</span>
-                                          <ReproKeyRun run={v} />
-                                          {rowExtra?.(v)}
-                                        </td>
-                                      </tr>
-                                    </Fragment>
-                                  ))}
-                                </tbody>
-                              </table>
+                            <td colSpan={9}>
                               <Tracker stages={stages} />
+                              <ReproKeyRun run={r} />
+                              {rowExtra?.(r)}
                             </td>
                           </tr>
                         )}
@@ -187,13 +191,22 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
         </>
       )}
       <p className="dim small ledger-foot">
-        The API keeps one ledger per workspace. Open a question to see each variant and why each pipeline stage passed, stopped or is locked.
+        The API keeps one ledger per workspace and lists its runs newest first. Click a pipeline to see why each stage passed, stopped or is locked.
       </p>
     </div>
   );
 }
 
 const HIDDEN_WORKSPACES = new Set(['qa', 'landing', 'loadtest']);
+
+type Filter = 'all' | 'survive' | 'fail';
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'survive', label: 'Survive correction' },
+  { id: 'fail', label: "Don't survive" },
+];
+const survives = (r: LedgerRun) => r.workspaceQ != null && r.workspaceQ < ALPHA;
+const fails = (r: LedgerRun) => r.workspaceQ != null && r.workspaceQ >= ALPHA;
 
 /** The hypothesis the run was submitted with: the latest, and the first one when it was different. */
 function HypothesisCell({ latest, original }: { latest: string | null; original: string | null }) {
@@ -231,71 +244,5 @@ export function Tracker({ stages, compact = false }: { stages: Stage[]; compact?
         </li>
       ))}
     </ol>
-  );
-}
-
-/**
- * Each distinct test's raw p, smallest first, on a log scale, with the Benjamini–Hochberg line (rank ÷ tests × 0.05)
- * the workspace correction compares them against. Tests whose workspace q is below 0.05 are highlighted.
- */
-function RankedP({ runs, tests, label }: { runs: LedgerRun[]; tests: number; label: (r: LedgerRun) => string }) {
-  const pts = runs.filter((r) => r.p != null).sort((a, b) => (a.p as number) - (b.p as number));
-  const [hover, setHover] = useState<number | null>(null);
-  if (!pts.length) return null;
-  const n = Math.max(tests, pts.length);
-  const W = 1300;
-  const H = 210;
-  const m = { l: 52, r: 16, t: 12, b: 30 };
-  const floor = 1e-4;
-  const ly = (v: number) => Math.log10(Math.max(floor, Math.min(1, v)));
-  const sx = (i: number) => m.l + (pts.length === 1 ? 0.5 : i / (pts.length - 1)) * (W - m.l - m.r);
-  const sy = (v: number) => m.t + ((0 - ly(v)) / (0 - Math.log10(floor))) * (H - m.t - m.b);
-  const line = pts.map((_, i) => `${sx(i)},${sy(((i + 1) / n) * ALPHA)}`).join(' ');
-  const stand = pts.filter((r) => r.workspaceQ != null && r.workspaceQ < ALPHA).length;
-  const hp = hover != null ? pts[hover] : null;
-  return (
-    <section className="card ledger-chart" aria-label="Ranked p-values">
-      <div className="ledger-chart-head">
-        <h2>Which results stand out after correction</h2>
-        <span className="dim small">
-          {pts.length} tests ranked by raw p · line: the correction threshold · {stand ? `${stand} highlighted with workspace q below ${ALPHA}` : `none has workspace q below ${ALPHA}`}
-        </span>
-      </div>
-      <div className="ledger-chart-plot">
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${pts.length} raw p-values ranked, with the correction line; ${stand} stand out`} onMouseLeave={() => setHover(null)}>
-          {[1, 0.1, 0.01, 0.001, 0.0001].map((v) => (
-            <g key={v}>
-              <line x1={m.l} x2={W - m.r} y1={sy(v)} y2={sy(v)} className="cmp-grid" />
-              <text x={m.l - 6} y={sy(v) + 3.5} textAnchor="end" className="cmp-tick">
-                {v >= 0.01 ? v : v.toExponential(0).replace('e-', 'e−')}
-              </text>
-            </g>
-          ))}
-          <line x1={m.l} x2={W - m.r} y1={sy(ALPHA)} y2={sy(ALPHA)} className="ledger-alpha" />
-          <text x={W - m.r} y={sy(ALPHA) - 4} textAnchor="end" className="cmp-tick">
-            {ALPHA} uncorrected
-          </text>
-          <polyline points={line} className="ledger-bh" />
-          {pts.map((r, i) => {
-            const on = r.workspaceQ != null && r.workspaceQ < ALPHA;
-            return (
-              <g key={r.id} onMouseEnter={() => setHover(i)}>
-                <rect x={sx(i) - 6} y={m.t} width={12} height={H - m.t - m.b} fill="transparent" />
-                <circle cx={sx(i)} cy={sy(r.p as number)} r={on ? 4.5 : 3.5} className={on ? 'ledger-pt on' : 'ledger-pt'} />
-              </g>
-            );
-          })}
-          <text x={(m.l + W - m.r) / 2} y={H - 6} textAnchor="middle" className="cmp-tick">
-            Tests, smallest raw p first
-          </text>
-        </svg>
-        {hp && (
-          <div className="ledger-chart-tip" style={{ left: `${Math.min(80, Math.max(16, (sx(hover!) / W) * 100))}%` }} role="tooltip">
-            <b>{label(hp)}</b>
-            <div>{correctionWords(hp.p, hp.workspaceQ, tests)}</div>
-          </div>
-        )}
-      </div>
-    </section>
   );
 }

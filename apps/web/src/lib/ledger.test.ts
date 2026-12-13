@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StudyResult } from '@contracts';
 import type { LedgerRun } from './api';
-import { compareResults, correctionWords, paramWords, pipeline, plainHypothesis, questions, survivors } from './ledger';
+import { compareResults, paramWords, pipeline, plainHypothesis, survivors } from './ledger';
 
 const run = (over: Partial<LedgerRun>): LedgerRun => ({
   id: 1,
@@ -57,22 +57,9 @@ describe('research ledger', () => {
   });
 });
 
-describe('research notebook', () => {
-  const run = (id: number, params: Record<string, unknown>, extra: Partial<LedgerRun> = {}): LedgerRun =>
-    ({ id, studyId: 'model_fit', params, dataHash: 'h', codeVersion: 'v', timestamp: '2026-12-11T00:00:00Z', statistic: 'beta', p: 0.01, q: 0.01, verdict: 'significant', workspaceQ: 0.2, reproducibilityKey: null, ...extra }) as LedgerRun;
-
-  it('groups variants of one question by study and series, or by the API question key when it sends one', () => {
-    const runs = [run(3, { y: 'btc', x: 'us10y_real', window: 90 }, { hypothesis: 'later note' }), run(2, { y: 'btc', x: 'us10y_real', window: 60 }, { originalHypothesis: 'first note', hypothesis: 'first note' }), run(1, { y: 'sol', x: 'btc' })];
-    const qs = questions(runs);
-    expect(qs.map((q) => q.variants.map((v) => v.id))).toEqual([[3, 2], [1]]);
-    expect([qs[0].note, qs[0].firstNote]).toEqual(['later note', 'first note']);
-    expect(questions([run(5, { y: 'a' }, { question: 'Q1' }), run(4, { y: 'b' }, { question: 'Q1' })]).length).toBe(1);
-  });
-
-  it('says the correction in plain words', () => {
-    expect(correctionWords(0.012, 0.21, 14)).toBe('raw p 0.012 → q 0.21: passes alone, not after 14 tests in this workspace');
-    expect(correctionWords(0.0004, 0.01, 3)).toBe('raw p < 0.001 → q 0.010: passes alone and after 3 tests in this workspace');
-    expect(correctionWords(0.4, 0.9, 3)).toBe('raw p 0.40 → q 0.90: does not pass even alone');
-    expect(correctionWords(null, null, 3)).toBeNull();
+describe('parameter words for the lab spec', () => {
+  it('names the series and sample instead of printing objects', () => {
+    const w = paramWords({ cause: { instrumentId: 'nvdax', transform: 'weekend_return' }, sample: { from: '2025-06-01T00:00:00Z', to: '2026-12-11T23:59:59Z', freq: '1w' } }, (id) => id.toUpperCase());
+    expect(w).toBe('cause NVDAX weekend return · sample 2025-06-01 to 2026-12-11');
   });
 });

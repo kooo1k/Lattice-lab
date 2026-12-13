@@ -138,6 +138,13 @@ export function paramWords(params: Record<string, unknown>, nameOf: (id: string)
       if (k === 'pool' && typeof v === 'string') return `pool ${v.slice(0, 4)}…${v.slice(-4)}`;
       if (k === 'notionalUsd' && typeof v === 'number') return `trade size $${v.toLocaleString('en-US')}`;
       if (typeof v === 'string') return `${label} ${nameOf(v)}`;
+      if (v && typeof v === 'object') {
+        // The lab's spec: a cause or effect names a series (and how it is measured); a sample names its dates.
+        const o = v as Record<string, unknown>;
+        if (typeof o.instrumentId === 'string') return `${label} ${nameOf(o.instrumentId)}${typeof o.transform === 'string' ? ` ${o.transform.replace(/_/g, ' ')}` : ''}`;
+        if (typeof o.from === 'string' && typeof o.to === 'string') return `${label} ${o.from.slice(0, 10)} to ${o.to.slice(0, 10)}`;
+        return label;
+      }
       return `${label} ${String(v)}`;
     })
     .join(' · ');
@@ -179,73 +186,3 @@ export function keyOf(r: StudyResult | null): string | null {
   const k = r?.params?.reproducibilityKey;
   return typeof k === 'string' && /^[0-9a-f]{64}$/.test(k) ? k : null;
 }
-
-// ---------- research notebook ----------
-
-/** Parameters that name what a run is about; the rest (window, lags, estimator, range) make variants of it. */
-const SUBJECT_KEYS = ['asset', 'y', 'x', 'driver', 'pool', 'series', 'cause', 'effect'] as const;
-
-function subjectParts(r: LedgerRun): string[] {
-  const out: string[] = [];
-  for (const k of SUBJECT_KEYS) {
-    const v = r.params?.[k];
-    if (typeof v === 'string' && v) out.push(`${k}=${v}`);
-  }
-  const terms = r.params?.terms;
-  if (Array.isArray(terms))
-    out.push(
-      `terms=${terms
-        .map((t) => (t && typeof t === 'object' ? String((t as { source?: unknown; id?: unknown }).source ?? (t as { id?: unknown }).id ?? '') : String(t)))
-        .sort()
-        .join('+')}`,
-    );
-  return out;
-}
-
-/**
- * The research question a run belongs to: the API's `question` key when it sends one; until then, the study and
- * the series it is about, so the same question asked with other settings is a variant, not a new row.
- */
-export function questionKey(r: LedgerRun): string {
-  if (typeof r.question === 'string' && r.question) return `q:${r.question}`;
-  return JSON.stringify([r.studyId, ...subjectParts(r)]);
-}
-
-export interface Question {
-  key: string;
-  /** Variants (distinct tests) of the question, newest first; re-runs of one test are already one row from the API. */
-  variants: LedgerRun[];
-  latest: LedgerRun;
-  /** The latest hypothesis note given for any variant, and the first one ever given. */
-  note: string | null;
-  firstNote: string | null;
-}
-
-/** Runs grouped by research question, newest question first (runs arrive newest first). */
-export function questions(runs: readonly LedgerRun[]): Question[] {
-  const map = new Map<string, LedgerRun[]>();
-  for (const r of runs) {
-    const k = questionKey(r);
-    const list = map.get(k);
-    if (list) list.push(r);
-    else map.set(k, [r]);
-  }
-  return [...map.entries()].map(([key, variants]) => {
-    const notes = variants.map((v) => plainHypothesis(v.hypothesis)).filter((n): n is string => !!n);
-    const firsts = variants.map((v) => plainHypothesis(v.originalHypothesis) ?? plainHypothesis(v.hypothesis)).filter((n): n is string => !!n);
-    return { key, variants, latest: variants[0], note: notes[0] ?? null, firstNote: firsts[firsts.length - 1] ?? null };
-  });
-}
-
-/** The correction in plain words: what the raw p says alone, and what is left after the workspace's tests. */
-export function correctionWords(p: number | null, q: number | null, tests: number, alpha = ALPHA): string | null {
-  if (p == null) return null;
-  const raw = `raw p ${fmtPlain(p)}`;
-  const n = `${tests} ${tests === 1 ? 'test' : 'tests'} in this workspace`;
-  if (q == null) return `${raw}: ${p < alpha ? 'passes alone' : 'does not pass even alone'}; no workspace q yet`;
-  const head = `${raw} → q ${fmtPlain(q)}`;
-  if (p >= alpha) return `${head}: does not pass even alone`;
-  return q < alpha ? `${head}: passes alone and after ${n}` : `${head}: passes alone, not after ${n}`;
-}
-
-const fmtPlain = (v: number) => (v < 0.001 ? '< 0.001' : v.toPrecision(2));
