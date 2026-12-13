@@ -27,6 +27,7 @@ from lattice_data.recorded_fixtures import (
 )
 from lattice_data.solana_fees import PoolFeeQuote, SolanaRpcClient, fetch_pool_fee
 from lattice_data.storage import SeriesStore
+from app.security import validate_date_range_bounds
 from app.source_calls import SourceCalls
 
 _VALID_FIELDS: set[str] = set(get_args(FieldName))
@@ -298,6 +299,12 @@ class DataProvider:
                 "invalid_params",
                 "Query parameter 'ids' must list at least one instrument id",
             )
+        if len(ids) > 50:
+            raise ApiError(
+                400,
+                "invalid_params",
+                "Query parameter 'ids' cannot request more than 50 instruments at once",
+            )
         if field_raw not in _VALID_FIELDS:
             raise ApiError(
                 400,
@@ -317,12 +324,9 @@ class DataProvider:
         start_dt = parse_query_timestamp(from_raw, is_end=False) or (end_dt - default_lookback)
         start_dt, end_dt = self.snapshot_range(start_dt, end_dt)
 
-        if start_dt > end_dt:
-            raise ApiError(
-                400,
-                "invalid_range",
-                f"Range 'from' ({start_dt.isoformat()}) must be <= 'to' ({end_dt.isoformat()})",
-            )
+        bounds_err = validate_date_range_bounds(start_dt, end_dt, reference_now=self.as_of())
+        if bounds_err is not None:
+            raise ApiError(400, bounds_err[0], bounds_err[1])
 
         if len(ids) == 1:
             return [
