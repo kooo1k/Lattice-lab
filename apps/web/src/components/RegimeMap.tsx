@@ -37,6 +37,7 @@ import { formatDay } from '@/lib/time';
 import { collides, textWidth, type LabelBox } from '@/lib/density';
 import { AppShell } from './AppShell';
 import { useReportProvenance } from './ProvenanceProvider';
+import { RegimeTimeline } from './RegimeTimeline';
 import { State } from './State';
 import { useRegimeMap } from './useRegimeMap';
 
@@ -127,6 +128,8 @@ export function RegimeMap() {
               )}
             </span>
           </div>
+
+          <RegimeTimeline asOf={data.asOf} outcomeName={data.universe.find((i) => i.id === 'btc')?.name ?? 'btc'} />
 
           <div className="cmp-filters">
             <div className="seg-group" role="group" aria-label="Asset class">

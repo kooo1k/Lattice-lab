@@ -89,16 +89,6 @@ export function evidence(r: Pick<HypothesisResult, 'passed' | 'total' | 'tests'>
   };
 }
 
-export const OVERALL_MEANING: Partial<Record<Verdict, string>> = {
-  significant: 'The claim holds up: the evidence clears the false-discovery-adjusted threshold across the battery.',
-  passes: 'The claim holds up across the battery.',
-  weak: 'There is some support, but not enough to rule out noise.',
-  not_significant: 'The data do not support the claim over this sample.',
-  unstable: 'The link changes over time, so a single verdict would mislead.',
-  conditional: 'The link appears only in some conditions, not as a general rule.',
-  fails: 'The claim fails the battery.',
-};
-
 /** One analysis for "Copy as Python": the spec, then every test's snippet with its context. */
 export function hypothesisPython(r: HypothesisResult): string {
   const s = r.spec;

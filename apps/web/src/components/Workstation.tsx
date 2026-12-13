@@ -44,6 +44,7 @@ import { useReportProvenance } from './ProvenanceProvider';
 import type { SelectedRange } from './StackedChart';
 import { BottomPanel } from './BottomPanel';
 import { VerdictBadge } from './StudyResultView';
+import { TradeCost } from './TradeCost';
 import { useWorkspace } from './useWorkspace';
 
 const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
@@ -819,6 +820,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
             <>
               <CenterTabs view={centerView} onView={setCenterView} pools />
               <div className="center-pools">
+                <TradeCost />
                 <OnchainScreen studyIds={catalogueIds} instruments={instruments} />
               </div>
             </>
