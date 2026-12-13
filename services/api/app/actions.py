@@ -3,6 +3,7 @@ from contextlib import closing
 import hashlib
 from html import escape
 import json
+import os
 from pathlib import Path
 import sqlite3
 from typing import Literal
@@ -26,6 +27,18 @@ ACTION_HEADERS = {
     "X-Action-Version": "2.4",
     "X-Blockchain-Ids": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
 }
+
+
+def mounted_app() -> FastAPI:
+    """Bind both SQLite stores to the deployment volume before API startup."""
+    from app import ledger
+    from app.main import app
+
+    global RESULT_DB
+    directory = Path(os.environ["LATTICE_DATA_DIR"])
+    RESULT_DB = directory / "shared-results.sqlite3"
+    ledger.LEDGER_DB = directory / "research-ledger.sqlite3"
+    return app
 
 
 def actions_router(app: FastAPI) -> APIRouter:

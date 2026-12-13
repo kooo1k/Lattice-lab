@@ -104,6 +104,10 @@ def test_solana_pool_ohlcv_history_and_solana_token_instrument_fetch() -> None:
 def test_execution_cost_from_recorded_nvdax_and_sol_usdc_pool_trades() -> None:
     from datetime import UTC, datetime
 
+    import numpy as np
+    import pytest
+    import statsmodels.api as sm
+
     from app.provider import DataProvider
     from app.studies import StudyEvaluator
     from lattice_contracts.models import StudyResult
@@ -120,25 +124,60 @@ def test_execution_cost_from_recorded_nvdax_and_sol_usdc_pool_trades() -> None:
     provider = DataProvider([CoinGeckoAdapter(client, now_fn=lambda: as_of)], fixture_mode=True)
     evaluator = StudyEvaluator()
 
-    for pool_addr, min_trades in (
-        ("49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6", 100),  # NVDAx/USDC Raydium CLMM
-        ("Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE", 100),  # SOL/USDC Orca (~$14M liquidity)
-    ):
-        res = evaluator.run(
+    def quote(pool_addr: str, notional: float) -> StudyResult:
+        result = evaluator.run(
             provider,
             study_id="execution_cost",
-            raw_params={"pool": pool_addr, "notionalUsd": 1000},
+            raw_params={"pool": pool_addr, "notionalUsd": notional},
             raw_range={"from": "2026-12-01T00:00:00Z", "to": "2026-12-13T03:00:00Z"},
         )
-        validated = StudyResult.model_validate(res.model_dump(by_alias=True))
+        return StudyResult.model_validate(result.model_dump(by_alias=True))
+
+    def assert_bound_only(result: StudyResult, reason: str) -> None:
+        data = result.payload.data
+        assert data["unavailableReason"] == reason
+        row = dict(zip(data["columns"], data["rows"][0], strict=True))
+        assert row["impactPct"] is None and row["costUsd"] is None
+        assert row["ciLowPct"] is None and row["ciHighPct"] is None
+        bound, = result.stats
+        assert bound.name == "Full-range reserve scenario cap (%)"
+        assert bound.value == row["upperBoundPct"] > 0 and bound.ci is None
+
+    for pool_addr, min_trades, reason in (
+        ("49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6", 100, "not distinguishable from zero"),  # NVDAx/USDC Raydium
+        ("Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE", 100, None),  # SOL/USDC Orca (~$14M liquidity)
+    ):
+        validated = quote(pool_addr, 1000)
         assert validated.study_id == "execution_cost"
         assert validated.method.model == "Concentrated liquidity from pool trades"
         assert validated.payload.kind == "lens"
-        assert validated.payload.data["trades"] >= min_trades
-        assert validated.payload.data["largestTradeUsd"] >= 1000.0
-        assert validated.stats[0].ci is not None
-        lo, hi = validated.stats[0].ci
-        assert 0.0 <= lo <= validated.stats[0].value <= hi
+        data = validated.payload.data
+        assert data["trades"] >= min_trades
+        assert 0 < data["smallestTradeUsd"] <= 1000 <= data["largestTradeUsd"]
+        if reason:
+            assert_bound_only(validated, reason)
+        else:
+            volume, price, side = np.asarray(data["calibration"]["trades"]).T
+            reference = sm.OLS(side[1:] * (price[1:] / price[:-1] - 1), sm.add_constant(volume[1:])).fit(
+                cov_type="HAC", cov_kwds={"maxlags": 3, "use_correction": True}, use_t=False,
+            )
+            assert data["regressionP"] == pytest.approx(reference.pvalues[1])
+            slope_lo, slope_hi = reference.conf_int()[1]
+            if slope_lo <= 0:
+                assert slope_lo <= reference.params[1] <= slope_hi
+                assert_bound_only(validated, "not distinguishable from zero")
+            else:
+                assert data["unavailableReason"] is None
+                row = dict(zip(data["columns"], data["rows"][0], strict=True))
+                assert validated.stats[0].ci is not None
+                lo, hi = validated.stats[0].ci
+                assert 0.0 <= lo <= validated.stats[0].value <= hi
+                assert (row["ciLowPct"], row["impactPct"], row["ciHighPct"]) == (lo, validated.stats[0].value, hi)
+                assert row["costUsd"] is not None
+
+        oversized = quote(pool_addr, data["largestTradeUsd"] * 2)
+        assert oversized.params["notionalUsd"] > oversized.payload.data["largestTradeUsd"]
+        assert_bound_only(oversized, "insufficient trade sizes")
         endpoints = {p.endpoint for p in validated.provenance}
         assert {
             "/onchain/networks/solana/pools/{address}",

@@ -20,18 +20,36 @@ class CostCurve:
     p: float | None = None
     trades: int = 0
     largest_trade: float | None = None
+    smallest_trade: float | None = None
 
-    def quote(self, notional: float) -> tuple[float, tuple[float, float], float]:
+    def unavailable_reason(self, size: float) -> str | None:
+        if self.slope_ci is None:
+            return None
+        if not self.smallest_trade <= size <= self.largest_trade:
+            return "insufficient trade sizes"
+        if self.slope_ci[0] <= 0:
+            return "not distinguishable from zero"
+        return None
+
+    def quote(self, notional: float) -> tuple[float | None, tuple[float, float] | None, float]:
         size = finite(notional, "notionalUsd")
         effective = size * (1 - self.fee) / self.reserve_usd
         cap = (self.fee + effective) / (1 + effective)
         if self.slope is None:
             return cap, (cap, cap), cap
+        if self.unavailable_reason(size):
+            return None, None, cap
 
         def bounded(slope: float) -> float:
             return min(cap, self.fee + (1 - self.fee) * max(0., slope) * size)
 
         return bounded(self.slope), tuple(bounded(s) for s in self.slope_ci), cap
+
+    def conservative_rate(self, notional: float) -> float:
+        if notional == 0:
+            return 0.
+        _, interval, cap = self.quote(notional)
+        return interval[1] if interval is not None else cap
 
 
 def fit_execution_cost(raw: dict) -> CostCurve:
@@ -61,7 +79,7 @@ def fit_execution_cost(raw: dict) -> CostCurve:
     if not np.isfinite([fit.params[1], lo, hi, p]).all():
         raise ValueError("pool trades do not support a finite impact interval")
     return CostCurve("Concentrated liquidity from pool trades", reserve, fee, float(fit.params[1] / 1000),
-                     (float(lo), float(hi)), p, len(moves), float(volume[1:].max()))
+                     (float(lo), float(hi)), p, len(moves), float(volume[1:].max()), float(volume[1:].min()))
 
 
 def run(ctx: ModelContext) -> StudyResult:
@@ -70,11 +88,19 @@ def run(ctx: ModelContext) -> StudyResult:
     curve = fit_execution_cost(raw)
     point, interval, cap = curve.quote(size)
     observed = curve.slope is None and raw.get("reserveSource") == "supplied"
-    calibrated = (curve.slope_ci is not None and curve.slope_ci[0] > 0 and size <= curve.largest_trade
-                  and raw.get("feeKnown", True))
-    stats = [Stat(name="Estimated all-in impact (%)" if raw.get("feeKnown", True) else "Estimated impact (%)",
-                  value=100 * point, ci=tuple(100 * bound for bound in interval), p=curve.p)]
-    if curve.slope is not None:
+    reason = curve.unavailable_reason(size)
+    calibrated = curve.slope is not None and reason is None and raw.get("feeKnown", True)
+    impact = None if point is None else 100 * point
+    bounds = (None, None) if interval is None else tuple(100 * bound for bound in interval)
+    if reason:
+        stats = [Stat(name="Full-range reserve scenario cap (%)", value=100 * cap)]
+        finding = (f"For ${size:,.0f}, {reason}; the observed sizes were ${curve.smallest_trade:,.2f} to "
+                   f"${curve.largest_trade:,.2f} and the full-range reserve scenario cap is {100 * cap:.4g}%.")
+    else:
+        stats = [Stat(name="Estimated all-in impact (%)" if raw.get("feeKnown", True) else "Estimated impact (%)",
+                      value=impact, ci=bounds, p=curve.p)]
+        finding = f"A trade of ${size:,.0f} has an estimated execution cost of ${size * point:,.2f} under this pool model."
+    if calibrated:
         stats.append(Stat(name="Impact per USD", value=curve.slope, ci=curve.slope_ci, p=curve.p))
     return StudyResult(
         study_id="execution_cost", params={"pool": raw["pool"], "notionalUsd": size},
@@ -82,10 +108,11 @@ def run(ctx: ModelContext) -> StudyResult:
         provenance=ctx.provenance, stats=stats,
         payload=LensPayload(lens="table", title="Estimated trade cost", data={
             "columns": ["pool", "method", "amountUsd", "costUsd", "impactPct", "ciLowPct", "ciHighPct", "upperBoundPct"],
-            "rows": [[raw["pool"], curve.method, size, size * point, point * 100,
-                      interval[0] * 100, interval[1] * 100, cap * 100]],
-            "finding": f"A trade of ${size:,.0f} has an estimated execution cost of ${size * point:,.2f} under this pool model.",
-            "trades": curve.trades, "largestTradeUsd": curve.largest_trade, "feeKnown": raw.get("feeKnown", True),
+            "rows": [[raw["pool"], curve.method, size, None if point is None else size * point, impact,
+                      *bounds, cap * 100]],
+            "finding": finding, "unavailableReason": reason, "regressionP": curve.p,
+            "trades": curve.trades, "smallestTradeUsd": curve.smallest_trade, "largestTradeUsd": curve.largest_trade,
+            "feeKnown": raw.get("feeKnown", True),
             "asOf": raw["asOf"], "calibration": raw,
         }),
         method=MethodInfo(model=curve.method, version=VERSION, assumptions=[
@@ -93,6 +120,7 @@ def run(ctx: ModelContext) -> StudyResult:
                 "Constant-product average execution shortfall with fee retained; USD size is measured at spot. "
                 f"Reserve source: {raw.get('reserveSource', 'unknown')}." if curve.slope is None else
                 "Regress side-adjusted consecutive trade price moves on USD size with a HAC lag-3 interval. "
+                "Estimate only within the observed size range and when the lower slope interval is positive. "
                 "Clamp the cost estimate and interval to the full-range reserve scenario. This cap is a modelling "
                 "assumption and actual concentrated-pool fills can exceed it."
             )),

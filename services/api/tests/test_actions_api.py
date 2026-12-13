@@ -7,9 +7,22 @@ from lattice_contracts.models import HypothesisResult, StudyResult
 from lattice_data.recorded_fixtures import make_recorded_coingecko_adapter
 
 from app import actions
+from app import ledger
 from app.main import app
 from app.provider import DataProvider
 from app.studies import get_study_evaluator
+
+
+def test_deployment_factory_places_both_databases_on_the_mounted_volume(tmp_path, monkeypatch):
+    directory = tmp_path / "mount"
+    monkeypatch.setenv("LATTICE_DATA_DIR", str(directory))
+    monkeypatch.setattr(actions, "RESULT_DB", actions.RESULT_DB)
+    monkeypatch.setattr(ledger, "LEDGER_DB", ledger.LEDGER_DB)
+    assert actions.mounted_app() is app
+    assert actions.RESULT_DB == directory / "shared-results.sqlite3"
+    assert TestClient(app).get("/ledger").status_code == 200
+    assert ledger.LEDGER_DB == directory / "research-ledger.sqlite3"
+    assert ledger.LEDGER_DB.is_file()
 
 
 def test_blink_serves_saved_evidence_and_opens_same_result(tmp_path, monkeypatch):

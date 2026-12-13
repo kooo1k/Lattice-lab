@@ -136,11 +136,19 @@ Run `signal_backtest` with `params.pool`, price instrument `y`, and driver
 `x`. Use `y=nvdax_monday_gap` for the weekend strategy. `trainSize`,
 `capitalUsd`, and `positionFraction` are optional. A historical run needs a
 BT-04 calibration recorded before the first held-out entry. Pass that object
-as `historicalCost` and its source array as `costProvenance`. The API rejects
-later pool states rather than applying today's cost to an earlier trade.
+as `historicalCost` and its source array as `costProvenance`. Weekend runs
+use a labelled `fallbackCostBps` scenario (default 10 bp per leg) if a usable
+calibration was unavailable at entry. Dated calibrated runs use the upper
+95% cost endpoint or full-range reserve scenario cap.
 The payload includes the equity path, drawdown, trades, uncertainty, and cost
 sensitivity. Set the top-level `workspaceId` to group variants for deflated
 Sharpe and workspace q-values. `GET /ledger?workspaceId=…` returns the audit log.
+
+Weekly backtests include `payload.data.monteCarlo`. Its 2,000 stationary
+bootstrap paths use a mean block length of three weeks and the held-out net
+weekly returns at 1× costs. `equityFan` includes the initial equity and the
+five requested percentiles per date. `lossProbabilityCi` measures conditional
+simulation uncertainty. `maxDrawdownPct` includes percentiles and sorted draws.
 
 Computed API results carry `params.reproducibilityKey`. Send that value as
 `reproducibilityKey` in `POST /studies/rerun` to retrieve the archived result

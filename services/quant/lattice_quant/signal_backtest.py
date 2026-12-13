@@ -1,6 +1,8 @@
 """Walk-forward long-or-cash signal evaluation with dated execution costs."""
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from arch.bootstrap import StationaryBootstrap
 import numpy as np
 import pandas as pd
 from lattice_contracts.models import Assumption, LensPayload, MethodInfo, Range, Stat, StudyDef, StudyInput, StudyResult
@@ -9,7 +11,7 @@ from statsmodels.stats.proportion import proportion_confint
 
 from lattice_quant.amm import finite
 from lattice_quant.bootstrap import stationary_interval
-from lattice_quant.execution_cost import CostCurve, fit_execution_cost
+from lattice_quant.execution_cost import fit_execution_cost
 from lattice_quant.helpers import positive_integer
 from lattice_quant.registry import Model, ModelContext, register
 from lattice_quant.study_helpers import VERSION
@@ -51,7 +53,7 @@ def walk_forward(frame: pd.DataFrame, train_size: int) -> list[Forecast]:
     return forecasts
 
 
-def _simulate(forecasts: list[Forecast], curve: CostCurve, capital: float, fraction: float,
+def _simulate(forecasts: list[Forecast], cost_rate: Callable[[float], float], capital: float, fraction: float,
               multiple: int) -> tuple[list, list[dict], np.ndarray, float]:
     equity, peak, turnover = capital, capital, 0.
     path = [{"date": forecasts[0].entry.isoformat(), "equity": equity, "drawdownPct": 0.}]
@@ -60,15 +62,16 @@ def _simulate(forecasts: list[Forecast], curve: CostCurve, capital: float, fract
         net = 0.
         if item.predicted > 0 and equity > 0:
             amount = equity * fraction
-            entry_cost = amount * min(1., multiple * curve.quote(amount)[0])
+            entry_cost = amount * min(1., multiple * cost_rate(amount))
             proceeds = (amount - entry_cost) * (1 + item.actual)
-            exit_cost = proceeds * min(1., multiple * curve.quote(proceeds)[0])
+            exit_cost = proceeds * min(1., multiple * cost_rate(proceeds))
             net = proceeds - exit_cost - amount
             turnover += (amount + proceeds) / equity
             trades.append({"entry": item.entry.isoformat(), "exit": item.exit.isoformat(),
                            "signalAt": item.known.isoformat(), "trainingThrough": item.train_through.isoformat(),
                            "forecastPct": item.predicted * 100, "grossReturnPct": item.actual * 100,
-                           "notionalUsd": amount, "entryCostUsd": entry_cost, "exitCostUsd": exit_cost, "pnlUsd": net})
+                           "notionalUsd": amount, "exitNotionalUsd": proceeds, "entryCostUsd": entry_cost,
+                           "exitCostUsd": exit_cost, "pnlUsd": net})
         returns.append(net / equity if equity > 0 else 0.)
         equity = max(0., equity + net)
         peak = max(peak, equity)
@@ -79,6 +82,33 @@ def _simulate(forecasts: list[Forecast], curve: CostCurve, capital: float, fract
 def _sharpe(values: np.ndarray) -> float:
     mean, spread = float(values.mean()), float(values.std(ddof=1))
     return mean / spread if spread > 0 else 0. if mean == 0 else float("nan")
+
+
+def weekly_monte_carlo(returns: np.ndarray, dates: Sequence[str], capital: float) -> dict:
+    """Bootstrap net weekly strategy returns, including weeks spent in cash."""
+    if len(returns) < 3 or len(dates) != len(returns) + 1:
+        raise ValueError("Monte Carlo requires at least three weekly returns and an initial equity date")
+    paths, block, seed = 2000, 3, 25
+    bootstrap = StationaryBootstrap(block, returns, seed=seed)
+    sampled = np.stack([draw[0][0] for draw in bootstrap.bootstrap(paths)])
+    values = np.column_stack((np.full(paths, capital), capital * np.cumprod(1 + sampled, axis=1)))
+    losses = int(np.count_nonzero(values[:, -1] < capital))
+    loss_ci = proportion_confint(losses, paths, method="wilson")
+    drawdown = 100 * (1 - values / np.maximum.accumulate(values, axis=1))
+    worst = drawdown.max(axis=1)
+    percentiles = [5, 25, 50, 75, 95]
+    names = ["p05", "p25", "median", "p75", "p95"]
+    equity_fan = np.percentile(values, percentiles, axis=0).T
+    return {
+        "paths": paths, "blockLengthWeeks": block, "seed": seed, "horizonWeeks": len(returns),
+        "equityFan": [{"date": date, **dict(zip(names, row.tolist(), strict=True))}
+                      for date, row in zip(dates, equity_fan, strict=True)],
+        "lossProbability": losses / paths, "lossProbabilityCi": [float(x) for x in loss_ci],
+        "maxDrawdownPct": {**dict(zip(names, np.percentile(worst, percentiles).tolist(), strict=True)),
+                           "samples": np.sort(worst).tolist()},
+        "detail": "Stationary block bootstrap of held-out net weekly returns at 1× costs. The 95% Wilson interval "
+                  "measures simulation uncertainty conditional on those returns and the specified cost model.",
+    }
 
 
 def deflated_sharpe(sharpe: float, n: int, skewness: float, excess_kurtosis: float, variants: int) -> float | None:
@@ -120,23 +150,48 @@ def run(ctx: ModelContext) -> StudyResult:
     forecasts = walk_forward(frame, train)
     if len(forecasts) < 6:
         raise ValueError("insufficient_data: backtest needs at least six out-of-sample observations after training")
-    raw = ctx.params["executionCost"]
+    weekly = ctx.params.get("cadence") == "weekly"
+    raw = ctx.params.get("executionCost") or {}
     cost_time = pd.Timestamp(raw.get("asOf"))
-    if pd.isna(cost_time) or cost_time.tz is None or cost_time >= forecasts[0].entry:
+    dated = not pd.isna(cost_time) and cost_time.tz is not None and cost_time < forecasts[0].entry
+    fallback_reason = None
+    if not dated and not weekly:
         raise ValueError("Look-ahead: pool costs must be observed before the first held-out trade entry")
-    if not raw.get("feeKnown", True):
+    if not raw.get("feeKnown", True) and not weekly:
         raise ValueError("Backtest requires a pool calibration with a known fee")
-    curve = fit_execution_cost(raw)
+    curve = None
+    if dated and raw.get("feeKnown", True):
+        try:
+            curve = fit_execution_cost(raw)
+        except ValueError as exc:
+            if not weekly or not str(exc).startswith("insufficient_data:"):
+                raise
+            fallback_reason = str(exc).removeprefix("insufficient_data: ")
+    fixed_bps = None
+    if curve is None:
+        fallback_reason = fallback_reason or ("No pool calibration was available before the first held-out entry."
+                                             if not dated else "The earlier pool calibration has no known fee.")
+        fixed_bps = finite(ctx.params.get("fallbackCostBps", 10), "fallbackCostBps", positive=True)
+        if fixed_bps >= 10_000:
+            raise ValueError("fallbackCostBps must be below 10000")
+        cost_basis = f"Fixed scenario of {fixed_bps:g} bp per leg. {fallback_reason}"
+        def cost_rate(_: float) -> float:
+            return fixed_bps / 10_000
+    else:
+        cost_rate = curve.conservative_rate
+        cost_basis = "Upper end of the 95% cost interval, or the full-range reserve scenario cap when unavailable."
     capital = finite(ctx.params.get("capitalUsd", 10000), "capitalUsd", positive=True)
     fraction = finite(ctx.params.get("positionFraction", 1), "positionFraction", positive=True)
     if fraction > 1:
         raise ValueError("positionFraction must be at most 1")
-    weekly = ctx.params.get("cadence") == "weekly"
     annual = np.sqrt(52 if weekly else 365)
-    simulations = [_simulate(forecasts, curve, capital, fraction, m) for m in (0, 1, 2)]
+    simulations = [_simulate(forecasts, cost_rate, capital, fraction, m) for m in (0, 1, 2)]
     path, trades, returns, turnover = simulations[1]
     total_return = 100 * (path[-1]["equity"] / capital - 1)
-    stats = [Stat(name="Total return after costs (%)", value=total_return),
+    block_size = 3 if weekly else 5
+    return_ci = stationary_interval(returns, lambda r: 100 * (np.prod(1 + r) - 1),
+                                    block_size=block_size, reps=399).ci
+    stats = [Stat(name="Total return after costs (%)", value=total_return, ci=return_ci),
              Stat(name="Maximum drawdown (%)", value=-min(row["drawdownPct"] for row in path)),
              Stat(name="Turnover (times equity)", value=turnover)]
     sharpe = _sharpe(returns)
@@ -145,7 +200,7 @@ def run(ctx: ModelContext) -> StudyResult:
         moments = {"sharpe": sharpe, "n": len(returns), "skewness": float(skew(returns)),
                    "excess_kurtosis": float(kurtosis(returns))}
         try:
-            ci = stationary_interval(returns, _sharpe, block_size=3 if weekly else 5, reps=399).ci
+            ci = stationary_interval(returns, _sharpe, block_size=block_size, reps=399).ci
             sharpe_ci = tuple(float(annual * bound) for bound in ci)
         except ValueError:
             pass  # A degenerate resample leaves the interval unavailable.
@@ -157,29 +212,34 @@ def run(ctx: ModelContext) -> StudyResult:
         stats.append(Stat(name="Profitable trade rate", value=hit_rate, ci=hit_ci))
     sensitivity = [{"costMultiplier": i, "totalReturnPct": 100 * (scenario[0][-1]["equity"] / capital - 1)}
                    for i, scenario in enumerate(simulations)]
-    cost_coverage = (curve.slope is None or (curve.slope_ci[0] > 0 and all(
-        trade["notionalUsd"] * max(1., 1 + trade["grossReturnPct"] / 100) <= curve.largest_trade for trade in trades)))
+    cost_coverage = curve is not None and all(curve.unavailable_reason(trade[key]) is None
+                        for trade in trades for key in ("notionalUsd", "exitNotionalUsd"))
     result = StudyResult(
         study_id="signal_backtest", params={"trainSize": train, "capitalUsd": capital, "positionFraction": fraction},
         range=Range(from_=ctx.range_from, to=ctx.range_to), stats=stats, provenance=ctx.provenance,
         payload=LensPayload(lens="table", title="Walk-forward strategy results", data={
             "columns": ["costMultiplier", "totalReturnPct"], "rows": [[x["costMultiplier"], x["totalReturnPct"]] for x in sensitivity],
             "equity": path, "drawdown": [{"date": row["date"], "value": row["drawdownPct"]} for row in path], "trades": trades,
-            "totalReturnPct": total_return, "sharpe": float(annual * sharpe) if moments else None, "sharpeCi": sharpe_ci,
+            "totalReturnPct": total_return, "totalReturnCi": return_ci,
+            "sharpe": float(annual * sharpe) if moments else None, "sharpeCi": sharpe_ci,
             "sharpeMoments": moments, "hitRate": hit_rate, "hitRateCi": hit_ci, "turnover": turnover, "sensitivity": sensitivity,
-            "heldOut": len(forecasts), "costCoverage": cost_coverage, "pool": raw["pool"], "costAsOf": raw["asOf"],
-            "costMethod": curve.method,
+            "heldOut": len(forecasts), "sampleSize": len(frame), "costCoverage": cost_coverage,
+            "pool": raw.get("pool", ctx.params.get("pool")), "costAsOf": raw.get("asOf") if curve else None,
+            "costMethod": curve.method if curve else "Fixed cost scenario", "costBasis": cost_basis,
+            "fixedCostBps": fixed_bps, "costFallbackReason": fallback_reason,
         }),
         method=MethodInfo(model="Expanding one-signal regression and dated pool costs", version=VERSION, assumptions=[
             Assumption(name="Point-in-time execution", ok=True, detail="Train only on exits strictly before entry. "
                        "Enter long for a positive held-out forecast, close at the stated exit and otherwise stay in cash."),
-            Assumption(name="Cost calibration", ok=cost_coverage, detail="Charge size-dependent costs at entry and exit. "
-                       "Fixed historical calibration is a scenario; depth may vary later."),
+            Assumption(name="Cost calibration", ok=cost_coverage, detail=cost_basis),
             Assumption(name="Sampling uncertainty", ok=sharpe_ci is not None,
-                       detail="Sharpe uses a stationary block bootstrap; trade hit rate uses a 95% Wilson interval. "
+                       detail=f"Return and Sharpe intervals use a stationary bootstrap with block length {block_size}; "
+                       "trade hit rate uses a 95% Wilson interval. "
                        "Deflated Sharpe uses the ledger trial count, independent trials and a null Sharpe standard error."),
         ]),
     )
+    if weekly:
+        result.payload.data["monteCarlo"] = weekly_monte_carlo(returns, [row["date"] for row in path], capital)
     apply_deflation(result, 1)
     return result
 
