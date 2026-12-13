@@ -35,6 +35,7 @@ from lattice_data.recorded_fixtures import (
     format_shift_offset,
     recorded_pool_trade_shift_seconds,
 )
+from lattice_data.solana_fees import DEFAULT_XSTOCK_POOLS
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import Model, ModelContext, catalogue
 from lattice_quant.registry import get as get_registered_model
@@ -366,11 +367,21 @@ class StudyEvaluator:
             return pending.result().model_copy(deep=True)
 
         try:
+            bt_fee_quote = None
+            eval_params = resolved_params
+            if study_id == "signal_backtest":
+                bt_pool = str(resolved_params.get("pool") or "").strip()
+                if bt_pool and "feeBps" not in resolved_params and resolved_params.get("historicalCost") is None:
+                    bt_fee_quote = provider.resolve_pool_fee(bt_pool)
+                    if bt_fee_quote.fee_known and bt_fee_quote.fee_bps is not None:
+                        eval_params = {**resolved_params, "feeBps": bt_fee_quote.fee_bps}
             ctx = self._build_context(
-                provider, model=model, params=resolved_params, start_dt=start_dt, end_dt=end_dt,
+                provider, model=model, params=eval_params, start_dt=start_dt, end_dt=end_dt,
                 range_from_iso=range_from_iso, range_to_iso=range_to_iso,
             )
             result = self._run_model(model, ctx)
+            if bt_fee_quote is not None and bt_fee_quote.fee_known and bt_fee_quote.provenance is not None:
+                result.provenance.append(bt_fee_quote.provenance)
             result.params["parameterHash"] = digest(resolved_params)
         except BaseException as exc:
             if pending is not None:
@@ -487,6 +498,19 @@ class StudyEvaluator:
                 raise ApiError(400, "invalid_params", "terms must be a JSON list") from exc
         if model.definition.id in _WEEKEND_HOURLY_STUDY_IDS and not resolved.get("asset"):
             resolved["asset"] = resolved.get("x") or resolved.get("y") or "nvdax"
+        if model.definition.id == "signal_backtest" and not str(resolved.get("pool") or "").strip():
+            y_val = str(resolved.get("y") or "").strip().lower()
+            if y_val.endswith("_monday_gap"):
+                asset_key = y_val.removesuffix("_monday_gap")
+                pool_meta = DEFAULT_XSTOCK_POOLS.get(asset_key)
+                if pool_meta is not None:
+                    resolved["pool"] = pool_meta["address"]
+                else:
+                    raise ApiError(
+                        422,
+                        "no_onchain_pool",
+                        f"Asset {asset_key!r} has no on-chain pool available for execution-cost calibration.",
+                    )
         for inp in model.definition.inputs:
             if inp.name not in resolved or resolved[inp.name] is None or resolved[inp.name] == "":
                 if inp.default is not None:

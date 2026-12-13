@@ -23,6 +23,7 @@ Domain errors use `{ error: { code, message } }`. Insufficient data returns 422;
 | GET | `/onchain/screen` | Pool screen | Built |
 | GET | `/weekend/assets` | Tokenized stocks with weekend counts, liquidity checks, and eligibility | Built |
 | GET | `/derivatives/snapshot` | Point-in-time perpetual derivatives snapshot (BTC, ETH, SOL funding rate, open interest, basis across top venues) | Built |
+| GET | `/weekend/assets` | Tokenized stocks with weekend count, liquidity check, pool/fee metadata, and eligibility | Built |
 | GET | `/sources` | Checked-in source-status fixture in live and fixture modes; snapshot age and capture time in snapshot mode | Built |
 | GET | `/sources/calls` | Recent CoinGecko and FRED requests and their consumers, optionally filtered by `screen`; snapshot replay is labelled | Built |
 | POST | `/auth/solana` | Verify an ed25519-signed message; session token | Built |
@@ -127,3 +128,17 @@ If the fee is unknown the backtest returns 422 without a costed result.
 `GET /derivatives/snapshot` (optional `topVenues` cap on excluded display rows, default all rows) reads CoinGecko `/derivatives?include_tickers=unexpired` and returns a point-in-time snapshot (`snapshot: true`, `snapshotKind: "point_in_time"`, `label`, `aggregationMethod: "open_interest_weighted"`, `aggregationDetail`, `majorVenues`, `fundingRateUnit: "percent_per_8h"`, `fetchedAt`, `provenance`) with no history or statistical inference. `assets[]` reports `BTC`, `ETH`, and `SOL` perpetual contracts:
 - **Units**: `fundingRate` is normalized to **percent per 8 hours** (`percent_per_8h`) consistently across all assets and venues. Each venue row carries `fundingIntervalHours` (8h for Binance, OKX, Bybit, Deribit, Bitget; 1h for Hyperliquid, scaled 8× with `rawFundingRate` and `fundingIntervalNote`).
 - **Aggregation & venues**: `openInterestUsd` (sum), `fundingRate` and `basis` (open-interest-weighted averages) are aggregated exclusively across `majorVenues` (`Binance`, `OKX`, `Bybit`, `Deribit`, `CME` where present, `Bitget`, `Hyperliquid`), listed in `venuesUsed`. All other venues appear only in `venues[]` with `includedInAggregate: false` and `exclusionReason`, and are listed in `excludedVenues`. Cached at startup and included in the demo snapshot.
+
+## Weekend assets
+
+`GET /weekend/assets` lists every tokenized stock in the instrument universe with its weekend-gap eligibility (`minWeekends`, `strongVerdictMinWeekends`, `minActiveWeekendRatio`, `asOf`, `eligibleCount`, `assets[]`). Each entry in `assets[]` returns `asset`, `symbol`, `name`, `underlying`, `poolAddress`, `poolLabel`, `feeBps`, `feeKnown`, `poolUnavailableReason` (`"no on-chain pool"` when no usable Solana pool exists), `weekendCount`, `activeWeekendCount`, `activeWeekendRatio`, `medianAbsWeekendMovePct`, `liquidityCheck` (`{passed, activeWeekends, totalWeekends, minActiveRatio, medianAbsWeekendMovePct}`), `eligible`, `strongVerdictReady`, `ineligibleReason`, and `provenance`.
+
+
+## Event calendar (MO-01)
+
+`GET /events` (optional query params `types` comma-separated from `cpi,fomc,payrolls`, `from`, `to`) returns US macro release events (`cpi`, `fomc`, `payrolls`) for event studies across full data history plus scheduled upcoming dates. Response shape: `asOf`, `types`, `counts`, `total`, `dateRange` (`{from, to}`), `events[]` (`id`, `type`, `name`, `date`, `timestamp` in UTC, `releaseTimeEt`, `scheduled`, `source`), and `provenance[]`. Release minutes follow official schedules with `America/New_York` DST: `08:30 ET` (`13:30Z` EST / `12:30Z` EDT) for CPI and nonfarm payrolls, and `14:00 ET` (`19:00Z` EST / `18:00Z` EDT) for FOMC decisions.
+
+
+## Copy as Python (QE-31)
+
+`GET /studies/code/{reproducibilityKey}` (optional `?format=text` for `text/x-python`) returns `{reproducibilityKey, studyId, filename, language, code}` containing a self-contained Python script that reproduces the archived ledger run from public CoinGecko and FRED APIs using the user's own environment variables (`COINGECKO_API_KEY`, `FRED_API_KEY`), with expected output values embedded as comments and zero embedded keys or Lattice data. Returns `404 unknown_reproducibility_key` when no archived run matches.

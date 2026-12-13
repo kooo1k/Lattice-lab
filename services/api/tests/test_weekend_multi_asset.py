@@ -24,9 +24,19 @@ def test_weekend_assets_endpoint_lists_eligible_and_ineligible_tokenized_stocks(
     assert body["eligibleCount"] >= 4
 
     by_id = {row["asset"]: row for row in body["assets"]}
-    for asset, underlying in (("nvdax", "NVDA"), ("tslax", "TSLA"), ("aaplx", "AAPL"), ("spyx", "SPY")):
+    expected_pools = {
+        "nvdax": ("NVDA", "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6", 10.0),
+        "tslax": ("TSLA", "8aDaBQkTrS6HVMjyc6EZebgdiaXhLYGriDWKWWp1NpFF", 10.0),
+        "aaplx": ("AAPL", "CKwJZwm7oj3nu4653N1EpDrqXbXAYXoPFiPeEnLouF8y", 25.0),
+        "spyx": ("SPY", "6truu3rZuiB9rKQg4VYC3Dt3QwV7DgwGqXrYUcrvnDDE", 10.0),
+    }
+    for asset, (underlying, pool_addr, fee_bps) in expected_pools.items():
         row = by_id[asset]
         assert row["underlying"] == underlying
+        assert row["poolAddress"] == pool_addr
+        assert row["feeKnown"] is True
+        assert row["feeBps"] == fee_bps
+        assert row["poolUnavailableReason"] is None
         assert row["eligible"] is True
         assert row["strongVerdictReady"] is True
         assert row["weekendCount"] >= 30
@@ -35,11 +45,13 @@ def test_weekend_assets_endpoint_lists_eligible_and_ineligible_tokenized_stocks(
         assert row["ineligibleReason"] is None
         assert row["provenance"]["source"] == "coingecko"
 
-    # Uncaptured tokenized stocks (e.g. msftx, qqqx) are marked ineligible with a concrete reason
+    # Uncaptured tokenized stocks (e.g. msftx, qqqx) are marked ineligible with a concrete reason and no on-chain pool
     for missing_asset in ("msftx", "qqqx"):
         if missing_asset in by_id:
             row = by_id[missing_asset]
             assert row["eligible"] is False
+            assert row["poolAddress"] is None
+            assert row["poolUnavailableReason"] == "no on-chain pool"
             assert isinstance(row["ineligibleReason"], str) and row["ineligibleReason"]
 
 
@@ -105,22 +117,53 @@ def test_weekend_model_fit_and_backtest_accept_non_nvdax_assets(monkeypatch):
         assert res.status_code == 200, f"model_fit {asset}: {res.text}"
         assert res.json()["payload"]["kind"] == "model"
 
-    # signal_backtest with a non-NVDAx tokenized stock (fixed cost scenario when no pool is supplied)
-    bt = client.post(
+    # execution_cost and signal_backtest with real Solana pools + on-chain fees for TSLAx, AAPLx, SPYx
+    xstock_pools = [
+        ("tslax", "8aDaBQkTrS6HVMjyc6EZebgdiaXhLYGriDWKWWp1NpFF", 10.0),
+        ("aaplx", "CKwJZwm7oj3nu4653N1EpDrqXbXAYXoPFiPeEnLouF8y", 25.0),
+        ("spyx", "6truu3rZuiB9rKQg4VYC3Dt3QwV7DgwGqXrYUcrvnDDE", 10.0),
+    ]
+    for asset, pool_addr, expected_fee in xstock_pools:
+        ec = client.post(
+            "/studies/run",
+            json={
+                "studyId": "execution_cost",
+                "params": {"pool": pool_addr, "notionalUsd": 1000},
+                "range": {"from": "2026-11-11T00:00:00Z", "to": "2026-12-11T00:00:00Z"},
+            },
+        )
+        assert ec.status_code == 200, f"execution_cost {asset}: {ec.text}"
+        ec_data = ec.json()["payload"]["data"]
+        assert ec_data["feeKnown"] is True
+        assert ec_data["feeBps"] == expected_fee
+        assert ec_data["trades"] >= 21
+
+        bt = client.post(
+            "/studies/run",
+            json={
+                "studyId": "signal_backtest",
+                "workspaceId": "weekend",
+                "params": {"y": f"{asset}_monday_gap", "x": f"{asset}_weekend_move"},
+                "range": {"from": "2025-06-01T00:00:00Z", "to": "2026-12-11T00:00:00Z"},
+            },
+        )
+        assert bt.status_code == 200, f"signal_backtest {asset}: {bt.text}"
+        bt_body = bt.json()
+        assert bt_body["verdict"] in ("significant", "not_significant", "inconclusive", "conditional")
+        assert any(p["source"] == "solana" for p in bt_body["provenance"])
+
+    # Asset with no usable on-chain pool returns a clear "no on-chain pool" reason
+    no_pool = client.post(
         "/studies/run",
         json={
             "studyId": "signal_backtest",
-            "workspaceId": "weekend",
-            "params": {
-                "y": "tslax_monday_gap",
-                "x": "tslax_weekend_move",
-                "pool": "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6",
-            },
+            "params": {"y": "msftx_monday_gap", "x": "msftx_weekend_move"},
             "range": {"from": "2025-06-01T00:00:00Z", "to": "2026-12-11T00:00:00Z"},
         },
     )
-    # Note: backtest_inputs validates pool mint matches the traded asset's Solana mint (400 if mismatched)
-    assert bt.status_code in (200, 400)
+    assert no_pool.status_code == 422
+    assert no_pool.json()["error"]["code"] == "no_onchain_pool"
+    assert "no on-chain pool" in no_pool.json()["error"]["message"].lower()
 
 
 def test_snapshot_replays_all_four_weekend_assets_without_network(tmp_path, monkeypatch):

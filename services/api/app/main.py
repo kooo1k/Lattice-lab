@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from lattice_contracts.models import StudyResult
 
 from app.provider import ApiError, get_provider, is_fixture_mode, is_snapshot_mode
@@ -27,6 +27,7 @@ from app.demo import demo_requests, warm_demo
 from app.hypotheses import router as hypotheses_router
 from app.ledger import record_results, router as ledger_router, workspace_id
 from app.refresh import refresh_interval_seconds, run_refresh_loop, should_enable_refresh
+from app.reproduce_python import generate_reproduction_script
 from app.security import (
     RATE_LIMITER,
     client_ip,
@@ -286,6 +287,22 @@ def run_batch(body: dict[str, Any]):
     return [result.model_dump(by_alias=True, mode="json") for result, _ in runs]
 
 
+@app.get("/studies/code/{reproducibility_key}")
+def study_reproduction_code(
+    reproducibility_key: str,
+    format: str = Query(default="json"),
+):
+    """Return a self-contained Python script reproducing an archived ledger run (QE-31)."""
+    payload = generate_reproduction_script(reproducibility_key)
+    if format.strip().lower() == "text":
+        return PlainTextResponse(
+            payload["code"],
+            media_type="text/x-python",
+            headers={"Content-Disposition": f'inline; filename="{payload["filename"]}"'},
+        )
+    return payload
+
+
 @app.get("/portfolio/{wallet}")
 def portfolio(wallet: str):
     with source_feed("workstation", "Portfolio holdings"):
@@ -354,6 +371,22 @@ def weekend_assets():
     with source_feed("workstation", "Weekend eligible assets"):
         provider = get_provider()
         payload = provider.get_weekend_assets()
+    tags = provider.snapshot_tags()
+    if tags:
+        payload.update(tags)
+    return payload
+
+
+@app.get("/events")
+def events(
+    types: str | None = Query(default=None),
+    from_raw: str | None = Query(default=None, alias="from"),
+    to_raw: str | None = Query(default=None, alias="to"),
+):
+    """US macro release calendar (CPI, FOMC decisions, nonfarm payrolls) with exact UTC timestamps."""
+    with source_feed("workstation", "Macro event calendar"):
+        provider = get_provider()
+        payload = provider.get_events(types_raw=types, from_raw=from_raw, to_raw=to_raw)
     tags = provider.snapshot_tags()
     if tags:
         payload.update(tags)

@@ -1,0 +1,103 @@
+{
+  "data": {
+    "id": "solana_CKwJZwm7oj3nu4653N1EpDrqXbXAYXoPFiPeEnLouF8y",
+    "type": "pool",
+    "attributes": {
+      "base_token_price_usd": "342.57236053235597691207700106949309075226624",
+      "base_token_price_native_currency": "5.94536692154368",
+      "quote_token_price_usd": "1.00458360661321315869076352321157837049779416",
+      "quote_token_price_native_currency": "0.0173841539625",
+      "base_token_price_quote_token": "341.9992099914",
+      "quote_token_price_base_token": "0.002923983362",
+      "address": "CKwJZwm7oj3nu4653N1EpDrqXbXAYXoPFiPeEnLouF8y",
+      "name": "AAPLx / USDC",
+      "pool_name": "AAPLx / USDC",
+      "pool_fee_percentage": null,
+      "pool_created_at": "2025-06-27T14:22:00Z",
+      "fdv_usd": "52673971.3658085",
+      "market_cap_usd": "12301542.9495736",
+      "price_change_percentage": {
+        "m5": "0",
+        "m15": "0",
+        "m30": "0",
+        "h1": "0",
+        "h6": "0.561",
+        "h24": "0.055"
+      },
+      "transactions": {
+        "m5": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "m15": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "m30": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "h1": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "h6": {
+          "buys": 0,
+          "sells": 5,
+          "buyers": 0,
+          "sellers": 5,
+          "unique_traders": 5
+        },
+        "h24": {
+          "buys": 82,
+          "sells": 59,
+          "buyers": 39,
+          "sellers": 50,
+          "unique_traders": 53
+        }
+      },
+      "volume_usd": {
+        "m5": "0.0",
+        "m15": "0.0",
+        "m30": "0.0",
+        "h1": "0.0",
+        "h6": "339.1642371695",
+        "h24": "7781.2771043144"
+      },
+      "reserve_in_usd": "287143.8732",
+      "locked_liquidity_percentage": null
+    },
+    "relationships": {
+      "base_token": {
+        "data": {
+          "id": "solana_XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp",
+          "type": "token"
+        }
+      },
+      "quote_token": {
+        "data": {
+          "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "type": "token"
+        }
+      },
+      "dex": {
+        "data": {
+          "id": "raydium-clmm",
+          "type": "dex"
+        }
+      }
+    }
+  }
+}

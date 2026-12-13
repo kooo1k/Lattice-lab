@@ -26,9 +26,36 @@ ORCA_WHIRLPOOL_PROGRAM = "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
 RAYDIUM_CLMM_PROGRAM = "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK"
 DEFAULT_SOLANA_RPC_URL = "https://api.mainnet-beta.solana.com"
 
-# Pools used by the demo Backtest / Execution Cost pages.
+# Primary liquid Solana USDC pools for weekend-study tokenized stocks.
+DEFAULT_XSTOCK_POOLS: dict[str, dict[str, str]] = {
+    "nvdax": {
+        "address": "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6",
+        "label": "NVDAx / USDC · Raydium (CLMM)",
+        "dex": "raydium-clmm",
+    },
+    "tslax": {
+        "address": "8aDaBQkTrS6HVMjyc6EZebgdiaXhLYGriDWKWWp1NpFF",
+        "label": "TSLAx / USDC · Raydium (CLMM)",
+        "dex": "raydium-clmm",
+    },
+    "aaplx": {
+        "address": "CKwJZwm7oj3nu4653N1EpDrqXbXAYXoPFiPeEnLouF8y",
+        "label": "AAPLx / USDC · Raydium (CLMM)",
+        "dex": "raydium-clmm",
+    },
+    "spyx": {
+        "address": "6truu3rZuiB9rKQg4VYC3Dt3QwV7DgwGqXrYUcrvnDDE",
+        "label": "SPYx / USDC · Raydium (CLMM)",
+        "dex": "raydium-clmm",
+    },
+}
+
+# Pools used by the demo Backtest / Execution Cost pages and captured in the demo snapshot.
 DEMO_EXECUTION_POOLS: tuple[str, ...] = (
     "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6",  # NVDAx / USDC (Raydium CLMM)
+    "8aDaBQkTrS6HVMjyc6EZebgdiaXhLYGriDWKWWp1NpFF",  # TSLAx / USDC (Raydium CLMM)
+    "CKwJZwm7oj3nu4653N1EpDrqXbXAYXoPFiPeEnLouF8y",  # AAPLx / USDC (Raydium CLMM)
+    "6truu3rZuiB9rKQg4VYC3Dt3QwV7DgwGqXrYUcrvnDDE",  # SPYx / USDC (Raydium CLMM)
     "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE",  # SOL / USDC (Orca Whirlpool)
 )
 

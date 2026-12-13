@@ -17,6 +17,7 @@ from lattice_data.adapters.coingecko import XSTOCKS_LAUNCH_START, CoinGeckoAdapt
 from lattice_data.adapters.fred import FredAdapter
 from lattice_data.cleaning import CleaningConfig, clean_series
 from lattice_data.coingecko_client import CoinGeckoAPIError, format_iso_utc, load_dotenv
+from lattice_data.event_calendar import VALID_EVENT_TYPES, build_event_calendar
 from lattice_data.fred_client import FredAPIError
 from lattice_data.monday_open import extract_monday_open_windows
 from lattice_data.onchain import build_onchain_screen_study
@@ -26,7 +27,7 @@ from lattice_data.recorded_fixtures import (
     make_recorded_fred_adapter,
     make_recorded_solana_transport,
 )
-from lattice_data.solana_fees import PoolFeeQuote, SolanaRpcClient, fetch_pool_fee
+from lattice_data.solana_fees import DEFAULT_XSTOCK_POOLS, PoolFeeQuote, SolanaRpcClient, fetch_pool_fee
 from lattice_data.storage import SeriesStore
 from app.security import validate_date_range_bounds
 from app.source_calls import SourceCalls
@@ -504,11 +505,30 @@ class DataProvider:
             if inst.asset_class != "tokenized_stock":
                 continue
             underlying = inst.ids.underlying or inst.symbol.rstrip("xX")
+            pool_meta = DEFAULT_XSTOCK_POOLS.get(inst.id)
+            if pool_meta is not None:
+                fee_q = self.resolve_pool_fee(pool_meta["address"])
+                pool_fields: dict[str, object] = {
+                    "poolAddress": pool_meta["address"],
+                    "poolLabel": pool_meta["label"],
+                    "feeBps": fee_q.fee_bps,
+                    "feeKnown": fee_q.fee_known,
+                    "poolUnavailableReason": None,
+                }
+            else:
+                pool_fields = {
+                    "poolAddress": None,
+                    "poolLabel": None,
+                    "feeBps": None,
+                    "feeKnown": False,
+                    "poolUnavailableReason": "no on-chain pool",
+                }
             entry: dict[str, object] = {
                 "asset": inst.id,
                 "symbol": inst.symbol,
                 "name": inst.name,
                 "underlying": underlying,
+                **pool_fields,
             }
             try:
                 series = self.load_or_fetch_series(
@@ -598,6 +618,49 @@ class DataProvider:
         with self._series_cache_lock:
             self._weekend_assets_cache = (now_mono, payload)
         return dict(payload)
+
+    def get_events(
+        self,
+        *,
+        types_raw: str | None = None,
+        from_raw: str | None = None,
+        to_raw: str | None = None,
+    ) -> dict[str, object]:
+        """Return US macro release events (CPI, FOMC, nonfarm payrolls) with UTC timestamps."""
+        selected: set[str] | None = None
+        if types_raw is not None and types_raw.strip():
+            parts = {p.strip().lower() for p in types_raw.split(",") if p.strip()}
+            invalid = sorted(parts - set(VALID_EVENT_TYPES))
+            if invalid:
+                raise ApiError(
+                    400,
+                    "invalid_params",
+                    f"Unknown event type(s): {', '.join(invalid)}; expected one of {', '.join(VALID_EVENT_TYPES)}",
+                )
+            selected = parts
+
+        start_dt = parse_query_timestamp(from_raw, is_end=False)
+        end_dt = parse_query_timestamp(to_raw, is_end=True)
+        if start_dt is not None and end_dt is not None and start_dt > end_dt:
+            raise ApiError(400, "invalid_range", "Range 'from' must be <= 'to'")
+
+        fred_client = None
+        for adapter in self._adapters:
+            if isinstance(adapter, FredAdapter):
+                fred_client = adapter.client
+                break
+        try:
+            return build_event_calendar(
+                fred_client=fred_client,
+                as_of=self.as_of(),
+                sample=self._fixture_mode,
+                types=selected,
+                start=start_dt,
+                end=end_dt,
+            )
+        except FredAPIError as exc:
+            status = 404 if exc.status_code == 404 else 502
+            raise ApiError(status, "upstream_error", str(exc)) from exc
 
 
 _PROVIDERS: dict[bool, DataProvider] = {}
