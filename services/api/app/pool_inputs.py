@@ -82,6 +82,19 @@ def _trades(provider: DataProvider, address: str, base: str, start: pd.Timestamp
 
 def execution_inputs(provider: DataProvider, params: dict[str, Any], start: datetime,
                      end: datetime) -> tuple[dict[str, Any], list[Provenance]]:
+    y = str(params.get("y", ""))
+    try:
+        return _observed_execution_inputs(provider, params, start, end)
+    except ApiError as exc:
+        if not y.endswith("_monday_gap") or exc.status_code not in (404, 422, 502):
+            raise
+        # A weekend backtest can run an explicitly labelled fixed-cost scenario without pool data.
+        inst, _ = provider.resolve_instrument(y.removesuffix("_monday_gap"))
+        return {"pool": _mint(params.get("pool")), "base": inst.ids.solana_mint}, []
+
+
+def _observed_execution_inputs(provider: DataProvider, params: dict[str, Any], start: datetime,
+                               end: datetime) -> tuple[dict[str, Any], list[Provenance]]:
     address = _mint(params.get("pool"))
     data, market = _market_pool(provider, address)
     cutoff = pd.Timestamp(market.as_of)
@@ -134,7 +147,7 @@ def execution_inputs(provider: DataProvider, params: dict[str, Any], start: date
 def build_pool_context(provider: DataProvider, study_id: str, params: dict[str, Any],
                        start: datetime, end: datetime, range_from: str, range_to: str) -> ModelContext:
     if study_id == "execution_cost":
-        data, provenance = execution_inputs(provider, params, start, end)
+        data, provenance = _observed_execution_inputs(provider, params, start, end)
         return ModelContext({}, {"executionCost": data, "notionalUsd": params["notionalUsd"]},
                             range_from, range_to, provenance)
     provenance: list[Provenance] = []

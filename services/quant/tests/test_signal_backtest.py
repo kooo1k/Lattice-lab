@@ -69,6 +69,19 @@ def test_equity_costs_and_uncertainty_match_reference(context):
     with pytest.raises(ValueError, match="Look-ahead: pool costs"):
         get("signal_backtest").run(replace(ctx, params={**ctx.params, "executionCost": future_cost}))
 
+    scenario = get("signal_backtest").run(replace(ctx, params={**ctx.params, "cadence": "weekly",
+                                                                "executionCost": future_cost}))
+    data = scenario.payload.data
+    assert scenario.verdict == "conditional" and data["fixedCostBps"] == 10 and data["costAsOf"] is None
+    assert "before the first held-out entry" in data["costBasis"]
+    first = data["trades"][0]
+    assert first["entryCostUsd"] == pytest.approx(first["notionalUsd"] * 0.001)
+    equity = np.array([row["equity"] for row in data["equity"]])
+    weekly_returns = equity[1:] / equity[:-1] - 1
+    ref = StationaryBootstrap(3, weekly_returns, seed=0).conf_int(
+        lambda r: 100 * (np.prod(1 + r) - 1), reps=399, method="percentile")
+    assert data["totalReturnCi"] == pytest.approx(ref[:, 0])
+
 
 def test_deflated_sharpe_penalizes_the_actual_number_of_trials():
     sr, n, count = 0.2, 70, 15
