@@ -31,7 +31,7 @@ DEFAULT_MAX_BODY_BYTES = 1_048_576  # 1 MiB
 DEFAULT_MAX_RANGE_DAYS = 3650  # ~10 years
 DEFAULT_MAX_TRADE_SIZE_USD = 100_000_000.0  # $100M
 DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 60
-DEFAULT_RATE_LIMIT_STUDIES = 60
+DEFAULT_RATE_LIMIT_STUDIES = 180
 DEFAULT_RATE_LIMIT_SHARE = 30
 DEFAULT_RATE_LIMIT_AUTH = 20
 
@@ -142,12 +142,21 @@ def redact_sensitive(text: str) -> str:
     return cleaned
 
 
+def trust_proxy_enabled() -> bool:
+    """Only trust proxy headers (Fly-Client-IP / X-Forwarded-For) when LATTICE_TRUST_PROXY=1."""
+    return os.getenv("LATTICE_TRUST_PROXY", "0").strip() == "1"
+
+
 def client_ip(request: Request) -> str:
-    forwarded = (request.headers.get("x-forwarded-for") or "").strip()
-    if forwarded:
-        first = forwarded.split(",", 1)[0].strip()
-        if first:
-            return first
+    if trust_proxy_enabled():
+        fly_ip = (request.headers.get("fly-client-ip") or "").strip()
+        if fly_ip:
+            return fly_ip
+        forwarded = (request.headers.get("x-forwarded-for") or "").strip()
+        if forwarded:
+            first = forwarded.split(",", 1)[0].strip()
+            if first:
+                return first
     if request.client and request.client.host:
         return request.client.host
     return "unknown"

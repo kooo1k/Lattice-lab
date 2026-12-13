@@ -12,7 +12,12 @@ from nacl.signing import SigningKey
 from app import actions, snapshot
 from app.main import app
 from app.provider import _PROVIDERS, _snapshot_provider
-from app.security import RATE_LIMITER, parse_allowed_origins, redact_sensitive
+from app.security import (
+    DEFAULT_RATE_LIMIT_STUDIES,
+    RATE_LIMITER,
+    parse_allowed_origins,
+    redact_sensitive,
+)
 from capture_demo_snapshot import capture_snapshot
 
 
@@ -37,6 +42,7 @@ def test_rate_limits_return_429_with_retry_after(monkeypatch):
     monkeypatch.setenv("LATTICE_FIXTURES", "1")
     monkeypatch.delenv("LATTICE_SNAPSHOT", raising=False)
     monkeypatch.setenv("LATTICE_RATE_LIMIT_ENABLED", "1")
+    monkeypatch.setenv("LATTICE_TRUST_PROXY", "1")
     monkeypatch.setenv("LATTICE_RATE_LIMIT_WINDOW_SECONDS", "60")
     monkeypatch.setenv("LATTICE_RATE_LIMIT_STUDIES", "2")
     monkeypatch.setenv("LATTICE_RATE_LIMIT_SHARE", "1")
@@ -44,7 +50,7 @@ def test_rate_limits_return_429_with_retry_after(monkeypatch):
     RATE_LIMITER.clear()
 
     client = TestClient(app)
-    ip_headers = {"X-Forwarded-For": "203.0.113.10"}
+    ip_headers = {"Fly-Client-IP": "203.0.113.10"}
 
     # POST /studies/rerun (studies bucket, limit=2)
     r1 = client.post("/studies/rerun", json={"reproducibilityKey": "missing"}, headers=ip_headers)
@@ -58,18 +64,69 @@ def test_rate_limits_return_429_with_retry_after(monkeypatch):
     assert r3.json()["error"]["requestId"]
 
     # POST /studies/share (share bucket, limit=1)
-    s1 = client.post("/studies/share", json={}, headers={"X-Forwarded-For": "203.0.113.11"})
-    s2 = client.post("/studies/share", json={}, headers={"X-Forwarded-For": "203.0.113.11"})
+    s1 = client.post("/studies/share", json={}, headers={"Fly-Client-IP": "203.0.113.11"})
+    s2 = client.post("/studies/share", json={}, headers={"Fly-Client-IP": "203.0.113.11"})
     assert s1.status_code != 429
     assert s2.status_code == 429
     assert int(s2.headers["Retry-After"]) >= 1
 
     # POST /auth/solana (auth bucket, limit=1)
-    a1 = client.post("/auth/solana", json={}, headers={"X-Forwarded-For": "203.0.113.12"})
-    a2 = client.post("/auth/solana", json={}, headers={"X-Forwarded-For": "203.0.113.12"})
+    a1 = client.post("/auth/solana", json={}, headers={"Fly-Client-IP": "203.0.113.12"})
+    a2 = client.post("/auth/solana", json={}, headers={"Fly-Client-IP": "203.0.113.12"})
     assert a1.status_code != 429
     assert a2.status_code == 429
     assert int(a2.headers["Retry-After"]) >= 1
+
+
+def test_rate_limiter_trust_proxy_flag_and_fly_client_ip(monkeypatch):
+    monkeypatch.setenv("LATTICE_FIXTURES", "1")
+    monkeypatch.delenv("LATTICE_SNAPSHOT", raising=False)
+    monkeypatch.setenv("LATTICE_RATE_LIMIT_ENABLED", "1")
+    monkeypatch.setenv("LATTICE_RATE_LIMIT_WINDOW_SECONDS", "60")
+    monkeypatch.setenv("LATTICE_RATE_LIMIT_STUDIES", "1")
+
+    # Default studies limit leaves generous headroom for browsing all 4 workspaces twice in 1 minute (46 calls).
+    assert DEFAULT_RATE_LIMIT_STUDIES >= 120
+
+    client = TestClient(app)
+
+    # 1. With LATTICE_TRUST_PROXY unset/0, X-Forwarded-For and Fly-Client-IP are ignored (socket IP only).
+    monkeypatch.delenv("LATTICE_TRUST_PROXY", raising=False)
+    RATE_LIMITER.clear()
+    first = client.post(
+        "/studies/rerun",
+        json={"reproducibilityKey": "missing"},
+        headers={"X-Forwarded-For": "198.51.100.1", "Fly-Client-IP": "198.51.100.1"},
+    )
+    spoofed = client.post(
+        "/studies/rerun",
+        json={"reproducibilityKey": "missing"},
+        headers={"X-Forwarded-For": "198.51.100.2", "Fly-Client-IP": "198.51.100.2"},
+    )
+    assert first.status_code != 429
+    assert spoofed.status_code == 429
+
+    # 2. With LATTICE_TRUST_PROXY=1, Fly-Client-IP identifies clients and overrides spoofed X-Forwarded-For.
+    monkeypatch.setenv("LATTICE_TRUST_PROXY", "1")
+    RATE_LIMITER.clear()
+    c1_a = client.post(
+        "/studies/rerun",
+        json={"reproducibilityKey": "missing"},
+        headers={"Fly-Client-IP": "203.0.113.50", "X-Forwarded-For": "198.51.100.10"},
+    )
+    c1_b = client.post(
+        "/studies/rerun",
+        json={"reproducibilityKey": "missing"},
+        headers={"Fly-Client-IP": "203.0.113.50", "X-Forwarded-For": "198.51.100.99"},
+    )
+    c2_a = client.post(
+        "/studies/rerun",
+        json={"reproducibilityKey": "missing"},
+        headers={"Fly-Client-IP": "203.0.113.51", "X-Forwarded-For": "198.51.100.10"},
+    )
+    assert c1_a.status_code != 429
+    assert c1_b.status_code == 429  # Same Fly-Client-IP despite different X-Forwarded-For
+    assert c2_a.status_code != 429  # Distinct Fly-Client-IP gets its own bucket
 
 
 def test_input_validation_bounds(monkeypatch):

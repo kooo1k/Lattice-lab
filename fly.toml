@@ -7,6 +7,7 @@ app = "lattice-api"
   LATTICE_FIXTURES = "0"
   LATTICE_DATA_DIR = "/data"
   LATTICE_SNAPSHOT_PATH = "/data/demo-snapshot.json.gz"
+  LATTICE_TRUST_PROXY = "1"
   OPENBLAS_NUM_THREADS = "1"
 
 [mounts]
