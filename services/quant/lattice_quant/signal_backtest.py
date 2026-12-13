@@ -75,9 +75,11 @@ def _simulate(forecasts: list[Forecast], cost_rate: Callable[[float], float], ca
             trades.append({"entry": item.entry.isoformat(), "exit": item.exit.isoformat(),
                            "signalAt": item.known.isoformat(), "trainingThrough": item.train_through.isoformat(),
                            "forecastPct": item.predicted * 100, "grossReturnPct": item.actual * 100,
+                           "accountSizeUsd": equity, "accountSharePct": 100 * amount / equity,
                            "notionalUsd": amount, "exitNotionalUsd": proceeds, "entryCostUsd": entry_cost,
                            "exitCostUsd": exit_cost, "entryImpactBps": max(0., entry_rate - fee) * 10_000,
-                           "exitImpactBps": max(0., exit_rate - fee) * 10_000, "pnlUsd": net})
+                           "exitImpactBps": max(0., exit_rate - fee) * 10_000, "pnlUsd": net,
+                           "pnlPerDollarTraded": net / amount if amount else None})
         returns.append(net / equity if equity > 0 else 0.)
         equity = max(0., equity + net)
         peak = max(peak, equity)
@@ -168,6 +170,17 @@ def deflated_sharpe(sharpe: float, n: int, skewness: float, excess_kurtosis: flo
 
 MIN_HELD_OUT = 30
 MIN_ROUND_TRIPS = 20
+COST_DRIVEN_FINDING = "no edge before costs; the loss comes from trading costs"
+
+
+def _cost_driven(gross_ci: tuple, net_ci: tuple) -> bool:
+    return bool(gross_ci[0] <= 0 <= gross_ci[1] and net_ci[1] < 0)
+
+
+def _per_dollar(trades: list[dict]) -> dict:
+    traded = sum(trade["notionalUsd"] for trade in trades)
+    pnl = sum(trade["pnlUsd"] for trade in trades)
+    return {"entryNotionalTradedUsd": traded, "pnlPerDollarTraded": pnl / traded if traded else None}
 
 
 def _verdict(gross: tuple[float, float], net: tuple[float, float], sharpe: tuple[float, float] | None,
@@ -176,11 +189,10 @@ def _verdict(gross: tuple[float, float], net: tuple[float, float], sharpe: tuple
         return "conditional", None, f"too few held-out periods for a firm verdict (n = {held_out})"
     if gross[0] > 0 and net[1] < 0:
         return "conditional", None, "edge before costs; significantly loses after costs"
-    if gross[0] <= 0 <= gross[1] and net[1] < 0:
-        finding = "no edge before costs; the loss comes mainly from trading costs"
+    if _cost_driven(gross, net):
         if sharpe is not None and sharpe[1] < 0:
-            return "significant", "negative", finding
-        return "not_significant", None, finding
+            return "significant", "negative", COST_DRIVEN_FINDING
+        return "not_significant", None, COST_DRIVEN_FINDING
     if net[0] <= 0 <= net[1] or (sharpe is not None and sharpe[0] <= 0 <= sharpe[1]):
         if gross[0] > 0:
             return "conditional", None, "edge before costs; not distinguishable from zero after costs"
@@ -208,14 +220,15 @@ def _range_verdict(lower: dict, upper: dict, held_out: int) -> tuple[str, str | 
 
 
 def _cost_level(gross_ci: tuple, total: float, return_ci: tuple, sharpe: float | None, sharpe_ci: tuple | None,
-                trades: list[dict], held_out: int, cost_bps: float) -> dict:
+                trades: list[dict], held_out: int, cost_bps: float, exposure: dict) -> dict:
     verdict, direction, finding = _verdict(gross_ci, return_ci, sharpe_ci, held_out=held_out, round_trips=len(trades))
     wins = sum(trade["pnlUsd"] > 0 for trade in trades)
     return {"referenceCostBps": cost_bps, "totalReturnPct": total, "totalReturnCi": return_ci,
             "sharpe": sharpe, "sharpeCi": sharpe_ci, "roundTrips": len(trades),
             "hitRate": wins / len(trades) if trades else None,
             "hitRateCi": [float(x) for x in proportion_confint(wins, len(trades), method="wilson")] if trades else None,
-            "verdict": verdict, "direction": direction, "finding": finding}
+            "verdict": verdict, "direction": direction, "finding": finding, "exposure": exposure,
+            "costDriven": finding == COST_DRIVEN_FINDING, **_per_dollar(trades)}
 
 
 def apply_deflation(result: StudyResult, variants: int) -> None:
@@ -234,7 +247,13 @@ def apply_deflation(result: StudyResult, variants: int) -> None:
     held_out, round_trips = data["heldOut"], len(data["trades"])
     cost_range = data["costRange"]
     result.verdict, data["direction"], data["finding"] = _range_verdict(cost_range["lower"], cost_range["upper"], held_out)
-    cost_range.update(verdict=result.verdict, direction=data["direction"], finding=data["finding"])
+    levels = cost_range["lower"], cost_range["upper"]
+    data["costDriven"] = (min(level["roundTrips"] for level in levels) >= MIN_ROUND_TRIPS
+                          and any(level["costDriven"] for level in levels))
+    if data["costDriven"]:
+        data["finding"] = COST_DRIVEN_FINDING
+    cost_range.update(verdict=result.verdict, direction=data["direction"], finding=data["finding"],
+                      costDriven=data["costDriven"])
     negative = data["direction"] == "negative" or (gross_ci[0] > 0 and net_ci[1] < 0)
     checks = [check("Return before costs, low end of the range", gross_ci[0], 0, minimum=True,
                     scale=max(gross_ci[1] - gross_ci[0], 1e-12))] if result.verdict != "significant" else []
@@ -335,6 +354,12 @@ def run(ctx: ModelContext) -> StudyResult:
     fraction = finite(ctx.params.get("positionFraction", 1), "positionFraction", positive=True)
     if fraction > 1:
         raise ValueError("positionFraction must be at most 1")
+    initial_trade = min(capital * fraction, max_notional) if max_notional is not None else capital * fraction
+    initial_share = 100 * initial_trade / capital
+    trade_label = f"${initial_trade:,.2f}".removesuffix(".00")
+    account_label = f"${capital:,.2f}".removesuffix(".00")
+    exposure = {"tradeSizeUsd": initial_trade, "accountSizeUsd": capital, "accountSharePct": initial_share,
+                "label": f"{trade_label} per trade, {initial_share:.4g}% of a {account_label} account"}
     annual = np.sqrt(52 if weekly else 365)
     simulations = [_simulate(forecasts, cost_rate, capital, fraction, m, fee, max_notional) for m in (0, 1, 2)]
     lower_path, lower_trades, lower_returns, _ = _simulate(
@@ -360,7 +385,8 @@ def run(ctx: ModelContext) -> StudyResult:
         stats.append(Stat(name="Profitable trade rate", value=hit_rate, ci=hit_ci))
     sensitivity = [{"costMultiplier": i, "totalReturnPct": 100 * (scenario[0][-1]["equity"] / capital - 1),
                     "totalReturnCi": return_ci if i == 1 else stationary_interval(
-                        scenario[2], _return_pct, block_size=block_size, reps=399).ci}
+                        scenario[2], _return_pct, block_size=block_size, reps=399).ci,
+                    "exposure": exposure, **_per_dollar(scenario[1])}
                    for i, scenario in enumerate(simulations)]
     gross_ci = sensitivity[0]["totalReturnCi"]
     lower_ci = stationary_interval(lower_returns, _return_pct, block_size=block_size, reps=399).ci
@@ -368,9 +394,9 @@ def run(ctx: ModelContext) -> StudyResult:
     reference_size = max_notional or capital * fraction
     lower = _cost_level(gross_ci, 100 * (lower_path[-1]["equity"] / capital - 1), lower_ci,
                         float(annual * lower_sharpe) if lower_trades and np.isfinite(lower_sharpe) else None,
-                        _sharpe_ci(lower_returns, block_size, annual), lower_trades, len(forecasts), fee_bps)
+                        _sharpe_ci(lower_returns, block_size, annual), lower_trades, len(forecasts), fee_bps, exposure)
     upper = _cost_level(gross_ci, total_return, return_ci, float(annual * sharpe) if moments else None,
-                        sharpe_ci, trades, len(forecasts), cost_rate(reference_size) * 10_000)
+                        sharpe_ci, trades, len(forecasts), cost_rate(reference_size) * 10_000, exposure)
     upper["impactBoundBasis"] = ("assumed_allowance" if curve is None else
                                  "trade_ci_95" if curve.interval_upper_rate(reference_size) is not None else "reserve_bound")
     outside = [size for trade in trades for size in (trade["notionalUsd"], trade["exitNotionalUsd"])
@@ -392,13 +418,14 @@ def run(ctx: ModelContext) -> StudyResult:
             "columns": ["costMultiplier", "totalReturnPct"], "rows": [[x["costMultiplier"], x["totalReturnPct"]] for x in sensitivity],
             "equity": path, "drawdown": [{"date": row["date"], "value": row["drawdownPct"]} for row in path], "trades": trades,
             "totalReturnPct": total_return, "totalReturnCi": return_ci,
+            "exposure": exposure, **_per_dollar(trades),
             "sharpe": float(annual * sharpe) if moments else None, "sharpeCi": sharpe_ci,
             "sharpeMoments": moments, "hitRate": hit_rate, "hitRateCi": hit_ci, "turnover": turnover, "sensitivity": sensitivity,
             "costRange": {"lower": {**lower, "label": "Pool fee only"},
                           "upper": {**upper, "label": "Pool fee plus impact bound"},
                           "referenceNotionalUsd": reference_size, "smallestRecordedTradeUsd": smallest,
                           "largestRecordedTradeUsd": largest, "legsAboveRecordedSize": len(outside),
-                          "sizeNote": size_note},
+                          "sizeNote": size_note, "exposure": exposure},
             "heldOut": len(forecasts), "sampleSize": len(frame), "costCoverage": cost_coverage,
             "pool": raw.get("pool", ctx.params.get("pool")), "costAsOf": cost_time.isoformat() if dated and curve else None,
             "costMethod": ("Measured impact scenario" if measurement is not None else
