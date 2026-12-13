@@ -325,7 +325,7 @@ def run(ctx: ModelContext) -> StudyResult:
     largest = curve.largest_trade if curve is not None else None
     smallest = curve.smallest_trade if curve is not None else None
     default_size = 1000. if weekly else None
-    if weekly and largest is not None:
+    if weekly and largest is not None and not smallest <= default_size <= largest:
         # Leave room for price moves before closing the position, without using future returns to size it.
         default_size = min(largest, max(smallest, min(default_size, .9 * largest)))
     notional = ctx.params.get("notionalUsd", default_size)
@@ -370,6 +370,8 @@ def run(ctx: ModelContext) -> StudyResult:
                         _sharpe_ci(lower_returns, block_size, annual), lower_trades, len(forecasts), fee_bps)
     upper = _cost_level(gross_ci, total_return, return_ci, float(annual * sharpe) if moments else None,
                         sharpe_ci, trades, len(forecasts), cost_rate(reference_size) * 10_000)
+    upper["impactBoundBasis"] = ("assumed_allowance" if curve is None else
+                                 "trade_ci_95" if curve.interval_upper_rate(reference_size) is not None else "reserve_bound")
     outside = [size for trade in trades for size in (trade["notionalUsd"], trade["exitNotionalUsd"])
                if largest is not None and size > largest]
     size_note = None

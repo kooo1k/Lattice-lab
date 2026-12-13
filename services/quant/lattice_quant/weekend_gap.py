@@ -96,12 +96,12 @@ def influence_diagnostic(x: np.ndarray, y: np.ndarray, dates: list[str], beta_se
 
 def sensitivity_fits(x: np.ndarray, y: np.ndarray, dates: list[str], full: WeekendEvidence) -> list[dict]:
     fits = [{"methodName": "OLS with Newey–West uncertainty", "n": len(y), "excludedDate": None,
-             "beta": full.beta, "ci": full.beta_ci}]
+             "beta": full.beta, "ci": list(full.beta_ci)}]
     keep = np.array([not date.startswith("2026-11-23") for date in dates])
     if not keep.all() and np.unique(x[keep]).size >= 2:
         reduced = ols_hac(x[keep], y[keep])
         fits.append({"methodName": "OLS with Newey–West uncertainty", "n": int(keep.sum()),
-                     "excludedDate": "2026-11-23", "beta": reduced.beta, "ci": reduced.ci})
+                     "excludedDate": "2026-11-23", "beta": reduced.beta, "ci": list(reduced.ci)})
     robust = sm.RLM(y, sm.add_constant(x, has_constant="add"), M=sm.robust.norms.HuberT()).fit()
     robust_ci = robust.conf_int()[1]
     fits.append({"methodName": "Huber regression (H1 uncertainty)", "n": len(y), "excludedDate": None,

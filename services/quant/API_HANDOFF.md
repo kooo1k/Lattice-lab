@@ -176,6 +176,7 @@ scenario uses the reserve bound. Both levels carry return, Sharpe, and hit-rate
 intervals, a verdict, and a finding. The top-level verdict and finding summarize
 both levels. The legacy 1× charts, trade list, and headline statistics show the
 upper scenario. `referenceCostBps` is the per-leg quote at `referenceNotionalUsd`.
+`upper.impactBoundBasis` describes the quote basis at that reference size.
 Actual legs are priced by their own sizes. Weekend runs start from a $1,000
 reference size and reduce it when necessary to fit the recorded trade range.
 An explicit `notionalUsd` overrides the default. `sizeNote` explains a default
@@ -204,6 +205,8 @@ state. Replay serves the saved result and increments `runs[].rerunCount` on
 the original ledger entry. Re-submitting the same study, effective parameters,
 and data in the same workspace also increments the count on that entry.
 Workspace q-values and variant counts use distinct tests and strategies.
+`originalHypothesis` preserves the first note and `hypothesis` gives the latest
+submitted text. Editing the note leaves the test identity unchanged.
 
 ## HL-05 evidence notes
 
