@@ -123,4 +123,29 @@ export const api = {
     request<{ token: string }>('/auth/solana', { method: 'POST', body: JSON.stringify(body) }),
   runHypothesis: (spec: HypothesisSpec) =>
     request<HypothesisResult>('/hypothesis/run', { method: 'POST', body: JSON.stringify(spec) }),
+  /** Every recorded run in a workspace, newest first, with its workspace-corrected q (RL-02). */
+  ledger: (workspaceId: string, limit = 500) => request<LedgerResponse>(`/ledger?workspaceId=${encodeURIComponent(workspaceId)}&limit=${limit}`),
+  /** The archived result saved under a reproducibility key. */
+  rerun: (reproducibilityKey: string) => request<StudyResult>('/studies/rerun', { method: 'POST', body: JSON.stringify({ reproducibilityKey }) }),
 };
+
+export interface LedgerRun {
+  id: number;
+  studyId: string;
+  params: Record<string, unknown>;
+  dataHash: string;
+  codeVersion: string;
+  timestamp: string;
+  statistic: string | null;
+  p: number | null;
+  q: number | null;
+  verdict: StudyResult['verdict'] | null;
+  workspaceQ: number | null;
+  reproducibilityKey: string | null;
+}
+
+export interface LedgerResponse {
+  workspaceId: string;
+  testCount: number;
+  runs: LedgerRun[];
+}

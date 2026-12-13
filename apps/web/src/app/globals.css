@@ -1315,3 +1315,36 @@ body { background: var(--bg); color: var(--text); font-size: 12px; }
 .bt-svg .mf-tick { font-size: 9px; }
 .bt-pools .table-v4 { table-layout: fixed; }
 .bt-pools .table-v4 td { white-space: normal; overflow-wrap: anywhere; }
+/* Research ledger (v4). */
+.ledger-summary { padding: 16px 18px; }
+.ledger-headline { margin: 0 0 6px; font-size: 20px; letter-spacing: -0.02em; color: var(--text); }
+.ledger-headline b { font-weight: 600; font-family: var(--monofont); }
+.ledger-summary p { margin: 0; }
+.ledger-table { padding: 14px 18px; overflow-x: auto; }
+.ledger-params { max-width: 360px; color: var(--text-2); }
+.ledger-survive { color: #1f624d; font-weight: 600; }
+.ledger-open td { background: #f6f9f7; }
+.ledger-detail td { background: #fafbf9; padding: 12px 14px 16px; }
+.ledger-pipe { all: unset; cursor: pointer; border-radius: 6px; padding: 2px 4px; }
+.ledger-pipe:hover { background: var(--hover); }
+.ledger-pipe:focus-visible { outline: 2px solid var(--blue); }
+.ledger-foot { margin: 8px 0 18px; }
+.nowrap { white-space: nowrap; }
+.tracker { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.tracker li { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
+.tracker:not(.tracker-compact) { flex-direction: column; gap: 8px; }
+.tracker:not(.tracker-compact) .tracker-arrow { display: none; }
+.tracker-dot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid #c3cbc5; background: #fff; flex: none; }
+.tracker-passed .tracker-dot { background: #2c755a; border-color: #2c755a; }
+.tracker-failed .tracker-dot { background: #fff; border-color: #a36630; box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px #a36630; }
+.tracker-next .tracker-dot { border-style: dashed; border-color: #285d4c; }
+.tracker-locked { opacity: 0.55; }
+.tracker-passed .tracker-name { color: #1f624d; font-weight: 600; }
+.tracker-failed .tracker-name { color: #87551f; font-weight: 600; }
+.tracker-next .tracker-name::after { content: ' · next'; color: #285d4c; font-weight: 500; }
+.tracker-why { color: var(--text-2); font-size: 12px; margin-left: 6px; }
+.tracker-arrow { color: #b4bcb6; }
+.ledger-table .table-v4 { table-layout: fixed; min-width: 1100px; }
+.ledger-params { white-space: normal; overflow-wrap: anywhere; }
+.tracker-compact { flex-wrap: nowrap; gap: 4px; }
+.tracker-compact li { font-size: 10.5px; gap: 4px; }
