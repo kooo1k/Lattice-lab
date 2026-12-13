@@ -22,6 +22,7 @@ Domain errors use `{ error: { code, message } }`. Insufficient data returns 422;
 | GET | `/portfolio/{wallet}` | Holdings priced via CoinGecko onchain | Built |
 | GET | `/onchain/screen` | Pool screen | Built |
 | GET | `/derivatives/snapshot` | Point-in-time perpetual derivatives snapshot (BTC, ETH, SOL funding rate, open interest, basis across top venues) | Built |
+| GET | `/weekend/assets` | Tokenized stocks with weekend count, liquidity check, pool/fee metadata, and eligibility | Built |
 | GET | `/sources` | Checked-in source-status fixture in live and fixture modes; snapshot age and capture time in snapshot mode | Built |
 | GET | `/sources/calls` | Recent CoinGecko and FRED requests and their consumers, optionally filtered by `screen`; snapshot replay is labelled | Built |
 | POST | `/auth/solana` | Verify an ed25519-signed message; session token | Built |
@@ -100,3 +101,7 @@ bound applies. `feeKnown` indicates whether the pool fee was available, and `fee
 `GET /derivatives/snapshot` (optional `topVenues` cap on excluded display rows, default all rows) reads CoinGecko `/derivatives?include_tickers=unexpired` and returns a point-in-time snapshot (`snapshot: true`, `snapshotKind: "point_in_time"`, `label`, `aggregationMethod: "open_interest_weighted"`, `aggregationDetail`, `majorVenues`, `fundingRateUnit: "percent_per_8h"`, `fetchedAt`, `provenance`) with no history or statistical inference. `assets[]` reports `BTC`, `ETH`, and `SOL` perpetual contracts:
 - **Units**: `fundingRate` is normalized to **percent per 8 hours** (`percent_per_8h`) consistently across all assets and venues. Each venue row carries `fundingIntervalHours` (8h for Binance, OKX, Bybit, Deribit, Bitget; 1h for Hyperliquid, scaled 8× with `rawFundingRate` and `fundingIntervalNote`).
 - **Aggregation & venues**: `openInterestUsd` (sum), `fundingRate` and `basis` (open-interest-weighted averages) are aggregated exclusively across `majorVenues` (`Binance`, `OKX`, `Bybit`, `Deribit`, `CME` where present, `Bitget`, `Hyperliquid`), listed in `venuesUsed`. All other venues appear only in `venues[]` with `includedInAggregate: false` and `exclusionReason`, and are listed in `excludedVenues`. Cached at startup and included in the demo snapshot.
+
+## Weekend assets
+
+`GET /weekend/assets` lists every tokenized stock in the instrument universe with its weekend-gap eligibility (`minWeekends`, `strongVerdictMinWeekends`, `minActiveWeekendRatio`, `asOf`, `eligibleCount`, `assets[]`). Each entry in `assets[]` returns `asset`, `symbol`, `name`, `underlying`, `poolAddress`, `poolLabel`, `feeBps`, `feeKnown`, `poolUnavailableReason` (`"no on-chain pool"` when no usable Solana pool exists), `weekendCount`, `activeWeekendCount`, `activeWeekendRatio`, `medianAbsWeekendMovePct`, `liquidityCheck` (`{passed, activeWeekends, totalWeekends, minActiveRatio, medianAbsWeekendMovePct}`), `eligible`, `strongVerdictReady`, `ineligibleReason`, and `provenance`.

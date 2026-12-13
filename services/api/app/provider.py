@@ -26,7 +26,7 @@ from lattice_data.recorded_fixtures import (
     make_recorded_fred_adapter,
     make_recorded_solana_transport,
 )
-from lattice_data.solana_fees import PoolFeeQuote, SolanaRpcClient, fetch_pool_fee
+from lattice_data.solana_fees import DEFAULT_XSTOCK_POOLS, PoolFeeQuote, SolanaRpcClient, fetch_pool_fee
 from lattice_data.storage import SeriesStore
 from app.security import validate_date_range_bounds
 from app.source_calls import SourceCalls
@@ -504,11 +504,30 @@ class DataProvider:
             if inst.asset_class != "tokenized_stock":
                 continue
             underlying = inst.ids.underlying or inst.symbol.rstrip("xX")
+            pool_meta = DEFAULT_XSTOCK_POOLS.get(inst.id)
+            if pool_meta is not None:
+                fee_q = self.resolve_pool_fee(pool_meta["address"])
+                pool_fields: dict[str, object] = {
+                    "poolAddress": pool_meta["address"],
+                    "poolLabel": pool_meta["label"],
+                    "feeBps": fee_q.fee_bps,
+                    "feeKnown": fee_q.fee_known,
+                    "poolUnavailableReason": None,
+                }
+            else:
+                pool_fields = {
+                    "poolAddress": None,
+                    "poolLabel": None,
+                    "feeBps": None,
+                    "feeKnown": False,
+                    "poolUnavailableReason": "no on-chain pool",
+                }
             entry: dict[str, object] = {
                 "asset": inst.id,
                 "symbol": inst.symbol,
                 "name": inst.name,
                 "underlying": underlying,
+                **pool_fields,
             }
             try:
                 series = self.load_or_fetch_series(
