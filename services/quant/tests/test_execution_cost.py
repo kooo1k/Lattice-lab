@@ -35,3 +35,28 @@ def test_conservative_quote_uses_the_interval_upper_endpoint():
     point, _, _ = curve.quote(100)
     assert point == pytest.approx(0.003)
     assert curve.conservative_rate(100) == pytest.approx(0.004)
+
+
+@pytest.mark.parametrize("fee", [.001, 0., None])
+def test_quote_separates_fee_from_trade_impact(monkeypatch, fee):
+    curve = CostCurve("Concentrated pool", 100_000, fee, .0000005, (-.0000001, .00000073), .2, 30, 1000, 10)
+    monkeypatch.setattr(execution_cost, "fit_execution_cost", lambda _: curve)
+    result = execution_cost.run(ModelContext({}, {"executionCost": {"pool": "sample", "asOf": "2026-01-01"},
+                                                  "notionalUsd": 100}, "2026-01-01", "2026-01-02"))
+    data = result.payload.data
+    assert data["impactBoundBps"] == pytest.approx(.73)
+    assert data["rows"][0][3:7] == [None] * 4
+    if fee is None:
+        assert data["feeKnown"] is False and data["feeBps"] is None and data["appliedCostBoundBps"] is None
+        assert data["costLabel"] == "fee unknown + impact at most 0.73 bp (95%)"
+        with pytest.raises(ValueError, match="fee unknown"):
+            curve.conservative_rate(100)
+    else:
+        total_bps = 10_000 * fee + .73
+        assert data["appliedCostBoundBps"] == pytest.approx(total_bps)
+        assert data["costLabel"] == f"fee {fee * 10_000:g} bp + impact at most 0.73 bp (95%) = at most {total_bps:g} bp"
+        assert curve.conservative_rate(100) * 10_000 == pytest.approx(total_bps)
+
+
+def test_unknown_fee_is_authoritative_even_with_a_numeric_placeholder():
+    assert execution_cost.fee_rate({"feeKnown": False, "feeBps": 0, "fee": 0}) is None

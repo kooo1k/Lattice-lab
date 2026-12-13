@@ -268,6 +268,9 @@ class StudyEvaluator:
                 fee_quote = provider.resolve_pool_fee(raw_pool)
                 if fee_quote.fee_known and fee_quote.fee_bps is not None:
                     pool_params["feeBps"] = fee_quote.fee_bps
+                if study_id == "execution_cost":
+                    pool_params.update(feeKnown=fee_quote.fee_known, feeReason=fee_quote.reason,
+                                       feeAsOf=fee_quote.provenance.as_of if fee_quote.provenance else None)
 
             context = build_pool_context(
                 provider,

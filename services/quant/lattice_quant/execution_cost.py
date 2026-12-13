@@ -14,7 +14,7 @@ from lattice_quant.study_helpers import VERSION
 class CostCurve:
     method: str
     reserve_usd: float
-    fee: float
+    fee: float | None
     slope: float | None = None
     slope_ci: tuple[float, float] | None = None
     p: float | None = None
@@ -25,7 +25,7 @@ class CostCurve:
     def interval_upper_rate(self, size: float) -> float | None:
         if self.slope_ci is None or not self.smallest_trade <= size <= self.largest_trade:
             return None
-        return min(1., self.fee + (1 - self.fee) * max(0., self.slope_ci[1]) * size)
+        return max(0., self.slope_ci[1]) * size
 
     def unavailable_reason(self, size: float) -> str | None:
         if self.slope_ci is None:
@@ -38,31 +38,48 @@ class CostCurve:
 
     def quote(self, notional: float) -> tuple[float | None, tuple[float, float] | None, float]:
         size = finite(notional, "notionalUsd")
-        effective = size * (1 - self.fee) / self.reserve_usd
-        cap = (self.fee + effective) / (1 + effective)
+        # Without a fee, quote only price impact using the gross order size.
+        traded_fraction = 1. if self.fee is None else 1 - self.fee
+        effective = size * traded_fraction / self.reserve_usd
+        cap = traded_fraction * effective / (1 + effective)
         if self.slope is None:
             return cap, (cap, cap), cap
         if self.unavailable_reason(size):
             return None, None, cap
 
         def bounded(slope: float) -> float:
-            return min(cap, self.fee + (1 - self.fee) * max(0., slope) * size)
+            return min(cap, max(0., slope) * size)
 
         return bounded(self.slope), tuple(bounded(s) for s in self.slope_ci), cap
 
-    def conservative_rate(self, notional: float) -> float:
-        if notional == 0:
-            return 0.
-        _, interval, cap = self.quote(notional)
+    def impact_bound(self, notional: float) -> float:
+        _, _, cap = self.quote(notional)
         upper = self.interval_upper_rate(notional)
-        return min(cap, upper) if upper is not None else interval[1] if interval is not None else cap
+        return min(cap, upper) if upper is not None else cap
+
+    def conservative_rate(self, notional: float) -> float:
+        if self.fee is None:
+            raise ValueError("Execution cost unavailable: pool fee unknown")
+        return self.fee + self.impact_bound(notional) if notional else 0.
+
+
+def fee_rate(raw: dict) -> float | None:
+    if raw.get("feeKnown") is False:
+        return None
+    if raw.get("feeBps") is not None:
+        fee = finite(raw["feeBps"], "feeBps") / 10_000
+    elif raw.get("fee") is not None:
+        fee = finite(raw["fee"], "fee")
+    else:
+        return None
+    if fee >= 1:
+        raise ValueError("fee must be below 100%")
+    return fee
 
 
 def fit_execution_cost(raw: dict) -> CostCurve:
     reserve = finite(raw.get("reserveUsd"), "USD value of one side of the pool", positive=True)
-    fee = finite(raw.get("fee", 0), "fee")
-    if fee >= 1:
-        raise ValueError("fee must be below 100%")
+    fee = fee_rate(raw)
     if raw.get("kind") == "constant_product":
         return CostCurve("Constant product from reserves", reserve, fee)
     if raw.get("kind") != "concentrated":
@@ -96,40 +113,53 @@ def run(ctx: ModelContext) -> StudyResult:
     observed = curve.slope is None and raw.get("reserveSource") == "supplied"
     reason = curve.unavailable_reason(size)
     ci_upper = curve.interval_upper_rate(size)
-    applied_bound = curve.conservative_rate(size)
+    impact_bound = curve.impact_bound(size)
+    fee = curve.fee
+    total_bound = None if fee is None else fee + impact_bound
+    interval_applies = ci_upper is not None and ci_upper <= cap
     bound_label = f"at most {ci_upper * 10_000:.4g} bp (95%)" if reason and ci_upper is not None else None
-    calibrated = curve.slope is not None and reason is None and raw.get("feeKnown", True)
+    calibrated = curve.slope is not None and reason is None and fee is not None
+    impact_label = (f"impact {impact_bound * 10_000:.4g} bp" if curve.slope is None else
+                    f"impact at most {impact_bound * 10_000:.4g} bp "
+                    f"({'95%' if interval_applies else 'reserve scenario'})")
+    if fee is None:
+        cost_label = f"fee unknown + {impact_label}"
+    else:
+        qualifier = "at most " if curve.slope is not None else ""
+        cost_label = f"fee {fee * 10_000:.4g} bp + {impact_label} = {qualifier}{total_bound * 10_000:.4g} bp"
     impact = None if point is None else 100 * point
     bounds = (None, None) if interval is None else tuple(100 * bound for bound in interval)
     if reason:
         stats = [Stat(name="Full-range reserve scenario cap (%)", value=100 * cap)]
         if bound_label is not None:
-            stats.insert(0, Stat(name="95% upper cost bound (bp)", value=ci_upper * 10_000, p=curve.p))
+            stats.insert(0, Stat(name="95% upper impact bound (bp)", value=ci_upper * 10_000, p=curve.p))
         finding = (f"For ${size:,.0f}, {reason}; the observed sizes were ${curve.smallest_trade:,.2f} to "
                    f"${curve.largest_trade:,.2f} and the full-range reserve scenario cap is {100 * cap:.4g}%.")
-        if bound_label is not None:
-            finding += f" The trade data puts the cost {bound_label}."
     else:
-        stats = [Stat(name="Estimated all-in impact (%)" if raw.get("feeKnown", True) else "Estimated impact (%)",
-                      value=impact, ci=bounds, p=curve.p)]
-        finding = f"A trade of ${size:,.0f} has an estimated execution cost of ${size * point:,.2f} under this pool model."
+        stats = [Stat(name="Estimated price impact (%)", value=impact, ci=bounds, p=curve.p)]
+        finding = f"For a ${size:,.0f} trade under this pool model:"
+    finding += f" {cost_label}."
     if calibrated:
         stats.append(Stat(name="Impact per USD", value=curve.slope, ci=curve.slope_ci, p=curve.p))
     return StudyResult(
         study_id="execution_cost", params={"pool": raw["pool"], "notionalUsd": size},
-        range=Range(from_=ctx.range_from, to=ctx.range_to), verdict="passes" if observed or calibrated else "conditional",
+        range=Range(from_=ctx.range_from, to=ctx.range_to),
+        verdict="passes" if fee is not None and (observed or calibrated) else "conditional",
         provenance=ctx.provenance, stats=stats,
         payload=LensPayload(lens="table", title="Estimated trade cost", data={
             "columns": ["pool", "method", "amountUsd", "costUsd", "impactPct", "ciLowPct", "ciHighPct", "upperBoundPct"],
-            "rows": [[raw["pool"], curve.method, size, None if point is None else size * point, impact,
+            "rows": [[raw["pool"], curve.method, size, None if point is None or fee is None else size * (fee + point), impact,
                       *bounds, cap * 100]],
             "finding": finding, "unavailableReason": reason, "regressionP": curve.p,
             "ciUpperBoundBps": None if ci_upper is None else ci_upper * 10_000,
-            "reserveBoundBps": cap * 10_000, "appliedCostBoundBps": applied_bound * 10_000,
-            "boundLabel": bound_label,
+            "reserveBoundBps": cap * 10_000, "impactBoundBps": impact_bound * 10_000,
+            "appliedCostBoundBps": None if total_bound is None else total_bound * 10_000,
+            "boundLabel": bound_label, "costLabel": cost_label,
             "trades": curve.trades, "smallestTradeUsd": curve.smallest_trade, "largestTradeUsd": curve.largest_trade,
-            "feeKnown": raw.get("feeKnown", True),
-            "asOf": raw["asOf"], "calibration": raw,
+            "feeBps": None if fee is None else fee * 10_000, "feeKnown": fee is not None,
+            "feeReason": (raw.get("feeReason") or "Pool fee unavailable") if fee is None else None,
+            "asOf": raw["asOf"], "calibration": {**raw, "fee": fee,
+                "feeBps": None if fee is None else fee * 10_000, "feeKnown": fee is not None},
         }),
         method=MethodInfo(model=curve.method, version=VERSION, assumptions=[
             Assumption(name="Pool inputs", ok=observed or calibrated, detail=(
@@ -140,7 +170,7 @@ def run(ctx: ModelContext) -> StudyResult:
                 "Clamp the cost estimate and interval to the full-range reserve scenario. This cap is a modelling "
                 "assumption and actual concentrated-pool fills can exceed it."
             )),
-            Assumption(name="Fee available", ok=raw.get("feeKnown", True),
+            Assumption(name="Fee available", ok=fee is not None,
                        detail="Uses the observed or supplied fee when available; otherwise reports price impact only."),
         ]),
     )

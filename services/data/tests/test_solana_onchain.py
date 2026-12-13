@@ -136,6 +136,8 @@ def test_execution_cost_from_recorded_nvdax_and_sol_usdc_pool_trades() -> None:
     def assert_bound_only(result: StudyResult, reason: str) -> None:
         data = result.payload.data
         assert data["unavailableReason"] == reason
+        assert data["feeKnown"] is False and data["feeBps"] is None
+        assert data["appliedCostBoundBps"] is None
         row = dict(zip(data["columns"], data["rows"][0], strict=True))
         assert row["impactPct"] is None and row["costUsd"] is None
         assert row["ciLowPct"] is None and row["ciHighPct"] is None
@@ -145,7 +147,7 @@ def test_execution_cost_from_recorded_nvdax_and_sol_usdc_pool_trades() -> None:
         if reason == "insufficient trade sizes":
             assert len(result.stats) == 1 and data["ciUpperBoundBps"] is None
         else:
-            assert result.stats[0].name == "95% upper cost bound (bp)"
+            assert result.stats[0].name == "95% upper impact bound (bp)"
             assert data["boundLabel"] == f"at most {data['ciUpperBoundBps']:.4g} bp (95%)"
 
     for pool_addr, min_trades, reason in (
@@ -171,10 +173,10 @@ def test_execution_cost_from_recorded_nvdax_and_sol_usdc_pool_trades() -> None:
             if slope_lo <= 0:
                 assert slope_lo <= reference.params[1] <= slope_hi
                 assert_bound_only(validated, "not distinguishable from zero")
-                fee = data["calibration"]["fee"]
-                upper = 10_000 * min(1., fee + (1 - fee) * max(0., slope_hi) * 1000)
+                assert data["calibration"]["fee"] is None
+                upper = 10_000 * max(0., slope_hi) * 1000
                 assert data["ciUpperBoundBps"] == pytest.approx(upper)
-                assert data["appliedCostBoundBps"] == pytest.approx(min(upper, data["reserveBoundBps"]))
+                assert data["impactBoundBps"] == pytest.approx(min(upper, data["reserveBoundBps"]))
             else:
                 assert data["unavailableReason"] is None
                 row = dict(zip(data["columns"], data["rows"][0], strict=True))
@@ -182,7 +184,7 @@ def test_execution_cost_from_recorded_nvdax_and_sol_usdc_pool_trades() -> None:
                 lo, hi = validated.stats[0].ci
                 assert 0.0 <= lo <= validated.stats[0].value <= hi
                 assert (row["ciLowPct"], row["impactPct"], row["ciHighPct"]) == (lo, validated.stats[0].value, hi)
-                assert row["costUsd"] is not None
+                assert row["costUsd"] is None
 
         oversized = quote(pool_addr, data["largestTradeUsd"] * 2)
         assert oversized.params["notionalUsd"] > oversized.payload.data["largestTradeUsd"]

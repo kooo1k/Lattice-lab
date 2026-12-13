@@ -83,14 +83,37 @@ def _trades(provider: DataProvider, address: str, base: str, start: pd.Timestamp
 def execution_inputs(provider: DataProvider, params: dict[str, Any], start: datetime,
                      end: datetime) -> tuple[dict[str, Any], list[Provenance]]:
     y = str(params.get("y", ""))
+    address = _mint(params.get("pool"))
+    fee_source = []
+    if params.get("poolState") is None and "feeBps" not in params:
+        quote = provider.resolve_pool_fee(address)
+        params = {**params, "feeKnown": quote.fee_known, "feeBps": quote.fee_bps,
+                  "feeReason": quote.reason, "feeAsOf": quote.provenance.as_of if quote.provenance else None}
+        if quote.provenance is not None:
+            fee_source.append(quote.provenance)
     try:
-        return _observed_execution_inputs(provider, params, start, end)
+        cost, sources = _observed_execution_inputs(provider, params, start, end)
+        return cost, sources + fee_source
     except ApiError as exc:
         if not y.endswith("_monday_gap") or exc.status_code not in (404, 422, 502):
             raise
         # A weekend backtest can run an explicitly labelled fixed-cost scenario without pool data.
         inst, _ = provider.resolve_instrument(y.removesuffix("_monday_gap"))
-        return {"pool": _mint(params.get("pool")), "base": inst.ids.solana_mint}, []
+        try:
+            state = pool_from_mapping(params["poolState"]) if params.get("poolState") is not None else None
+            fee = _execution_fee(params, state.fee if state is not None else None)
+        except ValueError as exc:
+            raise ApiError(422, "insufficient_data", str(exc)) from exc
+        return {"pool": address, "base": inst.ids.solana_mint, **fee}, fee_source
+
+
+def _execution_fee(params: dict, supplied_fee: float | None) -> dict:
+    fee = supplied_fee
+    if fee is None and params.get("feeKnown") is not False and params.get("feeBps") is not None:
+        fee = finite(params["feeBps"], "feeBps") / 10_000
+    return {"fee": fee, "feeBps": None if fee is None else fee * 10_000, "feeKnown": fee is not None,
+            "feeReason": params.get("feeReason") if fee is None else None,
+            "feeAsOf": params.get("feeAsOf") if supplied_fee is None else None}
 
 
 def _observed_execution_inputs(provider: DataProvider, params: dict[str, Any], start: datetime,
@@ -108,10 +131,7 @@ def _observed_execution_inputs(provider: DataProvider, params: dict[str, Any], s
         state = pool_from_mapping(supplied) if supplied is not None else None
         if isinstance(state, ConstantProduct) and "clmm" in dex:
             raise ValueError("A concentrated pool requires a trade-based estimate")
-        fee_pct = attrs.get("pool_fee_percentage")
-        fee = (state.fee if state is not None else finite(params["feeBps"], "feeBps") / 10_000
-               if "feeBps" in params else finite(fee_pct, "pool fee") / 100 if fee_pct is not None else 0.)
-        fee_known = state is not None or "feeBps" in params or fee_pct is not None
+        fee = _execution_fee(params, state.fee if state is not None else None)
         if isinstance(state, ConstantProduct):
             stamp = pd.Timestamp(params.get("as_of"))
             if pd.isna(stamp) or stamp.tz is None or abs(cutoff - stamp) > pd.Timedelta(minutes=5):
@@ -135,8 +155,10 @@ def _observed_execution_inputs(provider: DataProvider, params: dict[str, Any], s
         raise ApiError(422, "insufficient_data", str(exc)) from exc
     if cutoff > pd.Timestamp(end):
         raise ApiError(422, "insufficient_data", "The supplied reserves are after the requested end")
-    result = {"kind": kind, "pool": address, "reserveUsd": reserve, "fee": fee, "feeKnown": fee_known,
-              "reserveSource": reserve_source, "asOf": cutoff.isoformat(), "base": base}
+    fee_as_of = pd.Timestamp(fee["feeAsOf"])
+    as_of = max(cutoff, fee_as_of) if not pd.isna(fee_as_of) else cutoff
+    result = {"kind": kind, "pool": address, "reserveUsd": reserve, **fee,
+              "reserveSource": reserve_source, "asOf": as_of.isoformat(), "base": base}
     provenance = [market]
     if kind == "concentrated":
         result["trades"], source = _trades(provider, address, base, pd.Timestamp(start), cutoff)

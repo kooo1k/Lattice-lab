@@ -53,7 +53,8 @@ def test_execution_cost_endpoint_matches_independent_reference(monkeypatch, cons
     if constant:
         pool = ConstantProduct(1000, 100000, 0.001)
         amount = 1000 / (pool.price * 1.0043316124930219)
-        assert quote["impactPct"] == pytest.approx(100 * quote_sell(pool, amount).impact)
+        assert quote["impactPct"] == pytest.approx(100 * (quote_sell(pool, amount).impact - pool.fee))
+        assert result.payload.data["appliedCostBoundBps"] == pytest.approx(10_000 * quote_sell(pool, amount).impact)
         assert quote["method"] == "Constant product from reserves"
         assert not reads
     else:
@@ -71,3 +72,17 @@ def test_execution_cost_endpoint_matches_independent_reference(monkeypatch, cons
         assert quote["method"] == "Concentrated liquidity from pool trades"
         assert reads == [f"/api/v3/onchain/networks/solana/pools/{POOL}/trades"]
         assert result.provenance[1].sample and result.provenance[1].endpoint.endswith("/trades")
+
+
+def test_execution_cost_endpoint_with_unknown_fee_keeps_impact_only(monkeypatch):
+    cg = CoinGeckoClient(api_key="", transport=make_recorded_coingecko_transport(), now_fn=lambda: RECORDED_AS_OF)
+    provider = DataProvider([CoinGeckoAdapter(cg)], fixture_mode=True)
+    monkeypatch.setattr("app.main.get_provider", lambda: provider)
+    response = TestClient(app).post("/studies/run", json={"studyId": "execution_cost",
+        "params": {"pool": POOL, "notionalUsd": 1000}, "range": {"from": "2026-12-10", "to": "2026-12-12"}})
+    assert response.status_code == 200, response.text
+    data = response.json()["payload"]["data"]
+    assert data["feeKnown"] is False and data["feeBps"] is None and data["feeReason"]
+    assert data["calibration"]["fee"] is None
+    assert data["impactBoundBps"] > 0 and data["appliedCostBoundBps"] is None
+    assert data["costLabel"].startswith("fee unknown")
