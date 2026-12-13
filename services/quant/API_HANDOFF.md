@@ -179,7 +179,8 @@ upper scenario. `referenceCostBps` is the per-leg quote at `referenceNotionalUsd
 `upper.impactBoundBasis` describes the quote basis at that reference size.
 Actual legs are priced by their own sizes. Weekend runs start from a $1,000
 reference size and reduce it when necessary to fit the recorded trade range.
-An explicit `notionalUsd` overrides the default. `sizeNote` explains a default
+Starting equity defaults to $10,000. An explicit `notionalUsd` overrides the
+trade size. `sizeNote` explains a default
 adjustment or reserve-only pricing when the requested size or an exit is larger
 than the recorded trades.
 Use `deflationApplied` to label `deflatedSharpe`. At one variant show

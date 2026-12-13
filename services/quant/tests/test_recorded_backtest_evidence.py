@@ -84,10 +84,11 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
     assert data["impactMeasurementAsOf"] == "2026-12-11T14:31:00+00:00"
     assert "applied to the whole history because no earlier calibration exists" in data["costBasis"]
     assert data["costRange"]["referenceNotionalUsd"] == 1000
+    assert data["equity"][0]["equity"] == 10_000
     assert data["costRange"]["legsAboveRecordedSize"] == 0
-    assert data["totalReturnPct"] == pytest.approx(-7.38383891)
-    assert data["totalReturnCi"] == pytest.approx([-22.8313983, 8.70610931])
-    assert data["deflatedSharpe"] == pytest.approx(.220517751)
+    assert data["totalReturnPct"] == pytest.approx(-.758839388)
+    assert data["totalReturnCi"] == pytest.approx([-2.56525935, .86211422])
+    assert data["deflatedSharpe"] == pytest.approx(.212137889)
     assert any(source["source"] == "solana" for source in original["provenance"])
     assert data["evidenceNote"]["additionalObservations"] is None
     assert data["evidenceNote"]["directionMismatch"] is True
@@ -120,9 +121,9 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
     assert short_data["finding"] == "too few held-out periods for a firm verdict (n = 6)"
 
     for asset, pool, lower, upper, expected in (
-        ("tslax", "8aDaBQkTrS6HVMjyc6EZebgdiaXhLYGriDWKWWp1NpFF", -4.49268045, -18.0620441, "not_significant"),
-        ("aaplx", "CKwJZwm7oj3nu4653N1EpDrqXbXAYXoPFiPeEnLouF8y", -23.2967636, -28.2605017, "significant"),
-        ("spyx", "6truu3rZuiB9rKQg4VYC3Dt3QwV7DgwGqXrYUcrvnDDE", -9.52662604, -25.8520618, "significant"),
+        ("tslax", "8aDaBQkTrS6HVMjyc6EZebgdiaXhLYGriDWKWWp1NpFF", -.25396224, -1.60500276, "not_significant"),
+        ("aaplx", "CKwJZwm7oj3nu4653N1EpDrqXbXAYXoPFiPeEnLouF8y", -.63915, -.83065062, "significant"),
+        ("spyx", "6truu3rZuiB9rKQg4VYC3Dt3QwV7DgwGqXrYUcrvnDDE", -.44186720, -1.45426459, "significant"),
     ):
         other = post("/studies/run", {"studyId": "signal_backtest", "workspaceId": f"{asset}-weekend-range",
                      "range": demo["weekendGap"]["range"], "params": {"y": f"{asset}_monday_gap", "pool": pool}})

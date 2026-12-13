@@ -330,7 +330,8 @@ def run(ctx: ModelContext) -> StudyResult:
         default_size = min(largest, max(smallest, min(default_size, .9 * largest)))
     notional = ctx.params.get("notionalUsd", default_size)
     max_notional = finite(notional, "notionalUsd", positive=True) if notional is not None else None
-    capital = finite(ctx.params.get("capitalUsd", max_notional or 10_000), "capitalUsd", positive=True)
+    capital = finite(ctx.params.get("capitalUsd", ctx.params.get("startingCapitalUsd", 10_000)),
+                     "capitalUsd", positive=True)
     fraction = finite(ctx.params.get("positionFraction", 1), "positionFraction", positive=True)
     if fraction > 1:
         raise ValueError("positionFraction must be at most 1")
