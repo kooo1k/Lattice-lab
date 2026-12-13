@@ -1767,3 +1767,8 @@ b.rt-calm { color: var(--chart-1); } b.rt-stressed { color: var(--warning); } b.
 .ledger-settings-k { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; padding-top: 2px; }
 .lab-spec { padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .insp-panel .psum, .insp .psum { margin-bottom: 8px; }
+
+/* Regime map: real-time state, staying chance, per-state rows */
+.rm-stay { margin: 4px 0 10px; font-size: 13px; color: var(--text-2); }
+.rm-stay b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rm-state-row { font-size: 12px; font-variant-numeric: tabular-nums; }

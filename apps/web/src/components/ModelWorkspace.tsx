@@ -1011,7 +1011,7 @@ function Experiments({ workspaceId, studyName, instrumentName: inst }: { workspa
     let alive = true;
     api
       .ledger(workspaceId)
-      .then((r) => alive && setState({ status: 'ok', runs: [...r.runs].sort((a, b) => b.timestamp.localeCompare(a.timestamp)), tests: r.testCount }))
+      .then((r) => alive && setState({ status: 'ok', runs: [...r.runs].sort((a, b) => b.timestamp.localeCompare(a.timestamp)), tests: r.correctionTestCount }))
       .catch((e: unknown) => alive && setState({ status: 'error', error: e instanceof Error ? e.message : String(e) }));
     return () => {
       alive = false;
@@ -1026,7 +1026,7 @@ function Experiments({ workspaceId, studyName, instrumentName: inst }: { workspa
   return (
     <div className="mw-exp">
       <p className="dim small">
-        {state.runs.length} recorded runs · {state.tests} distinct tests in this workspace. Tick two runs to compare them.
+        {state.runs.length} recorded tests · {state.tests} in the correction family. Tick two runs to compare them.
       </p>
       <table className="mw-exp-table">
         <colgroup>

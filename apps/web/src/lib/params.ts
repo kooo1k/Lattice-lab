@@ -3,6 +3,8 @@
 // each other setting as a label and a value, leaving out settings at the study's own defaults. Formatting only.
 
 /** Bookkeeping the API adds to params; never a setting the user chose. */
+import { labelWords } from './format';
+
 const HIDDEN = new Set([
   'historicalCost',
   'costProvenance',
@@ -83,7 +85,7 @@ function side(v: unknown, nameOf: (id: string) => string): string | null {
   if (typeof v === 'string') return nameOf(v);
   if (v && typeof v === 'object' && typeof (v as { instrumentId?: unknown }).instrumentId === 'string') {
     const o = v as { instrumentId: string; transform?: string };
-    return `${nameOf(o.instrumentId)}${o.transform ? `, ${o.transform.replace(/_/g, ' ')}` : ''}`;
+    return `${nameOf(o.instrumentId)}${o.transform ? `, ${labelWords(o.transform).toLowerCase().replace(/\bmonday\b/, 'Monday')}` : ''}`;
   }
   return null;
 }

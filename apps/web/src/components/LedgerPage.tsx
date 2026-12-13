@@ -7,7 +7,7 @@ import type { Instrument, StudyDef } from '@contracts';
 import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, describeError, type LedgerResponse, type LedgerRun } from '@/lib/api';
-import { fmtP } from '@/lib/format';
+import { fmtP, labelWords } from '@/lib/format';
 import { ALPHA, DERIVED_NAMES, fmtQ, pipeline, plainHypothesis, type Stage } from '@/lib/ledger';
 import { ParamSummary } from './ParamSummary';
 import { formatClock, formatDay } from '@/lib/time';
@@ -57,14 +57,14 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
   const [insts] = useLoad<Instrument[]>(() => api.instruments(), 'instruments');
   const [open, setOpen] = useState<number | null>(null);
   const [show, setShow] = useState<Filter>('all');
-  const studyName = (id: string) => (defs.status === 'ok' ? defs.value.find((d) => d.id === id)?.name : null) ?? id.replace(/_/g, ' ');
+  const studyName = (id: string) => (defs.status === 'ok' ? defs.value.find((d) => d.id === id)?.name : null) ?? labelWords(id);
   const nameOf = (id: string) => (insts.status === 'ok' ? insts.value.find((i) => i.id === id)?.name : null) ?? DERIVED_NAMES[id] ?? id;
   const data = ledger.status === 'ok' ? ledger.value : null;
-  // One row per test (the API counts re-runs on it); a test survives when its workspace q is below ALPHA.
-  const counts = useMemo(() => {
-    const runs = data?.runs ?? [];
-    return { all: runs.length, survive: runs.filter(survives).length, fail: runs.filter(fails).length };
-  }, [data]);
+  // One row per test (the API counts re-runs on it). The survivor and correction counts are the API's own.
+  const counts = useMemo(
+    () => (data ? { all: data.runs.length, survive: data.survivorCount, fail: data.correctionTestCount - data.survivorCount } : { all: 0, survive: 0, fail: 0 }),
+    [data],
+  );
   const rows = useMemo(() => (data?.runs ?? []).filter((r) => show === 'all' || (show === 'survive' ? survives(r) : fails(r))), [data, show]);
   const wsName = list.find((w) => w.id === ws)?.name ?? ws;
 
@@ -129,7 +129,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                     <th className="n">
                       Workspace q
                       <InfoTip label="What workspace q means">
-                        q is each test&rsquo;s raw p corrected for the false discovery rate across all {data.testCount} tests run in {wsName}. A test survives
+                        q is each test&rsquo;s raw p corrected for the false discovery rate across all {data.correctionTestCount} tests run in {wsName}. A test survives
                         correction when q is below {ALPHA}. Running the same test again counts once.
                       </InfoTip>
                     </th>
