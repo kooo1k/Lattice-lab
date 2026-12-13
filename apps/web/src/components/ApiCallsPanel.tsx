@@ -59,6 +59,7 @@ export function ApiCallsButton() {
         title={totals ? `${totals.calls} upstream requests logged by the API for this screen${totals.failed ? `, ${totals.failed} failed` : ''}` : `${rows.length} feeds behind this screen`}
       >
         {n} API {n === 1 ? 'call' : 'calls'}
+        {totals && totals.replayed > 0 && totals.replayed === totals.calls && <span> · from the recorded snapshot</span>}
         {totals && totals.failed > 0 && <span className="sb-failed"> · {totals.failed} failed</span>}
       </button>
       {open && <ApiCallsPanel onClose={() => setOpen(false)} log={log} />}

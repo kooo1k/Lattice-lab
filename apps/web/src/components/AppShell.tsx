@@ -11,7 +11,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api, describeError } from '@/lib/api';
 import { staleItems } from '@/lib/freshness';
 import { anySample, feedLabel, hasCoinGecko, plainError, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
-import { formatClock } from '@/lib/time';
+import { formatClock, formatDay } from '@/lib/time';
 import { setThemeMode, useThemeMode } from '@/lib/themeMode';
 import { ApiCallsButton } from './ApiCallsPanel';
 import { useProvenance, useProvenanceUsage } from './ProvenanceProvider';
@@ -85,8 +85,14 @@ function CommandBarPlaceholder() {
 function LiveStatus() {
   const [sources, setSources] = useState<SourceHealth[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // In snapshot mode the API serves a recorded capture: the sources read as degraded because they are not live.
+  const [snapshotAt, setSnapshotAt] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
+    api
+      .health()
+      .then((h) => alive && setSnapshotAt(h.dataMode === 'snapshot' && h.snapshotAt ? h.snapshotAt : null))
+      .catch(() => undefined);
     const load = () =>
       api
         .sources()
@@ -116,6 +122,13 @@ function LiveStatus() {
       <span className="live muted">
         <span className="dot dot-idle" aria-hidden="true" />
         Checking…
+      </span>
+    );
+  if (snapshotAt)
+    return (
+      <span className="live" title={`The API serves a recorded snapshot of CoinGecko and FRED data captured ${formatDay(snapshotAt, false)} ${formatClock(snapshotAt)}. No live requests are made.`}>
+        <span className="dot dot-idle" aria-hidden="true" />
+        Snapshot · {formatDay(snapshotAt, false)}
       </span>
     );
   const s = summarizeSources(sources);

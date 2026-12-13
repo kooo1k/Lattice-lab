@@ -5,11 +5,13 @@ import { plainError } from '@/lib/provenance';
 import { estimationOf, regimesOf } from '@/lib/model';
 import { Workbench } from './Workbench';
 import { CenterTabs, ModelCentre, ModelRail, type CenterView } from './ModelFitView';
-import { CopyPython, Headline, ModelDetails, PageHead, RelationshipHead, TakeItFurther, updatedLine } from './ModelPage';
+import { CopyPython, RelationshipHead, updatedLine } from './ModelPage';
 import Link from 'next/link';
 import { recordedVars, WEEKEND_MODEL, withOutcomeLabel } from '@/lib/modelFit';
 import { SAMPLE_MODEL, useModelFit } from './useModelFit';
 import { WeekendVerdict } from './WeekendVerdict';
+import { ModelWorkspace } from './ModelWorkspace';
+import { useRegimeFits } from './useRegimeFits';
 import { BlinkShareButton } from './BlinkShare';
 import { pairClaim, WEEKEND_CLAIM } from '@/lib/blink';
 import { weekendContrast } from '@/lib/weekend';
@@ -294,6 +296,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
       {gapRun === 'error' ? 'The out-of-sample test did not run; see the weekend-gap lens for the reason.' : 'Testing forecasts against the pre-open price…'}
     </div>
   );
+  // Calm and stressed fits of the same model, for the regime shading (Weekend gap only).
+  const regimeFits = useRegimeFits(preset && centerView !== 'charts' && fit.run.status === 'ok' ? fit.request : null);
   const modelGroups = useMemo(() => (modelResult ? [{ usedBy: modelIsSample ? 'Example model (offline)' : preset ? 'Weekend gap model' : 'Model fit', provenance: modelResult.provenance }] : []), [modelResult, modelIsSample, preset]);
   useReportProvenance('workstation-model', modelGroups);
   const lensTabs = useMemo<LensTab[]>(
@@ -550,45 +554,71 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   return shell(
     <div className="ws">
       {pageMode ? (
-        <div className="wsp">
-          <PageHead
-            kicker={[workspaceName, updatedLine(modelResult)].filter(Boolean).join(' · ')}
-            title={question}
-            sub={modelResult ? sampleLine : undefined}
-            actions={
-              <>
-                <CopyPython snippet={modelResult?.pythonSnippet} />
-                <Link className="action-button" href="/backtest">
-                  Backtest
-                </Link>
-                <BlinkShareButton claim={preset ? WEEKEND_CLAIM : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />
-              </>
-            }
-          />
-          <div className="wsp-top">
-            <section className="card wsp-spec" aria-label="Model specification">
-              <span className="eyebrow">Model specification</span>
-              {bench}
-            </section>
-            {modelResult ? (
-              <Headline result={modelResult} sample={modelIsSample} unitWord={unitWord} />
+        <ModelWorkspace
+          kicker={[workspaceName, updatedLine(modelResult)].filter(Boolean).join(' · ')}
+          question={question}
+          sub={modelResult ? sampleLine : undefined}
+          asset={
+            preset ? (
+              <label className="mw-select">
+                <span className="sr-only">Asset</span>
+                <select value="nvdax" onChange={() => undefined} title="The API lists no other asset with a weekend history in this data">
+                  <option value="nvdax">NVDAx · tokenized NVIDIA{mp ? ` · ${mp.fit.n} weekends` : ''}</option>
+                </select>
+              </label>
             ) : (
-              <section className="card wsp-headline" aria-label="Headline answer">
-                <span className="eyebrow">Headline answer</span>
-                <p className="dim">{fit.run.status === 'loading' ? 'Fitting the model…' : fit.run.status === 'error' ? 'No answer: the model could not be fitted.' : 'Pick an outcome and a driver.'}</p>
-              </section>
-            )}
-          </div>
-          {verdictBlock}
-          <div className={inspector ? 'wsp-main has-inspector' : 'wsp-main'}>
-            <section className="card wsp-rel" aria-label="Observed relationship">
-              {centre}
-            </section>
-            {inspector}
-          </div>
-          {modelResult && <ModelDetails result={modelResult} cleaning={cleaning} onInspect={() => setFocus('model')} />}
-          <TakeItFurther />
-        </div>
+              <span className="mw-select-static">Outcome · {fit.y ? labelOf(fit.y) : 'none yet'}</span>
+            )
+          }
+          settings={bench}
+          share={
+            <>
+              <CopyPython snippet={modelResult?.pythonSnippet} />
+              <Link className="action-button" href="/backtest">
+                Backtest
+              </Link>
+              <BlinkShareButton claim={preset ? WEEKEND_CLAIM : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />
+            </>
+          }
+          onRun={() => {
+            retry();
+            setModelSeq((n) => n + 1);
+          }}
+          running={running || fit.run.status === 'loading'}
+          result={modelResult}
+          gap={gapRun && gapRun !== 'error' && gapRun !== 'loading' ? gapRun : null}
+          contrast={contrast}
+          fits={regimeFits}
+          cleaning={cleaning}
+          workspaceId={workspaceId}
+          unitWord={unitWord}
+          studyName={(id) => studyName(reg, id)}
+          instrumentName={labelOf}
+          onCharts={() => setCenterView('charts')}
+          state={
+            fit.run.status === 'idle' ? (
+              <State kind="empty" title="Pick an outcome and a driver to fit a model">
+                Open Model settings: the outcome on the left of ~, the driver on the right.
+              </State>
+            ) : fit.run.status === 'loading' ? (
+              <State kind="loading" title="Fitting the model…" />
+            ) : fit.run.status === 'error' && !offline ? (
+              <State kind="error" title="The model could not be fitted" error={fit.run.error} action={{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }} />
+            ) : undefined
+          }
+          banner={
+            modelIsSample ? (
+              <div className="mf-banner" role="status">
+                <span>
+                  <b>Offline.</b> The API cannot be reached, so this is the example model recorded with the app, not a live fit.
+                </span>
+                <button type="button" className="wb-link" onClick={() => setModelSeq((n) => n + 1)}>
+                  Retry
+                </button>
+              </div>
+            ) : undefined
+          }
+        />
       ) : (
       <>
       {bench}

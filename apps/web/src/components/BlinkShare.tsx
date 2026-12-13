@@ -131,7 +131,7 @@ export function BlinkShareButton({ claim, disabled }: { claim: string | null; di
   const v = share.status === 'ok' ? VERDICT[share.result.overall] : null;
   return (
     <div className="blink-share" ref={box}>
-      <button type="button" className="wb-ctl" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} disabled={disabled || !claim}>
+      <button type="button" className="action-button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} disabled={disabled || !claim}>
         Share as Blink
       </button>
       {open && claim && (

@@ -100,7 +100,7 @@ export interface SeriesQuery {
 }
 
 export const api = {
-  health: () => request<{ ok: boolean; version: string }>('/health'),
+  health: () => request<{ ok: boolean; version: string; dataMode?: 'live' | 'fixtures' | 'snapshot' | string; snapshotAt?: string | null }>('/health'),
   instruments: () => request<Instrument[]>('/instruments'),
   studies: () => request<StudyDef[]>('/studies'),
   runStudy: (req: RunRequest) =>
