@@ -9,7 +9,9 @@ from lattice_contracts.models import StudyResult
 from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
 from lattice_quant import regimes
-from lattice_quant.regimes import STATES, _fit, fit_regimes, pre_period_regimes, regime_prefix_key, regime_prefixes
+from lattice_quant.regimes import (
+    STATES, _fit, causal_probabilities, fit_regimes, pre_period_regimes, regime_prefix_key, regime_prefixes,
+)
 from lattice_quant.registry import get
 
 
@@ -46,18 +48,41 @@ def test_registry_contract_runtime_and_range(context):
     _fit.cache_clear()
     started = perf_counter()
     actual = get("regime_shading").run(ctx)
-    # Cold statsmodels fits have taken about four seconds on shared Windows runners.
-    assert perf_counter() - started < 5
+    # Two cold fits now produce the retrospective and separate causal timelines.
+    assert perf_counter() - started < 8
     assert StudyResult.model_validate_json(actual.model_dump_json(by_alias=True)) == actual
     assert actual.provenance == context.provenance
     assert actual.stats[0].ci is not None
     assert actual.payload.shading[0].from_ == y.index[0].isoformat()
     assert actual.payload.shading[-1].to == y.index[-1].isoformat()
+    summary = json.loads(actual.params["regimeSummary"])
+    filtered = [line for line in actual.payload.lines if line.name.endswith("(filtered)")]
+    assert all(line.points[0][0] == y.index[89].isoformat() for line in filtered)
+    current = np.argmax([line.points[-1][1] for line in filtered])
+    assert summary["currentState"] == STATES[current]
+    assert summary["stayingProbability"] == summary["transitionMatrix"][current][current]
+    assert actual.payload.shading[-1].state == STATES[current]
+    assert actual.payload.shading[-1].probability == pytest.approx(summary["currentProbability"])
     ctx = replace(ctx, range_to=y.index[-100].isoformat())
     before = get("regime_shading").run(ctx)
     changed = y.copy()
     changed.iloc[-99:] = 1000
     assert get("regime_shading").run(replace(ctx, inputs={"y": changed})) == before
+
+
+def test_causal_timeline_matches_statsmodels_and_ignores_future_returns():
+    y = sample_returns()[160:600]
+    prior = y[:90]
+    calibration = regimes._filter_calibration(tuple(prior))
+    standardized = (y - prior.mean()) / prior.std(ddof=1)
+    reference = MarkovRegression(standardized, k_regimes=3, trend="n", switching_variance=True).filter(
+        calibration.params, cov_type="none")
+    order = np.argsort(calibration.params[-3:])
+    filtered, transition, _, _ = causal_probabilities(y)
+    np.testing.assert_allclose(filtered, reference.filtered_marginal_probabilities[89:, order])
+    np.testing.assert_allclose(transition, reference.regime_transition[:, :, 0].T[np.ix_(order, order)])
+    assert np.allclose(transition.sum(axis=1), 1)
+    np.testing.assert_allclose(causal_probabilities(y[:200])[0], filtered[:111])
 
 
 def test_constant_and_short_rejected():

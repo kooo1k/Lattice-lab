@@ -11,7 +11,7 @@ from threading import Lock
 import numpy as np
 import pandas as pd
 from lattice_contracts.models import (
-    Assumption, MethodInfo, OverlayPayload, Range, Shading, Stat, StudyDef, StudyInput, StudyResult,
+    Assumption, MethodInfo, OverlayPayload, PaneLine, Range, Shading, Stat, StudyDef, StudyInput, StudyResult,
 )
 from scipy.stats import chi2
 from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
@@ -23,6 +23,7 @@ from lattice_quant.study_helpers import VERSION
 STATES = ("calm", "normal", "stressed")
 REGIME_CACHE_VERSION = f"qe15-filtered-365-v1:{VERSION}"
 _FIT_LOCKS = tuple(Lock() for _ in range(16))
+FILTER_CALIBRATION = 90
 
 
 def snapshot_regime_cache_path(snapshot: Path) -> Path:
@@ -44,7 +45,7 @@ def file_sha256(path: Path) -> str:
 
 
 @lru_cache(maxsize=8)
-def _read_regime_cache(snapshot: Path, snapshot_mtime: int, sidecar_mtime: int) -> dict[str, str]:
+def _read_regime_cache(snapshot: Path, snapshot_version: tuple[int, int], sidecar_version: tuple[int, int]) -> dict[str, str]:
     try:
         raw = json.loads(snapshot_regime_cache_path(snapshot).read_text(encoding="utf-8"))
         if raw.get("version") == REGIME_CACHE_VERSION and raw.get("snapshotSha256") == file_sha256(snapshot):
@@ -58,8 +59,10 @@ def _cached_labels() -> dict[str, str]:
     default = Path(__file__).resolve().parents[3] / "data" / "demo-snapshot.json.gz"
     snapshot = Path(os.getenv("LATTICE_SNAPSHOT_PATH") or default)
     try:
-        return _read_regime_cache(snapshot, snapshot.stat().st_mtime_ns,
-                                  snapshot_regime_cache_path(snapshot).stat().st_mtime_ns)
+        source = snapshot.stat()
+        sidecar = snapshot_regime_cache_path(snapshot).stat()
+        return _read_regime_cache(snapshot, (source.st_mtime_ns, source.st_size),
+                                  (sidecar.st_mtime_ns, sidecar.st_size))
     except OSError:
         return {}
 
@@ -72,9 +75,7 @@ class Regimes:
     converged: bool
 
 
-@lru_cache(maxsize=8)
-def _fit(values: tuple[float, ...], *, filtered: bool = False) -> Regimes:
-    y = np.asarray(values)
+def _estimate(y: np.ndarray, maxiter: int):
     scale = y.std(ddof=1)
     if len(y) < 90 or not np.isfinite(y).all() or scale <= 0:
         raise ValueError("insufficient_data: Markov regimes require 90 finite nonconstant observations")
@@ -86,8 +87,17 @@ def _fit(values: tuple[float, ...], *, filtered: bool = False) -> Regimes:
             source, target = map(int, name[2:-1].split("->"))
             start[i] = 0.9 if source == target else 0.05
     with warnings.catch_warnings(record=True):
-        fitted = model.fit(start_params=start, disp=False, maxiter=400 if filtered else 100, em_iter=5,
+        fitted = model.fit(start_params=start, disp=False, maxiter=maxiter, em_iter=5,
                            search_reps=0, cov_type="none")
+    return fitted
+
+
+@lru_cache(maxsize=8)
+def _fit(values: tuple[float, ...], *, filtered: bool = False) -> Regimes:
+    y = np.asarray(values)
+    fitted = _estimate(y, 400 if filtered else 100)
+    model = fitted.model
+    scale = y.std(ddof=1)
     variances = np.array([fitted.params[i] for i, name in enumerate(model.param_names)
                           if name.startswith("sigma2[")]) * scale ** 2
     order = np.argsort(variances)
@@ -97,6 +107,25 @@ def _fit(values: tuple[float, ...], *, filtered: bool = False) -> Regimes:
         raise ValueError("Markov regime fit produced nonfinite estimates")
     converged = bool(fitted.mle_retvals.get("converged", False))
     return Regimes(variances[order], probabilities, probabilities.argmax(axis=1), converged)
+
+
+@lru_cache(maxsize=16)
+def _filter_calibration(prior: tuple[float, ...]):
+    return _estimate(np.asarray(prior), 100)
+
+
+def causal_probabilities(values: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, bool]:
+    """Hold estimated parameters fixed after calibration; each update uses observations through that date."""
+    prior = values[:FILTER_CALIBRATION]
+    fitted = _filter_calibration(tuple(prior))
+    scale = prior.std(ddof=1)
+    variances = fitted.params[-3:] * scale ** 2
+    order = np.argsort(variances)
+    model = MarkovRegression((values - prior.mean()) / scale, k_regimes=3, trend="n", switching_variance=True)
+    filtered = model.filter(fitted.params, cov_type="none")
+    probabilities = np.asarray(filtered.filtered_marginal_probabilities)[FILTER_CALIBRATION - 1:, order]
+    transition = np.asarray(filtered.regime_transition)[:, :, 0].T[np.ix_(order, order)]
+    return probabilities, transition, variances[order], bool(fitted.mle_retvals["converged"])
 
 
 def regime_prefixes(returns: pd.Series, cutoffs: pd.Series) -> tuple[np.ndarray, dict[int, np.ndarray]]:
@@ -161,14 +190,40 @@ def input_series(ctx: ModelContext) -> pd.Series:
 def run(ctx: ModelContext) -> StudyResult:
     y = input_series(ctx)
     fitted = fit_regimes(y.to_numpy())
-    spans, begin = [], 0
-    for end in range(1, len(y) + 1):
-        if end == len(y) or fitted.labels[end] != fitted.labels[begin]:
-            state = int(fitted.labels[begin])
-            spans.append(Shading(from_=y.index[begin].isoformat(), to=y.index[end - 1].isoformat(),
-                                 state=STATES[state], probability=float(
-                                     fitted.probabilities[begin:end, state].mean())))
-            begin = end
+    filtered, transition, variances, filter_converged = causal_probabilities(y.to_numpy())
+    dates = [date.isoformat() for date in y.index]
+    current = int(filtered[-1].argmax())
+    initial = FILTER_CALIBRATION - 1
+    filtered_labels = filtered.argmax(axis=1)
+    last_change = np.flatnonzero(filtered_labels != current)
+    current_since = dates[initial + (int(last_change[-1]) + 1 if len(last_change) else 0)]
+    aligned = y.to_numpy()[initial:]
+    summary = {
+        "states": list(STATES), "currentState": STATES[current],
+        "currentSince": current_since,
+        "currentProbability": float(filtered[-1, current]), "stayingProbability": float(transition[current, current]),
+        "transitionMatrix": transition.tolist(), "calibrationObservations": FILTER_CALIBRATION,
+        "converged": filter_converged,
+        "stateStats": [{"state": name, "meanReturn": float(np.average(aligned, weights=filtered[:, i]))
+                        if filtered[:, i].sum() else None, "volatility": float(np.sqrt(variances[i])),
+                        "durationPeriods": float(1 / (1 - transition[i, i])) if transition[i, i] < 1 else None}
+                       for i, name in enumerate(STATES)],
+    }
+    lines = [PaneLine(name=f"{name} probability ({method})", points=list(zip(index, values[:, i], strict=True)))
+             for method, index, values in (("filtered", dates[initial:], filtered),
+                                           ("smoothed", dates, fitted.probabilities))
+             for i, name in enumerate(STATES)]
+    spans = []
+    for offset, probabilities in ((0, fitted.probabilities[:initial]), (initial, filtered)):
+        labels, begin = probabilities.argmax(axis=1), 0
+        for end in range(1, len(labels) + 1):
+            if end == len(labels) or labels[end] != labels[begin]:
+                state = int(labels[begin])
+                probability = (filtered[-1, current] if offset + end == len(y)
+                               else probabilities[begin:end, state].mean())
+                spans.append(Shading(from_=dates[offset + begin], to=dates[offset + end - 1],
+                                     state=STATES[state], probability=float(probability)))
+                begin = end
     statistics = []
     for state, variance in enumerate(fitted.variances):
         n = int((fitted.labels == state).sum())
@@ -178,17 +233,23 @@ def run(ctx: ModelContext) -> StudyResult:
                   float(np.sqrt((n - 1) * variance / chi2.ppf(0.025, n - 1))))
         statistics.append(Stat(name=f"{STATES[state]} volatility", value=float(np.sqrt(variance)), ci=ci))
     return StudyResult(
-        study_id="regime_shading", params={"y": str(ctx.params.get("y", "y"))},
+        study_id="regime_shading", params={"y": str(ctx.params.get("y", "y")), "regimeSummary": json.dumps(summary)},
         range=Range(from_=ctx.range_from, to=ctx.range_to),
-        verdict="conditional" if fitted.converged else "unstable", stats=statistics,
-        payload=OverlayPayload(shading=spans),
+        verdict="conditional" if fitted.converged and filter_converged else "unstable", stats=statistics,
+        payload=OverlayPayload(shading=spans, lines=lines),
         method=MethodInfo(model="regime_shading", version=VERSION,
                           formula="r_t-mean(r)=sigma_(S_t)*epsilon_t; S_t follows a 3-state Markov chain",
                           assumptions=[Assumption(name="optimizer converged", ok=fitted.converged,
                                                   detail="Deterministic persistent-transition start; 100 iterations."),
                                        Assumption(name="retrospective state estimates", ok=True,
                                                   detail="Smoothed probabilities use the entire selected range; "
-                                                  "not out-of-sample trading signals. States ordered by variance."),
+                                                  "they supply the shading before the causal filter is calibrated. "
+                                                  "States are ordered by variance."),
+                                       Assumption(name="real-time state estimates", ok=filter_converged,
+                                                  detail="Calibrates on the first 90 returns. Subsequent filtered values "
+                                                  "use only returns available through their date. The final filtered "
+                                                  "probabilities determine the current state. Transition rows are "
+                                                  "origin states. Mean returns are weighted by filtered membership."),
                                        Assumption(name="Gaussian within-state returns", ok=False,
                                                   detail="Not established. Volatility intervals are conditional "
                                                   "chi-square approximations, ignoring fitted-state uncertainty; "
@@ -200,5 +261,5 @@ def run(ctx: ModelContext) -> StudyResult:
 
 register(Model(StudyDef(id="regime_shading", name="Volatility regimes", category="overlay",
                         placement="overlay", question="Which volatility state was in force?",
-                        method="3-state Markov-switching variance; retrospective probabilities",
+                        method="3-state Markov-switching variance; filtered and smoothed probabilities",
                         inputs=[StudyInput(name="y", kind="instrument")]), VERSION, run, min_obs=90))
