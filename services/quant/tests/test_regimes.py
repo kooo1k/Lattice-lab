@@ -1,4 +1,5 @@
 from dataclasses import replace
+import json
 from time import perf_counter
 
 import numpy as np
@@ -7,7 +8,8 @@ import pytest
 from lattice_contracts.models import StudyResult
 from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
-from lattice_quant.regimes import STATES, _fit, fit_regimes, pre_period_regimes
+from lattice_quant import regimes
+from lattice_quant.regimes import STATES, _fit, fit_regimes, pre_period_regimes, regime_prefix_key, regime_prefixes
 from lattice_quant.registry import get
 
 
@@ -86,3 +88,54 @@ def test_pre_period_is_filtered_on_strictly_prior_observations(context):
     changed = values.copy()
     changed.loc[cutoff:] = 1000
     pd.testing.assert_series_equal(pre_period_regimes(changed, cutoffs), actual)
+
+
+def test_causal_cache_hash_uses_only_prior_values(context):
+    values = pd.Series(sample_returns(), index=context.inputs["y"].index)
+    cutoff = values.index[450]
+    cutoffs = pd.Series([cutoff])
+    _, original = regime_prefixes(values, cutoffs)
+    key = regime_prefix_key(original[450])
+    values.iloc[450:] += 1000
+    _, future_edit = regime_prefixes(values, cutoffs)
+    assert regime_prefix_key(future_edit[450]) == key
+    values.iloc[449] += 1
+    _, prior_edit = regime_prefixes(values, cutoffs)
+    assert regime_prefix_key(prior_edit[450]) != key
+
+
+@pytest.mark.parametrize("invalidate", ["snapshot", "model"])
+def test_snapshot_cache_rejects_stale_labels_and_memoizes_live_fit(tmp_path, monkeypatch, context, invalidate):
+    snapshot = tmp_path / "snapshot.json.gz"
+    snapshot.write_bytes(b"snapshot version one")
+    monkeypatch.setenv("LATTICE_SNAPSHOT_PATH", str(snapshot))
+    values = pd.Series(sample_returns(), index=context.inputs["y"].index)
+    cutoffs = pd.Series([values.index[451]])
+    _, prefixes = regime_prefixes(values, cutoffs)
+    key = regime_prefix_key(prefixes[451])
+    sidecar = regimes.snapshot_regime_cache_path(snapshot)
+    metadata = {"version": regimes.REGIME_CACHE_VERSION, "snapshotSha256": regimes.file_sha256(snapshot),
+                "labels": {key: "calm"}}
+    sidecar.write_text(json.dumps(metadata), encoding="utf-8")
+    calls = []
+
+    def fake_fit(prefix, *, filtered):
+        assert filtered and prefix == tuple(prefixes[451])
+        calls.append(prefix)
+        return regimes.Regimes(np.array([]), np.array([]), np.array([2]), True)
+
+    monkeypatch.setattr(regimes, "_fit", fake_fit)
+    regimes._filtered_label.cache_clear()
+    try:
+        assert pre_period_regimes(values, cutoffs).iloc[0] == "calm"
+        assert not calls
+        if invalidate == "snapshot":
+            snapshot.write_bytes(b"snapshot version two")
+        else:
+            metadata["version"] = "obsolete"
+            sidecar.write_text(json.dumps(metadata), encoding="utf-8")
+        assert pre_period_regimes(values, cutoffs).iloc[0] == "stressed"
+        assert pre_period_regimes(values, cutoffs).iloc[0] == "stressed"
+        assert len(calls) == 1
+    finally:
+        regimes._filtered_label.cache_clear()

@@ -2,6 +2,11 @@
 import warnings
 from dataclasses import dataclass
 from functools import lru_cache
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+from threading import Lock
 
 import numpy as np
 import pandas as pd
@@ -16,6 +21,47 @@ from lattice_quant.registry import Model, ModelContext, register
 from lattice_quant.study_helpers import VERSION
 
 STATES = ("calm", "normal", "stressed")
+REGIME_CACHE_VERSION = f"qe15-filtered-365-v1:{VERSION}"
+_FIT_LOCKS = tuple(Lock() for _ in range(16))
+
+
+def snapshot_regime_cache_path(snapshot: Path) -> Path:
+    return snapshot.with_name(f"{snapshot.name}.regimes.json")
+
+
+def regime_prefix_key(values: np.ndarray) -> str:
+    # Canonicalize last-bit differences in log returns across NumPy builds.
+    canonical = np.round(values, 10).astype("<f8", copy=False)
+    return sha256(canonical.tobytes()).hexdigest()
+
+
+def file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        digest = sha256()
+        for chunk in iter(lambda: stream.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+@lru_cache(maxsize=8)
+def _read_regime_cache(snapshot: Path, snapshot_mtime: int, sidecar_mtime: int) -> dict[str, str]:
+    try:
+        raw = json.loads(snapshot_regime_cache_path(snapshot).read_text(encoding="utf-8"))
+        if raw.get("version") == REGIME_CACHE_VERSION and raw.get("snapshotSha256") == file_sha256(snapshot):
+            return {key: state for key, state in raw["labels"].items() if state in STATES}
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        pass
+    return {}
+
+
+def _cached_labels() -> dict[str, str]:
+    default = Path(__file__).resolve().parents[3] / "data" / "demo-snapshot.json.gz"
+    snapshot = Path(os.getenv("LATTICE_SNAPSHOT_PATH") or default)
+    try:
+        return _read_regime_cache(snapshot, snapshot.stat().st_mtime_ns,
+                                  snapshot_regime_cache_path(snapshot).stat().st_mtime_ns)
+    except OSError:
+        return {}
 
 
 @dataclass(frozen=True)
@@ -53,21 +99,36 @@ def _fit(values: tuple[float, ...], *, filtered: bool = False) -> Regimes:
     return Regimes(variances[order], probabilities, probabilities.argmax(axis=1), converged)
 
 
-def pre_period_regimes(returns: pd.Series, cutoffs: pd.Series) -> pd.Series:
-    """Refit QE-15 on the latest 365 observations strictly before each cutoff."""
+def regime_prefixes(returns: pd.Series, cutoffs: pd.Series) -> tuple[np.ndarray, dict[int, np.ndarray]]:
     returns = aligned_frame({"returns": returns}, min_obs=90)["returns"]
     timestamps = [pd.Timestamp(value) for value in cutoffs]
     if any(pd.isna(stamp) or stamp.tz is None for stamp in timestamps):
         raise ValueError("regime cutoffs must be timezone-aware timestamps")
     ends = returns.index.searchsorted(pd.DatetimeIndex(timestamps), side="left")
     values = returns.to_numpy()
+    return ends, {end: values[max(0, end - 365):end] for end in np.unique(ends)}
+
+
+@lru_cache(maxsize=4096)
+def _filtered_label(prefix: tuple[float, ...]) -> str:
+    fitted = _fit(prefix, filtered=True)
+    if not fitted.converged:
+        raise ValueError("QE-15 Markov regime did not converge before a requested cutoff")
+    return STATES[int(fitted.labels[-1])]
+
+
+def pre_period_regimes(returns: pd.Series, cutoffs: pd.Series) -> pd.Series:
+    """Use QE-15 on the latest 365 observations strictly before each cutoff."""
+    ends, prefixes = regime_prefixes(returns, cutoffs)
+    cache = _cached_labels()
     labels = {}
-    for end in np.unique(ends):
-        prefix = values[max(0, end - 365):end]
-        fitted = _fit(tuple(prefix.tolist()), filtered=True)
-        if not fitted.converged:
-            raise ValueError("QE-15 Markov regime did not converge before a requested cutoff")
-        labels[end] = STATES[int(fitted.labels[-1])]
+    for end, prefix in prefixes.items():
+        key = regime_prefix_key(prefix)
+        if key in cache:
+            labels[end] = cache[key]
+        else:
+            with _FIT_LOCKS[int(key[:2], 16) % len(_FIT_LOCKS)]:
+                labels[end] = _filtered_label(tuple(prefix))
     return pd.Series([labels[end] for end in ends], index=cutoffs.index, name="regime")
 
 

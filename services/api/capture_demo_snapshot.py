@@ -124,9 +124,12 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
 
 
 if __name__ == "__main__":
+    from precompute_snapshot_regimes import write_cache
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--recorded", action="store_true", help="Package the checked-in upstream recordings offline")
     parser.add_argument("--output", type=Path, default=snapshot_path())
     args = parser.parse_args()
     capture_time = capture_snapshot(args.output, recorded=args.recorded)
     print(f"Saved {args.output} with capture time {capture_time.isoformat()}")
+    print(f"Saved {write_cache(args.output)} causal regime labels next to the snapshot")

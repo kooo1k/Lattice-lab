@@ -44,6 +44,7 @@ $env:PYTHONPATH = 'contracts/python;services/quant;services/data;services/api'
 .venv/Scripts/python.exe services/api/capture_demo_snapshot.py --recorded
 $snapshot = (Resolve-Path '.\data\demo-snapshot.json.gz').Path
 fly ssh sftp put $snapshot /data/demo-snapshot.json.gz --app $flyApp
+fly ssh sftp put "$snapshot.regimes.json" /data/demo-snapshot.json.gz.regimes.json --app $flyApp
 fly deploy --app $flyApp --ha=false
 Invoke-RestMethod "https://$flyApp.fly.dev/health"
 ```
