@@ -91,3 +91,60 @@ def test_snapshot_path_default_and_custom_env_override(tmp_path, monkeypatch):
     missing = client.get("/health")
     assert missing.status_code == 503
     assert missing.json()["error"]["code"] == "snapshot_unavailable"
+
+
+def test_demo_snapshot_fits_both_execution_cost_pools_with_fees_and_derivatives(tmp_path, monkeypatch):
+    path = tmp_path / "snapshot.json.gz"
+    assert capture_snapshot(path, recorded=True) == RECORDED_AS_OF
+    monkeypatch.setenv("LATTICE_SNAPSHOT", "1")
+    monkeypatch.setenv("LATTICE_FIXTURES", "0")
+    monkeypatch.delenv("LATTICE_SNAPSHOT_PATH", raising=False)
+    monkeypatch.setattr(snapshot, "SNAPSHOT_PATH", path)
+
+    def deny_network(*args, **kwargs):
+        raise AssertionError("Snapshot replay must not call a live transport")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", deny_network)
+    client = TestClient(app)
+
+    expected = [
+        ("49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6", 10.0, "solana:getAccountInfo/DrdecJVzkaRsf1TQu1g7iFncaokikVTHqpzPjenjRySY"),
+        ("Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE", 4.0, "solana:getAccountInfo/Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE"),
+    ]
+    for pool_addr, expected_fee_bps, expected_endpoint in expected:
+        resp = client.post(
+            "/studies/run",
+            json={
+                "studyId": "execution_cost",
+                "params": {"pool": pool_addr, "notionalUsd": 1000},
+                "range": {"from": "2026-11-11T00:00:00Z", "to": "2026-12-11T00:00:00Z"},
+            },
+        )
+        assert resp.status_code == 200, f"{pool_addr}: {resp.text}"
+        body = resp.json()
+        data = body["payload"]["data"]
+        assert data["feeKnown"] is True
+        assert data["feeBps"] == expected_fee_bps
+        assert data["feeSource"] == expected_endpoint
+        assert data["trades"] >= 21
+        cal = data.get("calibration") or {}
+        assert cal.get("feeBps") == expected_fee_bps
+        assert any(
+            p["source"] == "solana" and p["endpoint"] == expected_endpoint and p["sample"] is False
+            for p in body["provenance"]
+        )
+
+    deriv = client.get("/derivatives/snapshot")
+    assert deriv.status_code == 200, deriv.text
+    dbody = deriv.json()
+    assert dbody["snapshot"] is True
+    assert dbody["snapshotKind"] == "point_in_time"
+    assert dbody["dataMode"] == "snapshot"
+    assert dbody["snapshotAt"] == RECORDED_AS_OF.isoformat()
+    assert dbody["provenance"]["sample"] is False
+    assert [a["asset"] for a in dbody["assets"]] == ["BTC", "ETH", "SOL"]
+    for asset in dbody["assets"]:
+        assert asset["openInterestUsd"] > 0
+        assert asset["fundingRate"] is not None
+        assert asset["basis"] is not None
+        assert len(asset["venuesUsed"]) >= 1

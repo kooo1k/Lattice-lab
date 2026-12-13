@@ -79,4 +79,10 @@ def warm_demo(provider: DataProvider, evaluator: StudyEvaluator) -> None:
         except ApiError as exc:
             logger.warning("Demo warmup compassPrices unavailable (%s): %s", exc.code, exc.message)
 
+    try:
+        with source_feed("workstation", "Startup warmup: derivativesSnapshot"):
+            provider.get_derivatives_snapshot()
+    except ApiError as exc:
+        logger.warning("Demo warmup derivativesSnapshot unavailable (%s): %s", exc.code, exc.message)
+
     logger.info("Demo warmup finished in %.2fs", (datetime.now(UTC) - started).total_seconds())

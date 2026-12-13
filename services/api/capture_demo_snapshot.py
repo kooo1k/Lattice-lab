@@ -11,7 +11,13 @@ from lattice_data.adapters.coingecko import XSTOCKS_LAUNCH_START, CoinGeckoAdapt
 from lattice_data.adapters.fred import FredAdapter
 from lattice_data.coingecko_client import CoinGeckoClient, load_dotenv
 from lattice_data.fred_client import FredClient
-from lattice_data.recorded_fixtures import RECORDED_AS_OF, make_recorded_coingecko_transport, make_recorded_fred_transport
+from lattice_data.recorded_fixtures import (
+    RECORDED_AS_OF,
+    make_recorded_coingecko_transport,
+    make_recorded_fred_transport,
+    make_recorded_solana_transport,
+)
+from lattice_data.solana_fees import DEMO_EXECUTION_POOLS, SolanaRpcClient
 from lattice_data.storage import default_field_for_instrument
 
 from app.provider import DataProvider
@@ -22,6 +28,7 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
     captured = RECORDED_AS_OF if recorded else datetime.now(UTC)
     coin_tape = SnapshotRecorder(make_recorded_coingecko_transport() if recorded else httpx.HTTPTransport())
     fred_tape = SnapshotRecorder(make_recorded_fred_transport() if recorded else httpx.HTTPTransport())
+    solana_tape = SnapshotRecorder(make_recorded_solana_transport() if recorded else httpx.HTTPTransport())
 
     def clock() -> datetime:
         return captured
@@ -31,11 +38,18 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
     no_key = "" if recorded else None
     with CoinGeckoClient(api_key=no_key, transport=coin_tape, now_fn=clock) as cg, FredClient(
         api_key=no_key, transport=fred_tape, now_fn=clock,
-    ) as fred:
+    ) as fred, SolanaRpcClient(
+        rpc_url="https://recorded-fixture.invalid" if recorded else None,
+        transport=solana_tape,
+        now_fn=clock,
+    ) as solana_rpc:
         if not recorded and not (cg.has_api_key and fred.has_api_key):
             raise ValueError("Set COINGECKO_API_KEY and FRED_API_KEY before capturing live data")
-        provider = DataProvider([CoinGeckoAdapter(cg, now_fn=clock), FredAdapter(fred, now_fn=clock)],
-                                fixture_mode=False)
+        provider = DataProvider(
+            [CoinGeckoAdapter(cg, now_fn=clock), FredAdapter(fred, now_fn=clock)],
+            fixture_mode=False,
+            solana_rpc=solana_rpc,
+        )
         for instrument in provider.instruments():
             series = provider.load_or_fetch_series(
                 instrument.id, field=default_field_for_instrument(instrument), freq="1d",
@@ -75,9 +89,25 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
                         exclude_honeypots=exclude_honeypots,
                         quote_token_preset=preset,
                     )
+        # Capture metadata, recent trades, and on-chain fee accounts for the demo execution-cost pools.
+        for pool_addr in DEMO_EXECUTION_POOLS:
+            cg.get_with_meta(
+                f"/onchain/networks/solana/pools/{pool_addr}",
+                endpoint_template="/onchain/networks/solana/pools/{address}",
+            )
+            cg.get_with_meta(
+                f"/onchain/networks/solana/pools/{pool_addr}/trades",
+                endpoint_template="/onchain/networks/solana/pools/{address}/trades",
+            )
+            provider.resolve_pool_fee(pool_addr)
+        # Capture the point-in-time perpetual derivatives snapshot (BTC, ETH, SOL).
+        provider.get_derivatives_snapshot()
 
-    archive = {"version": 1, "capturedAt": captured.isoformat(),
-               "responses": coin_tape.responses | fred_tape.responses}
+    archive = {
+        "version": 1,
+        "capturedAt": captured.isoformat(),
+        "responses": coin_tape.responses | fred_tape.responses | solana_tape.responses,
+    }
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temp_path = Path(stream.name)
