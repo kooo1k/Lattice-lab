@@ -28,6 +28,7 @@ import { CoefficientPlot, LagCard, MacroAnswerCard, MacroSeries, modelBreak } fr
 import { ReproKey } from './ReproKey';
 import type { RegimeFit } from './Companions';
 
+import { CorrHeatmap } from './CorrHeatmap';
 import { Term, Terms } from './Term';
 /** The API's evidence note: how far the result is from changing its answer. */
 export interface EvidenceNote {
@@ -107,6 +108,8 @@ export interface ModelWorkspaceProps {
   onCharts: () => void;
   /** Macro liquidity: the answer per driver, the coefficient plot, the lag test and the API's regime spans. */
   macro?: {
+    /** The outcome and regressor instrument ids, for the correlation matrix. */
+    seriesIds: string[];
     regimes: readonly { from: string; to: string; state: string }[];
     regimesMethod: string | null;
     granger: StudyResult | null | 'loading' | 'error';
@@ -191,6 +194,15 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                       <span className="dim">{macro.xName} → {macro.yName}</span>
                     </div>
                     <LagCard granger={macro.granger} xName={macro.xName} yName={macro.yName} />
+                  </section>
+                  <section className="card hm-card" aria-label="Correlations">
+                    <CorrHeatmap
+                      title="Correlations"
+                      ids={macro.seriesIds}
+                      nameOf={props.instrumentName}
+                      range={result.range}
+                      workspaceId={props.workspaceId}
+                    />
                   </section>
                 </div>
                 <section className="card mw-time" aria-label="Time series">

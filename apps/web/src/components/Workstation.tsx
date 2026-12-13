@@ -389,6 +389,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const macroView =
     !preset && !onchain
       ? {
+          seriesIds: [fit.y, ...fit.regressors].filter((id): id is string => !!id),
           regimes: regimeRun && typeof regimeRun === 'object' && regimeRun.payload.kind === 'overlay' ? (regimeRun.payload.shading ?? []) : [],
           regimesMethod: regimeRun && typeof regimeRun === 'object' && typeof regimeRun.params?.methodName === 'string' ? regimeRun.params.methodName : null,
           granger: grangerRun,
