@@ -644,6 +644,15 @@ export function StackedChart({
                       [{fmtNum(lo.value)}, {fmtNum(hi.value)}]
                     </span>
                   )}
+                  {l.companion && (
+                    <span className="muted">
+                      {' '}
+                      · {l.companion.name} {(() => {
+                        const c = valueAtOrBefore(l.companion.points, t);
+                        return c ? fmtNum(c.value) : '—';
+                      })()}
+                    </span>
+                  )}
                 </span>
               );
             })}

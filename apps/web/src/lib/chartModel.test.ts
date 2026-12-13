@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { OverlayPayload, PanePayload, StudyResult } from '@contracts';
-import { allBreaks, buildChartModel, toPoints, unionTimes, valueAt, valueAtOrBefore } from './chartModel';
+import { allBreaks, buildChartModel, stressedRealTime, toPoints, unionTimes, valueAt, valueAtOrBefore } from './chartModel';
 import { isoToSec } from './time';
 
 const fixture = <T>(name: string): T =>
@@ -71,5 +71,24 @@ describe('chart model (BL-04)', () => {
   it('drops panes with no drawable points', () => {
     const empty: PanePayload = { kind: 'pane', title: 'E', lines: [{ name: 'e', points: [] }] };
     expect(buildChartModel([{ id: 'e', studyId: 'level', payload: empty }])).toEqual([]);
+  });
+});
+
+describe('regime pane', () => {
+  it('keeps one line, the stressed real-time probability, with the smoothed one only for the readout', () => {
+    const line = (name: string, v: number) => ({ name, points: [['2026-12-01T00:00:00Z', v] as [string, number]], band: null, axis: null });
+    const names = ['calm', 'normal', 'stressed'];
+    const lines = [...names.map((n) => line(`${n} probability (filtered)`, 0.1)), ...names.map((n) => line(`${n} probability (smoothed)`, 0.9))];
+    const r = stressedRealTime(lines as never)!;
+    expect(r.line.name).toBe('Stressed state, real-time probability');
+    expect(r.line.points[0][1]).toBe(0.1);
+    expect(r.smoothed?.name).toBe('stressed probability (smoothed)');
+    const model = buildChartModel(
+      [{ id: 'p', studyId: 'rolling_beta', payload: { kind: 'pane', title: 'Beta', lines: [line('beta', 1)] } as never }],
+      [{ studyId: 'regime_shading', target: 'p', payload: { kind: 'overlay', lines } as never }],
+    );
+    const pane = model.find((p) => p.studyIds.includes('regime_shading') && p.id.includes(':cmp:'))!;
+    expect(pane.lines).toHaveLength(1);
+    expect(pane.lines[0].companion?.points[0].value).toBe(0.9);
   });
 });

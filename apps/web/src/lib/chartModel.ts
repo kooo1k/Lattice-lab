@@ -23,6 +23,8 @@ export interface ChartLine {
   /** Where the line's numbers come from (TR-01) and the rhythm they should update at (TR-02). */
   provenance: Provenance[];
   cadence?: Cadence;
+  /** A second estimate shown only in the crosshair readout, never drawn (the regime's smoothed probability). */
+  companion?: { name: string; points: ChartPoint[] };
 }
 
 export interface ChartShade {
@@ -179,14 +181,19 @@ export function buildChartModel(panes: readonly PaneSource[], overlays: readonly
         /* skip */
       }
     }
-    const compare = p.lines ?? [];
+    const regime = ov.studyId === 'regime_shading' ? stressedRealTime(p.lines ?? []) : null;
+    const compare = regime ? [regime.line] : (p.lines ?? []);
     if (compare.length) {
       // Compared series have no stated unit: a pane of their own under the target, never a second axis on it.
       const id = `${pane.id}:cmp:${ov.studyId}`;
       model.splice(model.indexOf(pane) + 1, 0, {
         id,
         title: compare.map((l) => l.name).join(', '),
-        lines: compare.map((l, i) => ({ ...toLine(l, `${id}:${i}`, COMPARE_COLOR, 'compare', 'right'), provenance: ov.provenance ?? [] })),
+        lines: compare.map((l, i) => ({
+          ...toLine(l, `${id}:${i}`, COMPARE_COLOR, 'compare', 'right'),
+          provenance: ov.provenance ?? [],
+          ...(regime?.smoothed ? { companion: { name: 'smoothed', points: toLine(regime.smoothed, `${id}:s`, COMPARE_COLOR, 'compare', 'right').points } } : {}),
+        })),
         refLines: [],
         shading: [],
         markers: [],
@@ -203,6 +210,17 @@ export function buildChartModel(panes: readonly PaneSource[], overlays: readonly
     pane.lines = pane.lines.filter((l) => l.points.length > 0);
   }
   return model.filter((p) => p.lines.length > 0);
+}
+
+/**
+ * The regime study's lines reduced to one: the stressed state's real-time (filtered) probability, named in words,
+ * with its smoothed probability kept only for the readout. Null when the API sent no filtered stressed line.
+ */
+export function stressedRealTime(lines: readonly PaneLine[]): { line: PaneLine; smoothed: PaneLine | null } | null {
+  const filtered = lines.find((l) => /^stressed\b.*\(filtered\)$/i.test(l.name));
+  if (!filtered) return null;
+  const smoothed = lines.find((l) => /^stressed\b.*\(smoothed\)$/i.test(l.name)) ?? null;
+  return { line: { ...filtered, name: 'Stressed state, real-time probability' }, smoothed };
 }
 
 /** All times on the shared axis, ascending and unique: the chart's logical index maps into this array. */

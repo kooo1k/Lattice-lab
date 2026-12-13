@@ -3,20 +3,27 @@
 // VW-07 event markers: the release calendar loaded once per page, a toggle per event type, and the markers themselves
 // for SVG charts (<SvgEventMarks>) and for the canvas charts (<EventOverlay>, positioned by the chart's own time
 // scale). Hover or focus a marker for the event type, the release date and time in UTC and New York, and the source.
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import type { Provenance } from '@contracts';
 import { createPortal } from 'react-dom';
 import { api, type MacroEvent } from '@/lib/api';
 import { EVENT_NAME, EVENT_SHORT, EVENT_TYPES, sourceWords, type EventType } from '@/lib/events';
 import { formatClock, formatDay } from '@/lib/time';
+import { useReportProvenance } from './ProvenanceProvider';
 
 let pending: Promise<MacroEvent[]> | null = null;
+/** Where the calendar's dates came from, credited in the status bar while any markers are switched on. */
+let calendarProvenance: Provenance[] = [];
 
 /** The API's release calendar (every type), loaded once per page; null while loading or when it did not load. */
 export function useMacroEvents(): MacroEvent[] | null {
   const [ev, setEv] = useState<MacroEvent[] | null>(null);
   useEffect(() => {
     let live = true;
-    (pending ??= api.events().then((r) => r.events))
+    (pending ??= api.events().then((r) => {
+      calendarProvenance = r.provenance ?? [];
+      return r.events;
+    }))
       .then((v) => live && setEv(v))
       .catch(() => {
         pending = null;
@@ -42,6 +49,10 @@ export function useEventToggles(defaultOn: boolean): [Set<string>, (t: EventType
 }
 
 export function EventToggles({ on, toggle }: { on: ReadonlySet<string>; toggle: (t: EventType) => void }) {
+  // The release dates are FRED's (and published schedules'): credit them while any markers are drawn.
+  const id = useId();
+  const groups = useMemo(() => (on.size ? [{ usedBy: 'Macro release markers', provenance: calendarProvenance }] : []), [on]);
+  useReportProvenance(`events${id}`, groups);
   return (
     <span className="ev-toggles" role="group" aria-label="Macro releases on the chart">
       <span className="dim">Releases</span>

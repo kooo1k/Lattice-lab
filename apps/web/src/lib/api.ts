@@ -1,5 +1,6 @@
 import { labelWords } from './format';
 import type {
+  Provenance,
   HypothesisResult,
   HypothesisSpec,
   Freq,
@@ -155,6 +156,8 @@ export interface MacroEvent {
 export interface MacroEvents {
   asOf: string | null;
   events: MacroEvent[];
+  /** Where the release dates were read from. */
+  provenance?: Provenance[];
 }
 
 export interface WeekendAssets {
