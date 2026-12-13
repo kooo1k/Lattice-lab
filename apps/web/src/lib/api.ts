@@ -91,6 +91,11 @@ export interface RunRequest {
   workspaceId?: string;
   /** The user's hypothesis in their own words, stored with the run in the ledger (at most 500 characters). */
   hypothesis?: string;
+  /**
+   * Whether the ledger records this run: true only for deliberate runs (Run model, Run tests, Signal check); studies
+   * a page runs on load send false. Unset means false.
+   */
+  record?: boolean;
 }
 
 export interface SeriesQuery {
@@ -164,9 +169,9 @@ export const api = {
   instruments: () => request<Instrument[]>('/instruments'),
   studies: () => request<StudyDef[]>('/studies'),
   runStudy: (req: RunRequest) =>
-    request<StudyResult>('/studies/run', { method: 'POST', body: JSON.stringify(inLedger(req)) }),
+    request<StudyResult>('/studies/run', { method: 'POST', body: JSON.stringify(inLedger({ ...req, record: req.record ?? false })) }),
   runBatch: (items: RunRequest[]) =>
-    request<StudyResult[]>('/studies/run-batch', { method: 'POST', body: JSON.stringify(inLedger({ items } as { items: RunRequest[]; workspaceId?: string })) }),
+    request<StudyResult[]>('/studies/run-batch', { method: 'POST', body: JSON.stringify(inLedger({ items: items.map((i) => ({ ...i, record: i.record ?? false })) } as { items: RunRequest[]; workspaceId?: string })) }),
   weekendAssets: () => request<WeekendAssets>('/weekend/assets'),
   series: (q: SeriesQuery) => {
     const p = new URLSearchParams({ ids: q.ids.join(','), field: q.field, freq: q.freq });
@@ -179,7 +184,7 @@ export const api = {
   events: (from?: string) => request<MacroEvents>(`/events${from ? `?from=${encodeURIComponent(from)}` : ''}`),
   onchainScreen: (query: string, workspaceId = 'onchain') => {
     const ws = ledgerOverride() ?? workspaceId;
-    return request<StudyResult>(`/onchain/screen?${query}&workspaceId=${encodeURIComponent(ws)}`);
+    return request<StudyResult>(`/onchain/screen?${query}&workspaceId=${encodeURIComponent(ws)}&record=false`);
   },
   sourceCalls: (screen: string) =>
     request<LoggedCall[]>(`/sources/calls?screen=${encodeURIComponent(screen)}`),
@@ -189,8 +194,8 @@ export const api = {
     request<HypothesisSpec>('/hypothesis/parse', { method: 'POST', body: JSON.stringify({ claim }) }),
   authSolana: (body: { wallet: string; message: string; signature: string }) =>
     request<{ token: string }>('/auth/solana', { method: 'POST', body: JSON.stringify(body) }),
-  runHypothesis: (spec: HypothesisSpec, workspaceId: string) =>
-    request<HypothesisResult>(`/hypothesis/run?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}`, { method: 'POST', body: JSON.stringify(spec) }),
+  runHypothesis: (spec: HypothesisSpec, workspaceId: string, record = false) =>
+    request<HypothesisResult>(`/hypothesis/run?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}&record=${record}`, { method: 'POST', body: JSON.stringify(spec) }),
   /** Every recorded run in a workspace, newest first, with its workspace-corrected q (RL-02). */
   ledger: (workspaceId: string, limit = 500) => request<LedgerResponse>(`/ledger?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}&limit=${limit}`),
   /** The archived result saved under a reproducibility key. */
@@ -215,10 +220,15 @@ export interface LedgerRun {
   originalHypothesis?: string | null;
   /** How many times the same test was run again (identical study, parameters and data). */
   rerunCount?: number;
+  /** The research question this run answers, as the API keys it; variants of one question share it. */
+  question?: string | null;
 }
 
 export interface LedgerResponse {
   workspaceId: string;
   testCount: number;
+  /** Tests with a usable p-value (re-runs count once), and how many have a workspace q below 0.05. */
+  distinctTestCount?: number;
+  survivorCount?: number;
   runs: LedgerRun[];
 }

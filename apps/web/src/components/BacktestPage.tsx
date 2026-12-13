@@ -46,7 +46,7 @@ function useRun(req: ReturnType<typeof backtestRequest> | null, seq: number): Ru
     let alive = true;
     setRun({ status: 'loading' });
     api
-      .runStudy({ ...req, workspaceId: 'weekend' })
+      .runStudy({ ...req, workspaceId: 'weekend', record: seq > 0 })
       .then((result) => alive && setRun({ status: 'ok', result }))
       .catch((e) => alive && setRun({ status: 'error', error: e instanceof Error ? e.message : describeError(e) }));
     return () => {

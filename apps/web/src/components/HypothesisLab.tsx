@@ -88,7 +88,7 @@ export function HypothesisLab() {
     setInspect(null);
     setRun({ status: 'running', spec: s });
     try {
-      const result = await api.runHypothesis(s, 'lab');
+      const result = await api.runHypothesis(s, 'lab', true);
       if (n !== seq.current) return;
       // The note is the user's own words: kept with this result, never sent for interpretation.
       try {

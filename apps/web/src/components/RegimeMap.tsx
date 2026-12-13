@@ -1,9 +1,10 @@
 'use client';
 
-// Regime map: each asset's correlation to BTC and its β to a driver, as two interval plots sharing one row per asset
-// (grouped by class), with 95% intervals and a zero line each; filled dots survive the correction across every asset
-// (q < 0.05), hollow dots do not. Then the asset table and a panel for the selected asset. A direction is named only
-// when the β survives the correction. All figures come from the API's compass study and rolling β.
+// Regime map, built around two questions: what state the market is in (Bitcoin's price over its volatility-regime
+// timeline, the state now, each state's volatility) and which relationships change with the regime (calm vs stressed
+// β per pair with the API's difference test). Below, the cross-asset snapshot: each asset's correlation to BTC and β
+// to a driver as two interval plots, the asset table and a panel for the selected asset; a direction is named only
+// when the β survives the correction. Every figure is the API's.
 import type { AssetClass, Provenance, StudyResult } from '@contracts';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -35,7 +36,8 @@ import { tickerQuote } from '@/lib/ticker';
 import { formatDay } from '@/lib/time';
 import { AppShell } from './AppShell';
 import { useReportProvenance } from './ProvenanceProvider';
-import { RegimeTimeline } from './RegimeTimeline';
+import { MarketState } from './MarketState';
+import { RegimeRelations } from './RegimeRelations';
 import { State } from './State';
 import { useRegimeMap } from './useRegimeMap';
 
@@ -105,28 +107,31 @@ export function RegimeMap() {
 
   return (
     <AppShell>
+      <div className="rm">
+        <div className="rm-intro">
+          <h1>Regime map</h1>
+          <span className="cmp-asof">{data.asOf ? `Data to ${formatDay(new Date(data.asOf - 86_400_000).toISOString())} · daily close UTC` : ''}</span>
+        </div>
+        <MarketState asOf={data.asOf} outcome="btc" outcomeName={data.instruments.find((i) => i.id === 'btc')?.name ?? 'btc'} />
+        <RegimeRelations asOf={data.asOf} instruments={data.instruments} />
+
+        <section className="rm-snap" aria-labelledby="rm-snap">
       <div className="cmp">
         <div className="cmp-main">
           <div className="cmp-intro">
             <div>
-              <h1>Regime map</h1>
+              <h2 id="rm-snap">Cross-asset snapshot</h2>
               <p>
                 Each asset&rsquo;s correlation to BTC and its β to {driver.words}, with 95% intervals. Filled dots stay significant after correcting for
                 testing every asset at once (q &lt; {ALPHA}); hollow dots do not.
               </p>
             </div>
-            <span className="cmp-asof">
-              {data.asOf ? `As of ${formatDay(new Date(data.asOf - 86_400_000).toISOString())} · daily close UTC` : ''}
-              {loading && (
-                <span className="cmp-progress" role="status">
-                  {' '}
-                  · computing every asset…
-                </span>
-              )}
-            </span>
+            {loading && (
+              <span className="cmp-asof cmp-progress" role="status">
+                computing every asset…
+              </span>
+            )}
           </div>
-
-          <RegimeTimeline asOf={data.asOf} outcomeName={data.universe.find((i) => i.id === 'btc')?.name ?? 'btc'} />
 
           <div className="cmp-filters">
             <div className="seg-group" role="group" aria-label="Asset class">
@@ -288,6 +293,8 @@ export function RegimeMap() {
             <State compact kind={loading ? 'loading' : 'empty'} title={loading ? 'Placing assets…' : 'Pick an asset on the chart or in the table'} />
           )}
         </aside>
+      </div>
+        </section>
       </div>
     </AppShell>
   );
@@ -454,7 +461,7 @@ function SelectedAsset({
   const s = data.prices.get(point.id);
   const quote = s && inst ? tickerQuote(inst, s) : null;
   const linkNow = linkLabel(point.beta, driverWords);
-  const day = new Date(data.asOf).toISOString().slice(0, 10);
+  const day = new Date((data.asOf ?? Date.now()) - 86_400_000).toISOString().slice(0, 10);
   const linkThen = then ? linkLabel(then.beta, driverWords) : null;
   return (
     <div className="cmp-sel">
@@ -474,7 +481,7 @@ function SelectedAsset({
         )}
       </div>
 
-      <RollingBeta id={point.id} driverId={driverId} window={window} label={`Rolling ${driverLabel}, ${window}D`} />
+      <RollingBeta id={point.id} driverId={driverId} window={window} asOf={data.asOf} label={`Rolling ${driverLabel}, ${window}D`} />
 
       <dl className="cmp-facts">
         <div>
@@ -527,23 +534,25 @@ function SelectedAsset({
   );
 }
 
-function RollingBeta({ id, driverId, window, label }: { id: string; driverId: string; window: number; label: string }) {
+function RollingBeta({ id, driverId, window, label, asOf }: { id: string; driverId: string; window: number; label: string; asOf: number | null }) {
   const [res, setRes] = useState<StudyResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const ref = useRef<SVGSVGElement>(null);
   useEffect(() => {
+    if (asOf == null) return;
     let alive = true;
     setRes(null);
     setErr(null);
+    // The range ends at the data's as-of date, so the same request on another visit is a re-run, not a new test.
     api
-      .runStudy({ studyId: 'rolling_beta', params: { x: driverId, y: id, window: `${window}D` }, range: rangeEnding(Date.now(), 120), workspaceId: 'regime-map' })
+      .runStudy({ studyId: 'rolling_beta', params: { x: driverId, y: id, window: `${window}D` }, range: rangeEnding(asOf, 120), workspaceId: 'regime-map', record: false })
       .then((r) => alive && setRes(r))
       .catch((e) => alive && setErr(describeError(e)));
     return () => {
       alive = false;
     };
-  }, [id, driverId, window]);
+  }, [id, driverId, window, asOf]);
   const groups = useMemo(() => (res ? [{ usedBy: 'Regime map · rolling β', provenance: res.provenance }] : []), [res]);
   useReportProvenance('regime-map-rolling', groups);
 

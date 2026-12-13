@@ -4,6 +4,7 @@
 // compass study), plus latest prices from /series. Results are kept for the session per driver.
 import type { Instrument, Series, StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
+import { useDataAsOf } from './useDataAsOf';
 import { api, describeError } from '@/lib/api';
 import { REGIME_MAP_HISTORY_DAYS, regimeMapAssets, regimeMapTable, regimeMapUniverse, rangeEnding, type RegimeMapCell } from '@/lib/regimeMap';
 
@@ -19,7 +20,7 @@ export interface RegimeMapData {
   table: Map<string, RegimeMapCell>;
   prices: Map<string, Series>;
   /** End of the requested range (midnight UTC today). */
-  asOf: number;
+  asOf: number | null;
   error: string | null;
 }
 
@@ -27,11 +28,7 @@ export function useRegimeMap(driver: string): RegimeMapData {
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [prices, setPrices] = useState<Map<string, Series>>(new Map());
   const [error, setError] = useState<string | null>(null);
-  const asOf = useMemo(() => {
-    const d = new Date();
-    d.setUTCHours(0, 0, 0, 0);
-    return d.getTime();
-  }, []);
+  const asOf = useDataAsOf();
   const [run, setRun] = useState<RegimeMapRun>(() => (cache.has(driver) ? { status: 'ok', result: cache.get(driver)! } : { status: 'loading' }));
 
   useEffect(() => {
@@ -46,6 +43,7 @@ export function useRegimeMap(driver: string): RegimeMapData {
   }, []);
 
   useEffect(() => {
+    if (asOf == null) return;
     const hit = cache.get(driver);
     if (hit) {
       setRun({ status: 'ok', result: hit });
@@ -54,7 +52,7 @@ export function useRegimeMap(driver: string): RegimeMapData {
     let alive = true;
     setRun({ status: 'loading' });
     api
-      .runStudy({ studyId: 'compass', params: { driver }, range: rangeEnding(asOf, REGIME_MAP_HISTORY_DAYS), workspaceId: 'regime-map' })
+      .runStudy({ studyId: 'compass', params: { driver }, range: rangeEnding(asOf, REGIME_MAP_HISTORY_DAYS), workspaceId: 'regime-map', record: false })
       .then((result) => {
         cache.set(driver, result);
         if (alive) setRun({ status: 'ok', result });
@@ -80,13 +78,13 @@ export function useRegimeMap(driver: string): RegimeMapData {
     if (!priceKey) return;
     let alive = true;
     api
-      .series({ ids: priceKey.split(','), field: 'price', freq: '1d', ...rangeEnding(Date.now(), 14) })
+      .series({ ids: priceKey.split(','), field: 'price', freq: '1d', ...rangeEnding(asOf ?? Date.now(), 14) })
       .then((list) => alive && setPrices(new Map(list.map((s) => [s.instrumentId, s]))))
       .catch(() => alive && setPrices(new Map()));
     return () => {
       alive = false;
     };
-  }, [priceKey]);
+  }, [priceKey, asOf]);
 
   return useMemo(() => ({ instruments, universe, run, table, prices, asOf, error }), [instruments, universe, run, table, prices, asOf, error]);
 }

@@ -5,75 +5,84 @@
   "train_size": 8.0,
   "seriesMetadata": "{\"x\": {\"label\": \"Weekend move, percent log return\", \"unit\": \"%\"}, \"y\": {\"label\": \"Monday gap, percent log return\", \"unit\": \"%\"}}",
   "label": "Weekend tokenized trading → opening-price proxy",
-  "methodName": "DA-28; bootstrap; walk-forward; persistence baseline; placebo"
+  "methodName": "DA-28; bootstrap; walk-forward; persistence baseline; placebo",
+  "dataHash": "9f1668bdd300439472764a8280a5a5873895e267b8d9ce19627571162b5c77b2",
+  "parameterHash": "92097b62a5b85c6f381abc243d399815acf0dd461912d2c6389e4fb4d711a58f",
+  "dataMode": "snapshot",
+  "snapshotAt": "2026-12-11T14:31:00+00:00",
+  "codeVersion": "d9fbb968625321b9427e852be82cef1e26ab3a09a1f45992c135f22bcef61da3",
+  "workspaceId": "landing",
+  "workspaceTestCount": 3.0,
+  "workspaceQ": 0.022117174045648575,
+  "reproducibilityKey": "bd1de68355f99a1c2c9f4e647257459680203e2a68dd1c2e69396443fa6bafeb"
  },
  "range": {
   "from": "2025-12-12T00:00:00Z",
-  "to": "2026-12-12T00:00:00Z"
+  "to": "2026-12-11T14:31:00Z"
  },
- "verdict": "conditional",
+ "verdict": "not_significant",
  "stats": [
   {
    "name": "Monday-gap beta",
-   "value": 1.3343384422175786,
+   "value": 1.2229092247980948,
    "ci": [
-    1.2059250396329375,
-    1.4627518448022196
+    1.0437505820900725,
+    1.4020678675061171
    ],
-   "p": 3.3434249151408875e-07,
-   "q": 3.3434249151408875e-07
+   "p": 0.01474478269709905,
+   "q": 0.01474478269709905
   },
   {
    "name": "Walk-forward MSE gain over pre-open persistence",
-   "value": -10.480719648727373,
+   "value": -2.417008837349837,
    "ci": [
-    -22.285893831483534,
-    0.25338752426829714
+    -9.621865902935653,
+    0.13976113190687486
    ],
-   "p": 0.9300925558839904,
-   "q": 0.9300925558839904
+   "p": 0.8528932947700321,
+   "q": 0.8528932947700321
   },
   {
    "name": "Incremental-link placebo p",
-   "value": 0.07142857142857142,
+   "value": 0.019230769230769232,
    "ci": null,
-   "p": 0.07142857142857142,
-   "q": 0.07142857142857142
+   "p": 0.019230769230769232,
+   "q": 0.019230769230769232
   },
   {
    "name": "Incremental-direction hit rate",
-   "value": 0.5,
+   "value": 0.5454545454545454,
    "ci": null,
    "p": null,
    "q": null
   },
   {
    "name": "Complete weekends",
-   "value": 14.0,
+   "value": 52.0,
    "ci": null,
    "p": null,
    "q": null
   },
   {
    "name": "Held-out weekends",
-   "value": 6.0,
+   "value": 44.0,
    "ci": null,
    "p": null,
    "q": null
   },
   {
-   "name": "Exact 09:35 observations",
-   "value": 0.0,
+   "name": "10:00 ET hourly observations",
+   "value": 52.0,
    "ci": null,
    "p": null,
    "q": null
   },
   {
    "name": "Monday-gap beta (stationary bootstrap percentile)",
-   "value": 1.3343384422175786,
+   "value": 1.2229092247980948,
    "ci": [
-    0.7992900227374462,
-    1.415456118728549
+    0.6540639306089989,
+    1.3169337742122396
    ],
    "p": null,
    "q": null
@@ -86,87 +95,845 @@
   "data": {
    "points": [
     {
-     "x": 0.7511040511124328,
-     "y": -0.3164126697346778,
-     "group": "weekend"
+     "x": 1.2822941535461534,
+     "y": 1.3877235301062105,
+     "group": "weekend",
+     "date": "2025-12-15T15:00:00Z"
     },
     {
-     "x": -3.070346770339807,
-     "y": -3.6801511164788976,
-     "group": "weekend"
+     "x": 1.9966015363918548,
+     "y": 1.579843131322301,
+     "group": "weekend",
+     "date": "2025-12-22T15:00:00Z"
     },
     {
-     "x": 0.7728473058992723,
-     "y": 1.0415595068675676,
-     "group": "weekend"
+     "x": -1.5486649259155212,
+     "y": -2.182154467058119,
+     "group": "weekend",
+     "date": "2025-12-29T15:00:00Z"
     },
     {
-     "x": 1.9954261755082408,
-     "y": 3.070898904902723,
-     "group": "weekend"
+     "x": 1.6619677629220204,
+     "y": 0.7209517808948007,
+     "group": "weekend",
+     "date": "2026-01-05T15:00:00Z"
     },
     {
-     "x": 0.5796841478652667,
-     "y": 1.42475092565644,
-     "group": "weekend"
+     "x": -0.7658667355757969,
+     "y": -0.021591145152948035,
+     "group": "weekend",
+     "date": "2026-01-12T15:00:00Z"
     },
     {
-     "x": -0.36868528617863205,
-     "y": -0.8797133132316646,
-     "group": "weekend"
+     "x": -2.6025916443362433,
+     "y": -3.578117795566265,
+     "group": "weekend",
+     "date": "2026-01-20T15:00:00Z"
     },
     {
-     "x": 1.7243196063533812,
-     "y": 0.4829076978840499,
-     "group": "weekend"
+     "x": -0.6475270760299354,
+     "y": -0.20699889705570323,
+     "group": "weekend",
+     "date": "2026-01-26T15:00:00Z"
     },
     {
-     "x": 0.8887422077605498,
-     "y": 1.6588625786485807,
-     "group": "weekend"
+     "x": -1.5947192721345722,
+     "y": -2.3894671390211277,
+     "group": "weekend",
+     "date": "2026-02-02T15:00:00Z"
     },
     {
-     "x": 1.1555325376598966,
-     "y": 1.358875572514838,
-     "group": "weekend"
+     "x": -0.8409401845003786,
+     "y": 2.953439350534579,
+     "group": "weekend",
+     "date": "2026-02-09T15:00:00Z"
     },
     {
-     "x": -5.948482869362974,
-     "y": -4.6870459696645685,
-     "group": "weekend"
+     "x": -0.9180751916486809,
+     "y": -1.6882698476862312,
+     "group": "weekend",
+     "date": "2026-02-17T15:00:00Z"
     },
     {
-     "x": -3.549187491020081,
-     "y": -1.388918220413296,
-     "group": "weekend"
+     "x": 0.47695484160494633,
+     "y": 0.7195131262101967,
+     "group": "weekend",
+     "date": "2026-02-23T15:00:00Z"
     },
     {
-     "x": 19.043668378617422,
-     "y": 28.018480972674816,
-     "group": "weekend"
+     "x": -1.4570982183548427,
+     "y": 1.4048936438918798,
+     "group": "weekend",
+     "date": "2026-03-02T15:00:00Z"
     },
     {
-     "x": -2.214038955193207,
-     "y": -0.7773828861506882,
-     "group": "weekend"
+     "x": -0.9253310717058362,
+     "y": -0.2620867889273093,
+     "group": "weekend",
+     "date": "2026-03-09T14:00:00Z"
     },
     {
-     "x": -6.075948644406835,
-     "y": -7.202579152385917,
-     "group": "weekend"
+     "x": 1.7158895532865897,
+     "y": 2.2435966994198346,
+     "group": "weekend",
+     "date": "2026-03-16T14:00:00Z"
+    },
+    {
+     "x": 2.2189911707143923,
+     "y": 2.46322549422185,
+     "group": "weekend",
+     "date": "2026-03-23T14:00:00Z"
+    },
+    {
+     "x": 1.1138910329793779,
+     "y": -0.5189210492747707,
+     "group": "weekend",
+     "date": "2026-03-30T14:00:00Z"
+    },
+    {
+     "x": 0.37025925756741773,
+     "y": -0.21064805792434557,
+     "group": "weekend",
+     "date": "2026-04-06T14:00:00Z"
+    },
+    {
+     "x": -1.416560245114209,
+     "y": -0.28401322844726024,
+     "group": "weekend",
+     "date": "2026-04-13T14:00:00Z"
+    },
+    {
+     "x": -0.4779308860086638,
+     "y": -0.6554489339264272,
+     "group": "weekend",
+     "date": "2026-04-20T14:00:00Z"
+    },
+    {
+     "x": 0.9504793381188729,
+     "y": 0.7385749078510041,
+     "group": "weekend",
+     "date": "2026-04-27T14:00:00Z"
+    },
+    {
+     "x": 0.3258803830329146,
+     "y": 0.08217145113018279,
+     "group": "weekend",
+     "date": "2026-05-04T14:00:00Z"
+    },
+    {
+     "x": -0.6814558217652591,
+     "y": 1.2933940134559279,
+     "group": "weekend",
+     "date": "2026-05-11T14:00:00Z"
+    },
+    {
+     "x": 1.8121374933140915,
+     "y": -0.032531423209676814,
+     "group": "weekend",
+     "date": "2026-05-18T14:00:00Z"
+    },
+    {
+     "x": 1.3549477376468908,
+     "y": 0.19623043041320454,
+     "group": "weekend",
+     "date": "2026-05-26T14:00:00Z"
+    },
+    {
+     "x": 2.0738326434084313,
+     "y": 3.5002733498315153,
+     "group": "weekend",
+     "date": "2026-06-01T14:00:00Z"
+    },
+    {
+     "x": 2.090263854206544,
+     "y": 0.35919964150120276,
+     "group": "weekend",
+     "date": "2026-06-08T14:00:00Z"
+    },
+    {
+     "x": 1.5988863071330943,
+     "y": 2.1309812461913045,
+     "group": "weekend",
+     "date": "2026-06-15T14:00:00Z"
+    },
+    {
+     "x": -0.2389559007244594,
+     "y": 0.9462372413609884,
+     "group": "weekend",
+     "date": "2026-06-22T14:00:00Z"
+    },
+    {
+     "x": 0.7176655553628002,
+     "y": 0.3222928606486096,
+     "group": "weekend",
+     "date": "2026-06-29T14:00:00Z"
+    },
+    {
+     "x": 0.3935552276606871,
+     "y": 0.7769032280129379,
+     "group": "weekend",
+     "date": "2026-07-06T14:00:00Z"
+    },
+    {
+     "x": -1.316062326982997,
+     "y": -1.2345192859352043,
+     "group": "weekend",
+     "date": "2026-07-13T14:00:00Z"
+    },
+    {
+     "x": 1.3950883395213922,
+     "y": 1.2295294372904066,
+     "group": "weekend",
+     "date": "2026-07-20T14:00:00Z"
+    },
+    {
+     "x": 0.8399834433614031,
+     "y": -2.2471570377249366,
+     "group": "weekend",
+     "date": "2026-07-27T14:00:00Z"
+    },
+    {
+     "x": -1.3656867966198967,
+     "y": 0.07837834975953498,
+     "group": "weekend",
+     "date": "2026-08-03T14:00:00Z"
+    },
+    {
+     "x": -0.4043795011582969,
+     "y": -0.6594627661187635,
+     "group": "weekend",
+     "date": "2026-08-10T14:00:00Z"
+    },
+    {
+     "x": 0.5519066804110623,
+     "y": 0.43873191885571045,
+     "group": "weekend",
+     "date": "2026-08-17T14:00:00Z"
+    },
+    {
+     "x": 0.36483636575395473,
+     "y": -2.244719173599021,
+     "group": "weekend",
+     "date": "2026-08-24T14:00:00Z"
+    },
+    {
+     "x": 0.34005769148371073,
+     "y": 0.3757835897384068,
+     "group": "weekend",
+     "date": "2026-08-31T14:00:00Z"
+    },
+    {
+     "x": 0.9327899442986518,
+     "y": -0.1599883802950491,
+     "group": "weekend",
+     "date": "2026-09-08T14:00:00Z"
+    },
+    {
+     "x": -2.896525894617916,
+     "y": -3.628208541072104,
+     "group": "weekend",
+     "date": "2026-09-14T14:00:00Z"
+    },
+    {
+     "x": 0.7128296243441681,
+     "y": 1.0974607714880467,
+     "group": "weekend",
+     "date": "2026-09-21T14:00:00Z"
+    },
+    {
+     "x": 2.0013767356762378,
+     "y": 3.1333513646030577,
+     "group": "weekend",
+     "date": "2026-09-28T14:00:00Z"
+    },
+    {
+     "x": 0.5558498951766442,
+     "y": 1.380908971866022,
+     "group": "weekend",
+     "date": "2026-10-05T14:00:00Z"
+    },
+    {
+     "x": -0.369937206569116,
+     "y": -0.8323718606513089,
+     "group": "weekend",
+     "date": "2026-10-12T14:00:00Z"
+    },
+    {
+     "x": 1.774496299630857,
+     "y": 0.533037090682004,
+     "group": "weekend",
+     "date": "2026-10-19T14:00:00Z"
+    },
+    {
+     "x": 1.0280982311441607,
+     "y": 1.8496544926084613,
+     "group": "weekend",
+     "date": "2026-10-26T14:00:00Z"
+    },
+    {
+     "x": 1.1951759853453794,
+     "y": 1.477788053359876,
+     "group": "weekend",
+     "date": "2026-11-02T15:00:00Z"
+    },
+    {
+     "x": -5.993699815339737,
+     "y": -4.65927623148425,
+     "group": "weekend",
+     "date": "2026-11-09T15:00:00Z"
+    },
+    {
+     "x": -3.573756638347325,
+     "y": -1.264469283400457,
+     "group": "weekend",
+     "date": "2026-11-16T15:00:00Z"
+    },
+    {
+     "x": 20.270945410060662,
+     "y": 28.27306354905964,
+     "group": "weekend",
+     "date": "2026-11-23T15:00:00Z"
+    },
+    {
+     "x": -2.153988457138906,
+     "y": -0.6896988080033057,
+     "group": "weekend",
+     "date": "2026-11-30T15:00:00Z"
+    },
+    {
+     "x": -6.091251074094564,
+     "y": -7.171184592397105,
+     "group": "weekend",
+     "date": "2026-12-07T15:00:00Z"
     }
    ],
    "fits": [
     {
      "group": "weekend",
-     "slope": 1.3343384422175786,
-     "intercept": 0.7527790449182878,
+     "slope": 1.2229092247980948,
+     "intercept": 0.14420582913717372,
      "ci": [
-      1.2059250396329375,
-      1.4627518448022196
+      1.0437505820900725,
+      1.4020678675061171
      ]
     }
-   ]
+   ],
+   "evidenceNote": {
+    "text": "The observed effect points the other way; more data of the same kind would not be expected to change the verdict.",
+    "measure": "Reduction in forecast error versus the pre-open price",
+    "unit": "squared percentage points",
+    "observedEffect": -2.417008837349837,
+    "sampleSize": 44,
+    "alpha": 0.05,
+    "power": 0.8,
+    "minimumDetectableEffect": 5.729524344812248,
+    "additionalObservations": null,
+    "directionMismatch": true,
+    "closestCheck": {
+     "label": "Beat the pre-open price on later weekends",
+     "value": 0.8528932947700321,
+     "threshold": 0.05,
+     "direction": "at_most"
+    },
+    "betaMinimumDetectableEffect": 0.25609052465612836
+   },
+   "detectedBreak": {
+    "id": "bai_perron",
+    "methodName": "Bai–Perron single-break sup-F (block wild bootstrap)",
+    "date": "2026-09-14T14:00:00Z",
+    "p": 0.04,
+    "usedForVerdict": true
+   },
+   "breakTests": [
+    {
+     "id": "bai_perron",
+     "methodName": "Bai–Perron single-break sup-F (block wild bootstrap)",
+     "date": "2026-09-14T14:00:00Z",
+     "stat": 0.2661647496165158,
+     "sample": "selected_sample",
+     "n": 52,
+     "p": 0.04,
+     "usedForVerdict": true
+    }
+   ],
+   "influence": {
+    "id": "cooks_distance",
+    "methodName": "Cook’s distance and leave-one-weekend-out OLS",
+    "betaStandardError": 0.09140915043398903,
+    "points": [
+     {
+      "date": "2025-12-15T15:00:00Z",
+      "cooksDistance": 0.0004940653317264713,
+      "betaWithout": 1.2234688386211359,
+      "deltaBeta": 0.0005596138230410939,
+      "flagged": false
+     },
+     {
+      "date": "2025-12-22T15:00:00Z",
+      "cooksDistance": 0.005530743450741092,
+      "betaWithout": 1.2259207429384353,
+      "deltaBeta": 0.003011518140340409,
+      "flagged": false
+     },
+     {
+      "date": "2025-12-29T15:00:00Z",
+      "cooksDistance": 0.0010659934325884539,
+      "betaWithout": 1.221489837480545,
+      "deltaBeta": -0.0014193873175498736,
+      "flagged": false
+     },
+     {
+      "date": "2026-01-05T15:00:00Z",
+      "cooksDistance": 0.010697298770795933,
+      "betaWithout": 1.226398712582444,
+      "deltaBeta": 0.0034894877843493154,
+      "flagged": false
+     },
+     {
+      "date": "2026-01-12T15:00:00Z",
+      "cooksDistance": 0.0028312661193052036,
+      "betaWithout": 1.2243644760417334,
+      "deltaBeta": 0.0014552512436385148,
+      "flagged": false
+     },
+     {
+      "date": "2026-01-20T15:00:00Z",
+      "cooksDistance": 0.002270788156748297,
+      "betaWithout": 1.2201063020335947,
+      "deltaBeta": -0.0028029227645001748,
+      "flagged": false
+     },
+     {
+      "date": "2026-01-26T15:00:00Z",
+      "cooksDistance": 0.0009065890608324297,
+      "betaWithout": 1.223648906175964,
+      "deltaBeta": 0.0007396813778689587,
+      "flagged": false
+     },
+     {
+      "date": "2026-02-02T15:00:00Z",
+      "cooksDistance": 0.0019644759373677713,
+      "betaWithout": 1.2209461000440067,
+      "deltaBeta": -0.001963124754088122,
+      "flagged": false
+     },
+     {
+      "date": "2026-02-09T15:00:00Z",
+      "cooksDistance": 0.07117575597133001,
+      "betaWithout": 1.230665108134272,
+      "deltaBeta": 0.0077558833361773315,
+      "flagged": false
+     },
+     {
+      "date": "2026-02-17T15:00:00Z",
+      "cooksDistance": 0.0024718719317377512,
+      "betaWithout": 1.221377722763984,
+      "deltaBeta": -0.0015315020341109872,
+      "flagged": false
+     },
+     {
+      "date": "2026-02-23T15:00:00Z",
+      "cooksDistance": 2.737974702302046e-07,
+      "betaWithout": 1.2229116420522201,
+      "deltaBeta": 2.4172541253214516e-06,
+      "flagged": false
+     },
+     {
+      "date": "2026-03-02T15:00:00Z",
+      "cooksDistance": 0.051500860528525545,
+      "betaWithout": 1.232395880437579,
+      "deltaBeta": 0.009486655639484042,
+      "flagged": false
+     },
+     {
+      "date": "2026-03-09T14:00:00Z",
+      "cooksDistance": 0.0025851709386446485,
+      "betaWithout": 1.2244836185438468,
+      "deltaBeta": 0.0015743937457519139,
+      "flagged": false
+     },
+     {
+      "date": "2026-03-16T14:00:00Z",
+      "cooksDistance": 5.249963314029844e-09,
+      "betaWithout": 1.2229066976085885,
+      "deltaBeta": -2.527189506309106e-06,
+      "flagged": false
+     },
+     {
+      "date": "2026-03-23T14:00:00Z",
+      "cooksDistance": 0.0009022238329570946,
+      "betaWithout": 1.2242476208730033,
+      "deltaBeta": 0.001338396074908502,
+      "flagged": false
+     },
+     {
+      "date": "2026-03-30T14:00:00Z",
+      "cooksDistance": 0.01873431292884138,
+      "betaWithout": 1.2257978564428833,
+      "deltaBeta": 0.0028886316447885494,
+      "flagged": false
+     },
+     {
+      "date": "2026-04-06T14:00:00Z",
+      "cooksDistance": 0.002808368936837725,
+      "betaWithout": 1.223002632024546,
+      "deltaBeta": 9.34072264511543e-05,
+      "flagged": false
+     },
+     {
+      "date": "2026-04-13T14:00:00Z",
+      "cooksDistance": 0.0093629026868342,
+      "betaWithout": 1.2268808105533564,
+      "deltaBeta": 0.0039715857552615995,
+      "flagged": false
+     },
+     {
+      "date": "2026-04-20T14:00:00Z",
+      "cooksDistance": 0.0002106928122735477,
+      "betaWithout": 1.2226125125658718,
+      "deltaBeta": -0.00029671223222315247,
+      "flagged": false
+     },
+     {
+      "date": "2026-04-27T14:00:00Z",
+      "cooksDistance": 0.0014424816090308616,
+      "betaWithout": 1.223555479973462,
+      "deltaBeta": 0.0006462551753672033,
+      "flagged": false
+     },
+     {
+      "date": "2026-05-04T14:00:00Z",
+      "cooksDistance": 0.0009128932782885101,
+      "betaWithout": 1.222926511976566,
+      "deltaBeta": 1.7287178471232925e-05,
+      "flagged": false
+     },
+     {
+      "date": "2026-05-11T14:00:00Z",
+      "cooksDistance": 0.01845487002704717,
+      "betaWithout": 1.2263560562557398,
+      "deltaBeta": 0.003446831457644988,
+      "flagged": false
+     },
+     {
+      "date": "2026-05-18T14:00:00Z",
+      "cooksDistance": 0.029907165750953413,
+      "betaWithout": 1.2292845393507923,
+      "deltaBeta": 0.0063753145526975075,
+      "flagged": false
+     },
+     {
+      "date": "2026-05-26T14:00:00Z",
+      "cooksDistance": 0.012231102194079435,
+      "betaWithout": 1.2258824539060804,
+      "deltaBeta": 0.002973229107985499,
+      "flagged": false
+     },
+     {
+      "date": "2026-06-01T14:00:00Z",
+      "cooksDistance": 0.0037477746895385115,
+      "betaWithout": 1.220341445816458,
+      "deltaBeta": -0.0025677789816367204,
+      "flagged": false
+     },
+     {
+      "date": "2026-06-08T14:00:00Z",
+      "cooksDistance": 0.03068556747895266,
+      "betaWithout": 1.230309801652555,
+      "deltaBeta": 0.007400576854460345,
+      "flagged": false
+     },
+     {
+      "date": "2026-06-15T14:00:00Z",
+      "cooksDistance": 4.936155173537288e-06,
+      "betaWithout": 1.222837285082075,
+      "deltaBeta": -7.19397160199031e-05,
+      "flagged": false
+     },
+     {
+      "date": "2026-06-22T14:00:00Z",
+      "cooksDistance": 0.005295291645551731,
+      "betaWithout": 1.2239566507510296,
+      "deltaBeta": 0.001047425952934753,
+      "flagged": false
+     },
+     {
+      "date": "2026-06-29T14:00:00Z",
+      "cooksDistance": 0.0021396405573810406,
+      "betaWithout": 1.2234180708280473,
+      "deltaBeta": 0.0005088460299523951,
+      "flagged": false
+     },
+     {
+      "date": "2026-07-06T14:00:00Z",
+      "cooksDistance": 9.874038629307794e-05,
+      "betaWithout": 1.222885503937201,
+      "deltaBeta": -2.372086089376825e-05,
+      "flagged": false
+     },
+     {
+      "date": "2026-07-13T14:00:00Z",
+      "cooksDistance": 0.0002856898081031264,
+      "betaWithout": 1.223570391047942,
+      "deltaBeta": 0.0006611662498471555,
+      "flagged": false
+     },
+     {
+      "date": "2026-07-20T14:00:00Z",
+      "cooksDistance": 0.0018430351742643096,
+      "betaWithout": 1.2241032972970254,
+      "deltaBeta": 0.0011940724989304883,
+      "flagged": false
+     },
+     {
+      "date": "2026-07-27T14:00:00Z",
+      "cooksDistance": 0.0516419807119445,
+      "betaWithout": 1.2261327913399445,
+      "deltaBeta": 0.003223566541849547,
+      "flagged": false
+     },
+     {
+      "date": "2026-08-03T14:00:00Z",
+      "cooksDistance": 0.013987363406336495,
+      "betaWithout": 1.2276491246590693,
+      "deltaBeta": 0.004739899860974371,
+      "flagged": false
+     },
+     {
+      "date": "2026-08-10T14:00:00Z",
+      "cooksDistance": 0.00043063191340601874,
+      "betaWithout": 1.2225230980702848,
+      "deltaBeta": -0.00038612672781005873,
+      "flagged": false
+     },
+     {
+      "date": "2026-08-17T14:00:00Z",
+      "cooksDistance": 0.0006263283843207798,
+      "betaWithout": 1.2230748692281865,
+      "deltaBeta": 0.00016564443009177245,
+      "flagged": false
+     },
+     {
+      "date": "2026-08-24T14:00:00Z",
+      "cooksDistance": 0.03460315147272371,
+      "betaWithout": 1.2232100493887081,
+      "deltaBeta": 0.00030082459061339537,
+      "flagged": false
+     },
+     {
+      "date": "2026-08-31T14:00:00Z",
+      "cooksDistance": 0.000146167998002218,
+      "betaWithout": 1.2229207407427511,
+      "deltaBeta": 1.1515944656262618e-05,
+      "flagged": false
+     },
+     {
+      "date": "2026-09-08T14:00:00Z",
+      "cooksDistance": 0.009316292468998738,
+      "betaWithout": 1.2245081744409456,
+      "deltaBeta": 0.0015989496428507417,
+      "flagged": false
+     },
+     {
+      "date": "2026-09-14T14:00:00Z",
+      "cooksDistance": 0.00045418242007821903,
+      "betaWithout": 1.2215881518305765,
+      "deltaBeta": -0.0013210729675182883,
+      "flagged": false
+     },
+     {
+      "date": "2026-09-21T14:00:00Z",
+      "cooksDistance": 2.9051304082631078e-05,
+      "betaWithout": 1.2228506162243544,
+      "deltaBeta": -5.860857374031032e-05,
+      "flagged": false
+     },
+     {
+      "date": "2026-09-28T14:00:00Z",
+      "cooksDistance": 0.0016051637917428195,
+      "betaWithout": 1.2212832024570153,
+      "deltaBeta": -0.0016260223410795947,
+      "flagged": false
+     },
+     {
+      "date": "2026-10-05T14:00:00Z",
+      "cooksDistance": 0.0013428221036030777,
+      "betaWithout": 1.2226628389547387,
+      "deltaBeta": -0.0002463858433561658,
+      "flagged": false
+     },
+     {
+      "date": "2026-10-12T14:00:00Z",
+      "cooksDistance": 0.0012327461895589788,
+      "betaWithout": 1.2222863869019354,
+      "deltaBeta": -0.000622837896159544,
+      "flagged": false
+     },
+     {
+      "date": "2026-10-19T14:00:00Z",
+      "cooksDistance": 0.01642757199296008,
+      "betaWithout": 1.2275356098130423,
+      "deltaBeta": 0.004626385014947479,
+      "flagged": false
+     },
+     {
+      "date": "2026-10-26T14:00:00Z",
+      "cooksDistance": 0.0009067397426265659,
+      "betaWithout": 1.2223378975042285,
+      "deltaBeta": -0.0005713272938662746,
+      "flagged": false
+     },
+     {
+      "date": "2026-11-02T15:00:00Z",
+      "cooksDistance": 7.575431988853303e-05,
+      "betaWithout": 1.2231101858151152,
+      "deltaBeta": 0.00020096101702046353,
+      "flagged": false
+     },
+     {
+      "date": "2026-11-09T15:00:00Z",
+      "cooksDistance": 0.14478810758969357,
+      "betaWithout": 1.2530188743869568,
+      "deltaBeta": 0.03010964958886198,
+      "flagged": false
+     },
+     {
+      "date": "2026-11-16T15:00:00Z",
+      "cooksDistance": 0.0936153868687394,
+      "betaWithout": 1.2436778884620208,
+      "deltaBeta": 0.02076866366392585,
+      "flagged": false
+     },
+     {
+      "date": "2026-11-23T15:00:00Z",
+      "cooksDistance": 19.844573264777466,
+      "betaWithout": 0.8294327051031155,
+      "deltaBeta": -0.3934765196949793,
+      "flagged": true
+     },
+     {
+      "date": "2026-11-30T15:00:00Z",
+      "cooksDistance": 0.021980671882668175,
+      "betaWithout": 1.230783698586658,
+      "deltaBeta": 0.007874473788563293,
+      "flagged": false
+     },
+     {
+      "date": "2026-12-07T15:00:00Z",
+      "cooksDistance": 0.0004171105685693492,
+      "betaWithout": 1.2245307021036913,
+      "deltaBeta": 0.0016214773055964807,
+      "flagged": false
+     }
+    ],
+    "flaggedWeekends": [
+     {
+      "date": "2026-11-23T15:00:00Z",
+      "cooksDistance": 19.844573264777466,
+      "betaWithout": 0.8294327051031155,
+      "deltaBeta": -0.3934765196949793,
+      "flagged": true
+     }
+    ],
+    "flaggedDates": [
+     "2026-11-23T15:00:00Z"
+    ]
+   },
+   "diagnostics": [
+    {
+     "id": "cooks_distance",
+     "methodName": "Cook’s distance and leave-one-weekend-out OLS",
+     "pass": false,
+     "detail": "Flag each weekend whose removal changes beta by more than one full-fit Newey–West standard error.",
+     "flaggedDates": [
+      "2026-11-23T15:00:00Z"
+     ]
+    }
+   ],
+   "sensitivityFits": [
+    {
+     "id": "fullFit",
+     "methodName": "OLS with Newey–West uncertainty",
+     "n": 52,
+     "excludedDate": null,
+     "beta": 1.2229092247980948,
+     "ci": [
+      1.0437505820900725,
+      1.4020678675061171
+     ]
+    },
+    {
+     "id": "withoutFlaggedWeekend",
+     "methodName": "OLS with Newey–West uncertainty",
+     "n": 51,
+     "excludedDate": "2026-11-23",
+     "excludedWeekend": {
+      "date": "2026-11-23T15:00:00Z",
+      "cooksDistance": 19.844573264777466,
+      "betaWithout": 0.8294327051031155,
+      "deltaBeta": -0.3934765196949793,
+      "flagged": true
+     },
+     "beta": 0.8294327051031155,
+     "ci": [
+      0.6642594417426809,
+      0.9946059684635494
+     ]
+    },
+    {
+     "id": "huberFit",
+     "methodName": "Huber regression (H1 uncertainty)",
+     "n": 52,
+     "excludedDate": null,
+     "beta": 1.092124788081518,
+     "ci": [
+      0.9863226807834903,
+      1.1979268953795454
+     ]
+    }
+   ],
+   "sensitivity": {
+    "fullFit": {
+     "id": "fullFit",
+     "methodName": "OLS with Newey–West uncertainty",
+     "n": 52,
+     "excludedDate": null,
+     "beta": 1.2229092247980948,
+     "ci": [
+      1.0437505820900725,
+      1.4020678675061171
+     ]
+    },
+    "withoutFlaggedWeekend": {
+     "id": "withoutFlaggedWeekend",
+     "methodName": "OLS with Newey–West uncertainty",
+     "n": 51,
+     "excludedDate": "2026-11-23",
+     "excludedWeekend": {
+      "date": "2026-11-23T15:00:00Z",
+      "cooksDistance": 19.844573264777466,
+      "betaWithout": 0.8294327051031155,
+      "deltaBeta": -0.3934765196949793,
+      "flagged": true
+     },
+     "beta": 0.8294327051031155,
+     "ci": [
+      0.6642594417426809,
+      0.9946059684635494
+     ]
+    },
+    "huberFit": {
+     "id": "huberFit",
+     "methodName": "Huber regression (H1 uncertainty)",
+     "n": 52,
+     "excludedDate": null,
+     "beta": 1.092124788081518,
+     "ci": [
+      0.9863226807834903,
+      1.1979268953795454
+     ]
+    }
+   }
   }
  },
  "method": {
@@ -176,18 +943,23 @@
   "assumptions": [
    {
     "name": "Monday open proxy",
-    "ok": false,
-    "detail": "DA-28: Friday 16:00 ET; latest price before 09:30 ET; open target 09:35 ET. Hourly fallback is first price at/after 09:35 within 30 minutes (usually 10:00 ET). NYSE holidays shift to adjacent sessions; ET DST is respected. 0/14 openings observed exactly at 09:35 ET."
+    "ok": true,
+    "detail": "DA-28 uses the 10:00 ET hourly bar, 30 minutes after the NYSE open. It pairs the Friday 16:00 ET close with the latest price before 09:30 ET. NYSE holidays shift the session and timestamps respect ET daylight saving."
    },
    {
     "name": "adequate validation history",
-    "ok": false,
+    "ok": true,
     "detail": "Strong verdict requires 30 complete weekends and 12 held-out weekends; shorter history is conditional."
    },
    {
     "name": "incremental prediction",
     "ok": false,
     "detail": "The primary 95% slope interval uses Bartlett Newey–West with finite-sample correction and normal critical values, consistent with the test of beta=1. The paired bootstrap percentile interval is a separate sensitivity check and can be asymmetric. Forecasts must beat holding the pre-open price. Max of three prespecified p-values gates the conjunction; no cross-study FDR claim."
+   },
+   {
+    "name": "Stable relationship",
+    "ok": false,
+    "detail": "The Bai–Perron result for the selected sample blocks a supportive forecast verdict. The trailing 52-week result is a sensitivity check."
    },
    {
     "name": "weak dependence and shift-invariant null",
@@ -199,11 +971,11 @@
  "provenance": [
   {
    "source": "coingecko",
-   "endpoint": "/rwas/{id}/market_chart",
+   "endpoint": "/coins/{id}/market_chart/range",
    "fetchedAt": "2026-12-11T14:31:00Z",
-   "asOf": "2026-12-11T12:00:00Z",
+   "asOf": "2026-12-11T14:00:00Z",
    "cleaning": [],
-   "sample": true
+   "sample": false
   }
  ],
  "pythonSnippet": "import numpy as np\nfrom lattice_quant.weekend_gap import weekend_evidence\nevidence = weekend_evidence(np.column_stack([weekend_return, monday_gap]), 8)\nprint(evidence.beta, evidence.beta_ci, evidence.beta_percentile_ci, evidence.gain, evidence.gain_ci)"
