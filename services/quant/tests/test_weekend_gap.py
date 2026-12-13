@@ -98,8 +98,8 @@ def test_exact_proxy_strong_signal_and_range_exclusion(context):
         while not is_nyse_trading_day(opening.date()):
             opening += pd.Timedelta(days=1)
         for day, hour, minute, price in [(close, 16, 0, 100),
-                                         (opening, 9, 25, 100 * (1 + x[i])),
-                                         (opening, 9, 35, 100 * (1 + y[i]))]:
+                                         (opening, 9, 0, 100 * (1 + x[i])),
+                                         (opening, 10, 0, 100 * (1 + y[i]))]:
             stamp = (day + pd.Timedelta(hours=hour, minutes=minute)).tz_localize(
                 "America/New_York").tz_convert("UTC")
             points.append((stamp, price))
