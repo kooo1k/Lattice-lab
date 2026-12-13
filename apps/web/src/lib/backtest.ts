@@ -25,7 +25,7 @@ export const STRATEGY = {
   from: WEEKEND_MODEL.from,
   /** In plain words, as the API's backtest runs it (signal_backtest, weekly cadence). */
   words:
-    'Each Monday at 08:00 ET, forecast the move from the last pre-open NVDAx price to the Monday open, using a regression fitted only on earlier weekends. If the forecast is positive, buy NVDAx in its Solana pool at the next observed price and sell at the Monday open; otherwise stay in cash. Every trade pays the pool’s size-dependent cost at entry and at exit.',
+    'Each Monday at 08:00 ET, forecast the move from the last pre-open NVDAx price to the Monday open, using a regression fitted only on earlier weekends. If the forecast is positive, buy NVDAx in its Solana pool at the next observed price and sell at the Monday open; otherwise stay in cash. Every trade pays a cost at entry and at exit; which cost is stated with the result.',
 };
 
 const iso = (sec: number) => new Date(sec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -68,6 +68,7 @@ export interface BacktestData {
   equity: EquityPoint[];
   trades: Trade[];
   totalReturnPct: number;
+  totalReturnCi: [number, number] | null;
   sharpe: number | null;
   sharpeCi: [number, number] | null;
   hitRate: number | null;
@@ -77,21 +78,61 @@ export interface BacktestData {
   heldOut: number;
   costCoverage: boolean;
   pool: string;
-  costAsOf: string;
+  costAsOf: string | null;
   costMethod: string;
+  /** The API's sentence for the costs charged (a dated calibration or a labelled fixed scenario). */
+  costBasis: string | null;
+  fixedCostBps: number | null;
+  sampleSize: number | null;
   deflatedSharpe: number | null;
   variantCount: number;
   finding: string;
-  /** Monte Carlo resampling, when the API returns it (not yet in main). */
-  monteCarlo?: MonteCarlo | null;
+  /** Monte Carlo resampling; weekly backtests carry it. */
+  monteCarlo: MonteCarlo | null;
 }
 
+/** signal_backtest's payload.data.monteCarlo (QE-25): stationary block bootstrap of the held-out weekly returns. */
+export interface FanRow {
+  date: string;
+  p05: number;
+  p25: number;
+  median: number;
+  p75: number;
+  p95: number;
+}
 export interface MonteCarlo {
   paths: number;
-  bands: { date: string; p5: number; p25: number; p50: number; p75: number; p95: number }[];
+  blockLengthWeeks: number | null;
+  equityFan: FanRow[];
   lossProbability: number;
-  lossProbabilityCi?: [number, number] | null;
-  maxDrawdownPct: number[];
+  lossProbabilityCi: [number, number] | null;
+  /** Maximum drawdown of each path, as a positive percent from the peak: percentiles and the sorted draws. */
+  maxDrawdownPct: { p05: number; median: number; p95: number; samples: number[] };
+  detail: string;
+}
+
+function monteCarlo(v: unknown): MonteCarlo | null {
+  if (!v || typeof v !== 'object') return null;
+  const m = v as Record<string, unknown>;
+  const fan = Array.isArray(m.equityFan) ? (m.equityFan as FanRow[]).filter((r) => typeof r?.date === 'string' && [r.p05, r.p25, r.median, r.p75, r.p95].every((x) => num(x) != null)) : [];
+  const dd = m.maxDrawdownPct as Record<string, unknown> | undefined;
+  const samples = dd && Array.isArray(dd.samples) ? (dd.samples as unknown[]).filter((x): x is number => num(x) != null) : [];
+  const loss = num(m.lossProbability);
+  if (!fan.length || loss == null) return null;
+  return {
+    paths: num(m.paths) ?? samples.length,
+    blockLengthWeeks: num(m.blockLengthWeeks),
+    equityFan: fan,
+    lossProbability: loss,
+    lossProbabilityCi: pair(m.lossProbabilityCi),
+    maxDrawdownPct: { p05: num(dd?.p05) ?? NaN, median: num(dd?.median) ?? NaN, p95: num(dd?.p95) ?? NaN, samples },
+    detail: typeof m.detail === 'string' ? m.detail : '',
+  };
+}
+
+/** The deflated Sharpe's label: with one variant there is nothing to deflate for. */
+export function deflationWords(variants: number): string {
+  return variants <= 1 ? '1 variant tested, no deflation applied' : `Deflated for ${variants} variants tested`;
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -107,6 +148,7 @@ export function backtestData(r: StudyResult | null): BacktestData | null {
     equity: d.equity as EquityPoint[],
     trades: d.trades as Trade[],
     totalReturnPct: num(d.totalReturnPct) ?? 0,
+    totalReturnCi: pair(d.totalReturnCi),
     sharpe: num(d.sharpe),
     sharpeCi: pair(d.sharpeCi),
     hitRate: num(d.hitRate),
@@ -116,12 +158,15 @@ export function backtestData(r: StudyResult | null): BacktestData | null {
     heldOut: num(d.heldOut) ?? 0,
     costCoverage: d.costCoverage === true,
     pool: String(d.pool ?? ''),
-    costAsOf: String(d.costAsOf ?? ''),
+    costAsOf: typeof d.costAsOf === 'string' ? d.costAsOf : null,
     costMethod: String(d.costMethod ?? ''),
+    costBasis: typeof d.costBasis === 'string' ? d.costBasis : null,
+    fixedCostBps: num(d.fixedCostBps),
+    sampleSize: num(d.sampleSize),
     deflatedSharpe: num(d.deflatedSharpe),
     variantCount: num(d.variantCount) ?? 1,
     finding: String(d.finding ?? ''),
-    monteCarlo: (d.monteCarlo as MonteCarlo | undefined) ?? null,
+    monteCarlo: monteCarlo(d.monteCarlo),
   };
 }
 

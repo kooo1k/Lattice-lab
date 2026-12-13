@@ -15,6 +15,7 @@ import {
   COST_SCENARIO,
   costReading,
   costRequest,
+  deflationWords,
   refusalWords,
   STRATEGY,
   type BacktestData,
@@ -83,7 +84,11 @@ export function BacktestPage() {
           <div className="bt-tags">
             <span className="pill no-dot">Walk-forward only</span>
             <span className="pill no-dot">Signal known before entry</span>
-            <span className="pill no-dot">Costs dated before the first trade</span>
+            {data?.fixedCostBps != null ? (
+              <span className="pill no-dot pill-warn">Fixed cost scenario: {data.fixedCostBps} bp per leg</span>
+            ) : (
+              <span className="pill no-dot">Costs dated before the first trade</span>
+            )}
           </div>
         </div>
         <div className="bt-verdict">
@@ -112,7 +117,7 @@ export function BacktestPage() {
       <PoolCosts />
 
       <p className="bt-foot dim small">
-        Past held-out performance under measured costs, not a forecast or a trade recommendation. Every number on this page comes from the API&rsquo;s backtest and
+        Past held-out performance under the stated costs, not a forecast or a trade recommendation. Every number on this page comes from the API&rsquo;s backtest and
         trade-cost runs; see the <Link href="/ledger">research ledger</Link> for every variant tested.
       </p>
     </div>
@@ -149,7 +154,11 @@ function Results({ data }: { data: BacktestData }) {
   return (
     <>
       <section className="card bt-stats" aria-label="Statistics">
-        <Stat label="Total return after costs" value={pct(data.totalReturnPct)} sub={`${data.heldOut} held-out weekends`} />
+        <Stat
+          label="Total return after costs"
+          value={pct(data.totalReturnPct)}
+          sub={`${data.totalReturnCi ? `95% interval ${pct(data.totalReturnCi[0])} to ${pct(data.totalReturnCi[1])} · ` : ''}${data.heldOut} held-out of ${data.sampleSize ?? '—'} weekends`}
+        />
         <Stat
           label="Annualised Sharpe"
           value={data.sharpe != null ? data.sharpe.toFixed(2) : '—'}
@@ -158,7 +167,7 @@ function Results({ data }: { data: BacktestData }) {
         <Stat
           label="Deflated Sharpe"
           value={data.deflatedSharpe != null ? data.deflatedSharpe.toFixed(2) : '—'}
-          sub={`Probability the Sharpe is real after ${data.variantCount} ${data.variantCount === 1 ? 'variant' : 'variants'} tested`}
+          sub={`${deflationWords(data.variantCount)} · ${data.variantCount > 1 ? 'probability the Sharpe beats the best of them by chance' : 'probability the Sharpe is above zero'}`}
         />
         <Stat
           label="Profitable trades"
@@ -171,7 +180,7 @@ function Results({ data }: { data: BacktestData }) {
       <section className="card bt-chart" aria-label="Equity and drawdown">
         <div className="bt-chart-head">
           <h2>{data.monteCarlo ? 'Equity, with resampled paths' : 'Equity'}</h2>
-          <span className="dim small">Stepwise: equity changes only when a trade closes · $10,000 start · measured costs</span>
+          <span className="dim small">Stepwise: equity changes only when a trade closes · $10,000 start · {data.fixedCostBps != null ? `${data.fixedCostBps} bp per leg` : 'measured costs'}</span>
         </div>
         <EquityChart points={data.equity} mc={data.monteCarlo ?? null} />
         <div className="bt-chart-head">
@@ -182,7 +191,7 @@ function Results({ data }: { data: BacktestData }) {
         {data.monteCarlo ? (
           <MonteCarloSummary mc={data.monteCarlo} />
         ) : (
-          <p className="small dim">The resampled fan (2,000 paths) appears here once the API returns Monte Carlo output for this backtest.</p>
+          <p className="small dim">The API returned no resampled paths for this backtest (it resamples weekly backtests only).</p>
         )}
       </section>
 
@@ -208,7 +217,7 @@ function Results({ data }: { data: BacktestData }) {
                 <tbody>
                   {data.sensitivity.map((s) => (
                     <tr key={s.costMultiplier} className={s.costMultiplier === 1 ? 'bt-row-main' : undefined}>
-                      <td>{COST_SCENARIO[s.costMultiplier] ?? `${s.costMultiplier}× costs`}</td>
+                      <td>{scenarioName(s.costMultiplier, data.fixedCostBps)}</td>
                       <td className="n">{pct(s.totalReturnPct, 2)}</td>
                     </tr>
                   ))}
@@ -217,8 +226,9 @@ function Results({ data }: { data: BacktestData }) {
               <aside>
                 <span className="eyebrow">Cost assumptions</span>
                 <p>
-                  {data.costMethod}, calibrated {data.costAsOf ? `on ${formatDay(data.costAsOf)}` : ''}, before the first held-out entry.{' '}
-                  {data.costCoverage ? 'Every trade size is within the calibration.' : 'Some trades are larger than the calibration covers, or its interval includes zero; treat costs as a scenario.'}
+                  <b>{data.costMethod}.</b>{' '}
+                  {data.costBasis ?? (data.costAsOf ? `Calibrated on ${formatDay(data.costAsOf)}, before the first held-out entry.` : '')}{' '}
+                  {data.costCoverage ? 'Every trade size is within the calibration.' : 'The costs are a scenario, not a measured pool calibration for every trade.'}
                 </p>
               </aside>
             </div>
@@ -229,6 +239,12 @@ function Results({ data }: { data: BacktestData }) {
       </section>
     </>
   );
+}
+
+/** The cost rows: with a fixed scenario the API names the cost per leg; otherwise the measured pool costs. */
+function scenarioName(m: number, bps: number | null): string {
+  if (bps == null) return COST_SCENARIO[m] ?? `${m}× costs`;
+  return m === 0 ? 'No costs (0×)' : `${m * bps} bp per leg (${m}×)`;
 }
 
 function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
@@ -325,17 +341,24 @@ function EquityChart({ points, mc }: { points: EquityPoint[]; mc: MonteCarlo | n
   const [hover, setHover] = useState<number | null>(null);
   const H = 280;
   const pts = points.map((p) => ({ ...p, t: Date.parse(p.date) }));
-  const vals = [...pts.map((p) => p.equity), ...(mc ? mc.bands.flatMap((b) => [b.p5, b.p95]) : [])];
+  const fan = mc?.equityFan ?? [];
+  const vals = [...pts.map((p) => p.equity), ...fan.flatMap((b) => [b.p05, b.p95])];
   const lo0 = Math.min(...vals);
   const hi0 = Math.max(...vals);
   const pad = (hi0 - lo0) * 0.08 || hi0 * 0.02 || 1;
   const [lo, hi] = [lo0 - pad, hi0 + pad];
   const { sx, sy } = scales(pts, lo, hi, H);
   const xs = pts.map((p) => sx(p.t));
-  const band = (a: 'p5' | 'p25', b: 'p95' | 'p75') => {
-    if (!mc) return '';
-    const bx = mc.bands.map((r) => sx(Date.parse(r.date)));
-    return stepPath(bx, mc.bands.map((r) => sy(r[b]))) + mc.bands.slice().reverse().map((r, i) => `H${bx[bx.length - 1 - i].toFixed(1)}V${sy(r[a]).toFixed(1)}`).join('') + 'Z';
+  // Bands step like the equity: each percentile holds until the next weekly close.
+  const fx = fan.map((r) => sx(Date.parse(r.date)));
+  const band = (a: 'p05' | 'p25', b: 'p95' | 'p75') => {
+    if (!fan.length) return '';
+    const upper = stepPath(fx, fan.map((r) => sy(r[b])));
+    // Back along the lower edge, retracing the same steps in reverse.
+    const n = fan.length - 1;
+    let back = `L${fx[n].toFixed(1)},${sy(fan[n][a]).toFixed(1)}`;
+    for (let i = n - 1; i >= 0; i--) back += `V${sy(fan[i][a]).toFixed(1)}H${fx[i].toFixed(1)}`;
+    return upper + back + 'Z';
   };
   const h = hover != null ? pts[hover] : null;
   return (
@@ -362,11 +385,11 @@ function EquityChart({ points, mc }: { points: EquityPoint[]; mc: MonteCarlo | n
         </g>
       ))}
       {pts[0] && <line x1={PAD.l} x2={W - PAD.r} y1={sy(pts[0].equity)} y2={sy(pts[0].equity)} stroke={V4.axis} strokeDasharray="4 4" />}
-      {mc && (
+      {fan.length > 0 && (
         <>
-          <path d={band('p5', 'p95')} fill={V4.band} opacity={0.6} />
+          <path d={band('p05', 'p95')} fill={V4.band} opacity={0.6} />
           <path d={band('p25', 'p75')} fill={V4.band} />
-          <path d={stepPath(mc.bands.map((r) => sx(Date.parse(r.date))), mc.bands.map((r) => sy(r.p50)))} fill="none" stroke={V4.grey} strokeWidth={1.5} strokeDasharray="5 3" />
+          <path d={stepPath(fx, fan.map((r) => sy(r.median)))} fill="none" stroke={V4.grey} strokeWidth={1.5} strokeDasharray="5 3" />
         </>
       )}
       <path d={stepPath(xs, pts.map((p) => sy(p.equity)))} fill="none" stroke={V4.fit} strokeWidth={2} />
@@ -428,12 +451,13 @@ function DrawdownChart({ points }: { points: EquityPoint[] }) {
 }
 
 function MonteCarloSummary({ mc }: { mc: MonteCarlo }) {
-  const dd = mc.maxDrawdownPct;
-  const lo = Math.min(...dd, 0);
+  const dd = mc.maxDrawdownPct.samples;
+  const hi = Math.max(...dd, 1);
   const bins = 20;
-  const width = (0 - lo) / bins || 1;
-  const counts = Array.from({ length: bins }, (_, i) => dd.filter((v) => v >= lo + i * width && (i === bins - 1 ? v <= 0 : v < lo + (i + 1) * width)).length);
+  const width = hi / bins;
+  const counts = Array.from({ length: bins }, (_, i) => dd.filter((v) => v >= i * width && (i === bins - 1 ? v <= hi : v < (i + 1) * width)).length);
   const max = Math.max(...counts, 1);
+  const median = mc.maxDrawdownPct.median;
   return (
     <div className="bt-mc">
       <div>
@@ -443,18 +467,27 @@ function MonteCarloSummary({ mc }: { mc: MonteCarlo }) {
           {mc.lossProbabilityCi ? `95% interval ${(mc.lossProbabilityCi[0] * 100).toFixed(1)}% to ${(mc.lossProbabilityCi[1] * 100).toFixed(1)}%` : 'Interval not returned'} ·{' '}
           {mc.paths.toLocaleString('en-US')} paths
         </span>
+        {mc.detail && <span className="dim small">{mc.detail}</span>}
       </div>
       <figure>
-        <figcaption className="eyebrow">Maximum drawdown across paths</figcaption>
+        <figcaption className="eyebrow">Maximum drawdown across {dd.length.toLocaleString('en-US')} paths</figcaption>
         <svg viewBox="0 0 320 90" role="img" aria-label="Histogram of maximum drawdown across resampled paths">
           {counts.map((c, i) => (
             <rect key={i} x={10 + i * 15} y={78 - (c / max) * 66} width={13} height={(c / max) * 66} rx={1.5} fill={V4.stressLine} opacity={0.8} />
           ))}
+          {Number.isFinite(median) && (
+            <g>
+              <line x1={10 + (median / hi) * 300} x2={10 + (median / hi) * 300} y1={8} y2={78} stroke={V4.crosshair} strokeDasharray="3 2" />
+              <text x={12 + (median / hi) * 300} y={10} className="mf-tick">
+                median {median.toFixed(1)}%
+              </text>
+            </g>
+          )}
           <text x={10} y={89} className="mf-tick">
-            {pct(lo, 0)}
+            0%
           </text>
           <text x={310} y={89} className="mf-tick" textAnchor="end">
-            0%
+            {hi.toFixed(0)}%
           </text>
         </svg>
       </figure>

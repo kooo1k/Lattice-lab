@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StudyResult } from '@contracts';
-import { backtestData, backtestRequest, costReading, refusalWords } from './backtest';
+import { backtestData, backtestRequest, costReading, deflationWords, refusalWords } from './backtest';
 
 const cost = (ci: [number, number], largest: number, notional = 1000) =>
   ({
@@ -26,6 +26,24 @@ describe('backtest page reading', () => {
     expect(backtestData(cost([0, 1], 1))).toBeNull();
     const bt = { studyId: 'signal_backtest', payload: { kind: 'lens', data: { equity: [], trades: [], variantCount: 4 } } } as unknown as StudyResult;
     expect(backtestData(bt)).toMatchObject({ variantCount: 4, monteCarlo: null });
+  });
+
+  it('reads the Monte Carlo fan, loss probability and drawdown draws as the API names them', () => {
+    const mc = {
+      paths: 2000,
+      equityFan: [{ date: '2025-09-02T13:00:00+00:00', p05: 1, p25: 2, median: 3, p75: 4, p95: 5 }],
+      lossProbability: 0.5155,
+      lossProbabilityCi: [0.49, 0.54],
+      maxDrawdownPct: { p05: 4.1, median: 9.1, p95: 18.4, samples: [4, 9, 18] },
+    };
+    const bt = { studyId: 'signal_backtest', payload: { kind: 'lens', data: { equity: [], trades: [], variantCount: 1, monteCarlo: mc } } } as unknown as StudyResult;
+    expect(backtestData(bt)!.monteCarlo).toMatchObject({ paths: 2000, lossProbability: 0.5155, maxDrawdownPct: { median: 9.1, samples: [4, 9, 18] } });
+    expect(backtestData(bt)!.monteCarlo!.equityFan[0].median).toBe(3);
+  });
+
+  it('says no deflation was applied when one variant was tested', () => {
+    expect(deflationWords(1)).toBe('1 variant tested, no deflation applied');
+    expect(deflationWords(6)).toBe('Deflated for 6 variants tested');
   });
 
   it('explains the look-ahead refusal in plain words', () => {
