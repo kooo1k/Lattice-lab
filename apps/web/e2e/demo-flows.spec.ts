@@ -98,3 +98,12 @@ test('the old Compass address opens the Regime map', async ({ page }) => {
   await page.goto('/app/compass');
   await expect(page).toHaveURL(/\/app\/regime-map$/);
 });
+
+test('Sources: each source with its calls, and the cleaning rules the series report', async ({ page }) => {
+  await page.goto('/sources');
+  await expect(page.getByRole('heading', { name: 'Sources', level: 1 })).toBeVisible();
+  const table = page.getByRole('region', { name: 'Sources' });
+  await expect(table.locator('tbody tr').first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('region', { name: 'Endpoints called' }).locator('tbody tr').first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.src-rule').first()).toBeVisible({ timeout: 60_000 });
+});

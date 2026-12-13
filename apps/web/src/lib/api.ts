@@ -183,6 +183,8 @@ export const api = {
   },
   sourceCalls: (screen: string) =>
     request<LoggedCall[]>(`/sources/calls?screen=${encodeURIComponent(screen)}`),
+  /** The whole upstream call log, every screen. */
+  allSourceCalls: () => request<LoggedCall[]>('/sources/calls'),
   parseHypothesis: (claim: string) =>
     request<HypothesisSpec>('/hypothesis/parse', { method: 'POST', body: JSON.stringify({ claim }) }),
   authSolana: (body: { wallet: string; message: string; signature: string }) =>

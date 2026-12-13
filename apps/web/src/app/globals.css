@@ -1566,3 +1566,20 @@ body { background: var(--background); color: var(--text); }
 .mw-series { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
 .mw-series h3 { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 @media (max-width: 1100px) { .mw-evidence-macro { grid-template-columns: minmax(0, 1fr); } }
+
+/* Sources page */
+.src-mode { display: flex; gap: 24px; margin: 0; }
+.src-mode div { display: flex; flex-direction: column; gap: 2px; }
+.src-mode dt { font-size: 12px; color: var(--muted); }
+.src-mode dd { margin: 0; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
+.src-card { padding: 20px 24px; }
+.src-card h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
+.src-rule { margin-top: 16px; }
+.src-rule h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.src-rule h3 .dim { font-weight: 400; }
+.src-fail { color: var(--negative); }
+.src-feeds { max-width: 420px; }
+.sources .table-v4 td { white-space: normal; vertical-align: top; }
+.sources .table-v4 td.nowrap, .sources .table-v4 td.mono { white-space: nowrap; }
+.sources .src-feeds { min-width: 220px; max-width: 420px; }
+.sources .table-v4 td.mono.src-ep { white-space: normal; word-break: break-all; }
