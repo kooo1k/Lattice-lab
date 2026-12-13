@@ -13,11 +13,12 @@ from typing import get_args
 
 from lattice_contracts.models import FieldName, Freq, Instrument, Portfolio, Series, StudyResult
 from lattice_data.adapters.base import Adapter
-from lattice_data.adapters.coingecko import CoinGeckoAdapter
+from lattice_data.adapters.coingecko import XSTOCKS_LAUNCH_START, CoinGeckoAdapter
 from lattice_data.adapters.fred import FredAdapter
 from lattice_data.cleaning import CleaningConfig, clean_series
-from lattice_data.coingecko_client import CoinGeckoAPIError, load_dotenv
+from lattice_data.coingecko_client import CoinGeckoAPIError, format_iso_utc, load_dotenv
 from lattice_data.fred_client import FredAPIError
+from lattice_data.monday_open import extract_monday_open_windows
 from lattice_data.onchain import build_onchain_screen_study
 from lattice_data.recorded_fixtures import (
     RECORDED_AS_OF,
@@ -104,6 +105,7 @@ class DataProvider:
         ] = {}
         self._pool_fee_cache: dict[str, tuple[float, PoolFeeQuote]] = {}
         self._derivatives_cache: dict[int | None, tuple[float, dict[str, object]]] = {}
+        self._weekend_assets_cache: tuple[float, dict[str, object]] | None = None
         self._instrument_map: dict[str, tuple[Instrument, Adapter]] = {}
         for adapter in self._adapters:
             if isinstance(adapter, (CoinGeckoAdapter, FredAdapter)):
@@ -473,6 +475,128 @@ class DataProvider:
 
         with self._series_cache_lock:
             self._derivatives_cache[venues_n] = (now_mono, payload)
+        return dict(payload)
+
+    def get_weekend_assets(
+        self,
+        *,
+        min_weekends: int = 12,
+        strong_verdict_min_weekends: int = 30,
+        min_active_ratio: float = 0.5,
+    ) -> dict[str, object]:
+        """List tokenized stocks with weekend counts, liquidity checks, and eligibility."""
+        import math
+        import statistics
+
+        now_mono = time.monotonic()
+        with self._series_cache_lock:
+            cached = self._weekend_assets_cache
+            if cached is not None and (
+                self._fixture_mode
+                or self.snapshot_at is not None
+                or (now_mono - cached[0]) <= self._series_cache_ttl_seconds
+            ):
+                return dict(cached[1])
+
+        as_of = self.as_of().astimezone(UTC)
+        rows: list[dict[str, object]] = []
+        for inst in self.instruments():
+            if inst.asset_class != "tokenized_stock":
+                continue
+            underlying = inst.ids.underlying or inst.symbol.rstrip("xX")
+            entry: dict[str, object] = {
+                "asset": inst.id,
+                "symbol": inst.symbol,
+                "name": inst.name,
+                "underlying": underlying,
+            }
+            try:
+                series = self.load_or_fetch_series(
+                    inst.id,
+                    field="price",
+                    freq="1h",
+                    start=XSTOCKS_LAUNCH_START,
+                    end=as_of,
+                    fill_gaps=False,
+                    observed_only=True,
+                )
+            except ApiError as exc:
+                entry.update(
+                    {
+                        "weekendCount": 0,
+                        "activeWeekendCount": 0,
+                        "activeWeekendRatio": 0.0,
+                        "medianAbsWeekendMovePct": None,
+                        "liquidityCheck": {
+                            "passed": False,
+                            "activeWeekends": 0,
+                            "totalWeekends": 0,
+                            "minActiveRatio": min_active_ratio,
+                            "medianAbsWeekendMovePct": None,
+                        },
+                        "eligible": False,
+                        "strongVerdictReady": False,
+                        "ineligibleReason": f"Hourly history unavailable ({exc.code})",
+                        "provenance": None,
+                    }
+                )
+                rows.append(entry)
+                continue
+
+            windows = extract_monday_open_windows(series)
+            total_w = len(windows)
+            active_w = sum(1 for w in windows if abs(w.weekend_return) > 1e-6)
+            active_ratio = round(active_w / total_w, 4) if total_w > 0 else 0.0
+            abs_moves = [
+                abs(100.0 * math.log1p(w.weekend_return))
+                for w in windows
+                if (1.0 + w.weekend_return) > 0.0
+            ]
+            median_move = round(statistics.median(abs_moves), 4) if abs_moves else None
+            liq_passed = active_w >= min_weekends and active_ratio >= min_active_ratio
+
+            reason: str | None = None
+            if total_w < min_weekends:
+                reason = f"Too few complete weekends (got {total_w}, need at least {min_weekends})"
+            elif not liq_passed:
+                reason = (
+                    f"Too little weekend trading (only {active_w} of {total_w} weekends moved; "
+                    f"need at least {min_weekends} active weekends and {int(min_active_ratio * 100)}% active)"
+                )
+
+            eligible = reason is None
+            entry.update(
+                {
+                    "weekendCount": total_w,
+                    "activeWeekendCount": active_w,
+                    "activeWeekendRatio": active_ratio,
+                    "medianAbsWeekendMovePct": median_move,
+                    "liquidityCheck": {
+                        "passed": liq_passed,
+                        "activeWeekends": active_w,
+                        "totalWeekends": total_w,
+                        "minActiveRatio": min_active_ratio,
+                        "medianAbsWeekendMovePct": median_move,
+                    },
+                    "eligible": eligible,
+                    "strongVerdictReady": eligible and total_w >= strong_verdict_min_weekends,
+                    "ineligibleReason": reason,
+                    "provenance": series.provenance.model_dump(by_alias=True, exclude_none=True),
+                }
+            )
+            rows.append(entry)
+
+        rows.sort(key=lambda r: (not bool(r["eligible"]), -int(r["weekendCount"]), str(r["asset"])))
+        payload: dict[str, object] = {
+            "minWeekends": min_weekends,
+            "strongVerdictMinWeekends": strong_verdict_min_weekends,
+            "minActiveWeekendRatio": min_active_ratio,
+            "asOf": format_iso_utc(as_of),
+            "eligibleCount": sum(1 for r in rows if r["eligible"]),
+            "assets": rows,
+        }
+        with self._series_cache_lock:
+            self._weekend_assets_cache = (now_mono, payload)
         return dict(payload)
 
 

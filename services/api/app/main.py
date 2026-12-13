@@ -348,6 +348,18 @@ def derivatives_snapshot(
     return payload
 
 
+@app.get("/weekend/assets")
+def weekend_assets():
+    """List tokenized stocks with weekend counts, liquidity checks, and eligibility."""
+    with source_feed("workstation", "Weekend eligible assets"):
+        provider = get_provider()
+        payload = provider.get_weekend_assets()
+    tags = provider.snapshot_tags()
+    if tags:
+        payload.update(tags)
+    return payload
+
+
 @app.get("/sources")
 def sources():
     if is_snapshot_mode():
