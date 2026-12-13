@@ -55,3 +55,28 @@ export function verdictInfo(v: string | null | undefined): { label: string; tone
   if (!v) return null;
   return VERDICT[v as Verdict] ?? { label: v.replace(/_/g, ' '), tone: 'neutral' };
 }
+
+/** Abbreviations kept in capitals when a label is put into sentence case. */
+const ACRONYMS = new Set(['adf', 'hac', 'ols', 'cusum', 'bh', 'fdr', 'var', 'ci', 'mse', 'btc', 'sol', 'eth', 'usd', 'usdc', 'tips', 'nvda', 'spy', 'pca', 'ar', 'garch', 'id', 'ml']);
+const PROPER = new Set(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'granger', 'pearson', 'spearman', 'markov', 'huber', 'newey', 'west', 'wald', 'benjamini', 'hochberg', 'solana', 'bitcoin', 'nvidia']);
+
+/**
+ * A label built from an id or an API name, in sentence case: underscores become spaces, the first word is
+ * capitalised, abbreviations stay in capitals ("ADF residuals"), day and proper names keep theirs ("Monday gap"),
+ * and words that already mix cases ("NVDAx") are left alone.
+ */
+export function labelWords(text: string): string {
+  return text
+    .replace(/_/g, ' ')
+    .split(/(\s+|-)/)
+    .map((w, i) => {
+      if (!/[a-z]/i.test(w)) return w;
+      const lower = w.toLowerCase();
+      if (ACRONYMS.has(lower)) return lower.toUpperCase();
+      if (/[a-z]/.test(w.slice(1)) && /[A-Z]/.test(w.slice(1))) return w;
+      if (/^[A-Z0-9]+$/.test(w) && w.length > 1) return w;
+      if (PROPER.has(lower) || i === 0) return lower.charAt(0).toUpperCase() + lower.slice(1);
+      return lower;
+    })
+    .join('');
+}

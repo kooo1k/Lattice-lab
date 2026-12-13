@@ -1,3 +1,4 @@
+import { labelWords } from './format';
 import type {
   HypothesisResult,
   HypothesisSpec,
@@ -167,7 +168,7 @@ export interface WeekendAssets {
 export const api = {
   health: () => request<{ ok: boolean; version: string; dataMode?: 'live' | 'fixtures' | 'snapshot' | string; snapshotAt?: string | null }>('/health'),
   instruments: () => request<Instrument[]>('/instruments'),
-  studies: () => request<StudyDef[]>('/studies'),
+  studies: () => request<StudyDef[]>('/studies').then((defs) => defs.map((d) => ({ ...d, name: labelWords(d.name) }))),
   runStudy: (req: RunRequest) =>
     request<StudyResult>('/studies/run', { method: 'POST', body: JSON.stringify(inLedger({ ...req, record: req.record ?? false })) }),
   runBatch: (items: RunRequest[]) =>
@@ -195,7 +196,7 @@ export const api = {
   authSolana: (body: { wallet: string; message: string; signature: string }) =>
     request<{ token: string }>('/auth/solana', { method: 'POST', body: JSON.stringify(body) }),
   runHypothesis: (spec: HypothesisSpec, workspaceId: string, record = false) =>
-    request<HypothesisResult>(`/hypothesis/run?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}&record=${record}`, { method: 'POST', body: JSON.stringify(spec) }),
+    request<HypothesisResult>(`/hypothesis/run?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}`, { method: 'POST', body: JSON.stringify({ ...spec, record }) }),
   /** Every recorded run in a workspace, newest first, with its workspace-corrected q (RL-02). */
   ledger: (workspaceId: string, limit = 500) => request<LedgerResponse>(`/ledger?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}&limit=${limit}`),
   /** The archived result saved under a reproducibility key. */
@@ -220,15 +221,15 @@ export interface LedgerRun {
   originalHypothesis?: string | null;
   /** How many times the same test was run again (identical study, parameters and data). */
   rerunCount?: number;
-  /** The research question this run answers, as the API keys it; variants of one question share it. */
-  question?: string | null;
+  /** The research question this run answers, as the API keys it: a JSON tuple of outcome, driver and study. */
+  question: string | null;
 }
 
 export interface LedgerResponse {
   workspaceId: string;
   testCount: number;
-  /** Tests with a usable p-value (re-runs count once), and how many have a workspace q below 0.05. */
-  distinctTestCount?: number;
-  survivorCount?: number;
+  /** The tests in the workspace's correction family (re-runs count once), and how many have q below 0.05. */
+  correctionTestCount: number;
+  survivorCount: number;
   runs: LedgerRun[];
 }
