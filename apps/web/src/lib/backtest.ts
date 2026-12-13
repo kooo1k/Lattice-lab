@@ -74,7 +74,8 @@ export interface BacktestData {
   hitRate: number | null;
   hitRateCi: [number, number] | null;
   turnover: number;
-  sensitivity: { costMultiplier: number; totalReturnPct: number }[];
+  /** Results at 0×, 1× and 2× costs, each with its 95% interval (percent). */
+  sensitivity: { costMultiplier: number; totalReturnPct: number; totalReturnCi: [number, number] | null }[];
   heldOut: number;
   costCoverage: boolean;
   pool: string;
@@ -89,7 +90,76 @@ export interface BacktestData {
   finding: string;
   /** Monte Carlo resampling; weekly backtests carry it. */
   monteCarlo: MonteCarlo | null;
+  /** The API's sentence for the deflation ("1 variant tested, no deflation applied"), when it sends one. */
+  deflationNote: string | null;
+  deflationApplied: boolean | null;
+  direction: 'positive' | 'negative' | null;
+  /** Before and after the weekend model's detected break. */
+  breakSplit: BreakSplit | null;
+  evidenceNote: EvidenceNote | null;
 }
+
+export interface SplitSide {
+  observations: number;
+  trades: number;
+  totalReturnPct: number | null;
+  totalReturnCi: [number, number] | null;
+  sharpe: number | null;
+  sharpeCi: [number, number] | null;
+  hitRate: number | null;
+  hitRateCi: [number, number] | null;
+}
+export interface BreakSplit {
+  date: string;
+  p: number | null;
+  /** Both sides have enough trades (at least 10) to report returns. */
+  sufficient: boolean;
+  text: string;
+  before: SplitSide;
+  after: SplitSide;
+}
+export interface EvidenceNote {
+  text: string;
+  measure?: string;
+  unit?: string;
+  additionalObservations?: number | string | null;
+  closestCheck?: { label: string; value: number; threshold: number; direction: 'at_least' | 'at_most' } | null;
+}
+
+function side(v: unknown): SplitSide {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  return {
+    observations: num(o.observations) ?? 0,
+    trades: num(o.trades) ?? 0,
+    totalReturnPct: num(o.totalReturnPct),
+    totalReturnCi: pair(o.totalReturnCi),
+    sharpe: num(o.sharpe),
+    sharpeCi: pair(o.sharpeCi),
+    hitRate: num(o.hitRate),
+    hitRateCi: pair(o.hitRateCi),
+  };
+}
+function breakSplit(v: unknown): BreakSplit | null {
+  if (!v || typeof v !== 'object') return null;
+  const b = v as Record<string, unknown>;
+  if (typeof b.date !== 'string') return null;
+  return { date: b.date, p: num(b.p), sufficient: b.sufficient === true, text: typeof b.text === 'string' ? b.text : '', before: side(b.before), after: side(b.after) };
+}
+function evidence(v: unknown): EvidenceNote | null {
+  return v && typeof v === 'object' && typeof (v as EvidenceNote).text === 'string' ? (v as EvidenceNote) : null;
+}
+
+/** Each trade's return net of both legs' costs, in percent of its size: the API's P&L over the API's size. */
+export function tradeReturnsPct(trades: readonly Trade[]): number[] {
+  return trades.filter((t) => t.notionalUsd > 0).map((t) => (t.pnlUsd / t.notionalUsd) * 100);
+}
+
+/** What 1× costs means. A fixed scenario is the pool fee alone; impact is only included when the API measured it. */
+export function costLabel(d: Pick<BacktestData, 'fixedCostBps' | 'costMethod' | 'costBasis'>): string {
+  if (d.fixedCostBps != null) return `1× = pool fee ${fmtBps(d.fixedCostBps)} bp per leg; price impact not included`;
+  return d.costBasis ?? `1× = ${d.costMethod || 'measured pool costs'}`;
+}
+const fmtBps = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 
 /** signal_backtest's payload.data.monteCarlo (QE-25): stationary block bootstrap of the held-out weekly returns. */
 export interface FanRow {
@@ -154,7 +224,11 @@ export function backtestData(r: StudyResult | null): BacktestData | null {
     hitRate: num(d.hitRate),
     hitRateCi: pair(d.hitRateCi),
     turnover: num(d.turnover) ?? 0,
-    sensitivity: Array.isArray(d.sensitivity) ? (d.sensitivity as BacktestData['sensitivity']) : [],
+    sensitivity: Array.isArray(d.sensitivity)
+      ? (d.sensitivity as Record<string, unknown>[])
+          .map((x) => ({ costMultiplier: num(x.costMultiplier) ?? NaN, totalReturnPct: num(x.totalReturnPct) ?? NaN, totalReturnCi: pair(x.totalReturnCi) }))
+          .filter((x) => Number.isFinite(x.costMultiplier) && Number.isFinite(x.totalReturnPct))
+      : [],
     heldOut: num(d.heldOut) ?? 0,
     costCoverage: d.costCoverage === true,
     pool: String(d.pool ?? ''),
@@ -167,6 +241,11 @@ export function backtestData(r: StudyResult | null): BacktestData | null {
     variantCount: num(d.variantCount) ?? 1,
     finding: String(d.finding ?? ''),
     monteCarlo: monteCarlo(d.monteCarlo),
+    deflationNote: typeof d.deflationNote === 'string' ? d.deflationNote : null,
+    deflationApplied: typeof d.deflationApplied === 'boolean' ? d.deflationApplied : null,
+    direction: d.direction === 'positive' || d.direction === 'negative' ? d.direction : null,
+    breakSplit: breakSplit(d.breakSplit),
+    evidenceNote: evidence(d.evidenceNote),
   };
 }
 
@@ -188,6 +267,13 @@ export interface CostReading {
   largestTradeUsd: number | null;
   asOf: string | null;
   states: CostState[];
+  /** The pool's swap fee per leg, read on-chain or from pool metadata; null when it could not be read. */
+  feeBps: number | null;
+  /** The API's bound when impact is indistinguishable from zero, e.g. "at most 16.21 bp (95%)". */
+  boundLabel: string | null;
+  appliedCostBoundBps: number | null;
+  /** The API's one-line reading of the result. */
+  finding: string | null;
 }
 
 /** The execution-cost result in words: its method, its estimate, and which caveats apply. */
@@ -200,7 +286,9 @@ export function costReading(r: StudyResult): CostReading | null {
   const slope = r.stats.find((s) => s.name === 'Impact per USD');
   const largest = num(d.largestTradeUsd);
   const states: CostState[] = [];
-  if (slope?.ci && slope.ci[0] <= 0)
+  const bound = typeof d.boundLabel === 'string' ? d.boundLabel : null;
+  if (bound) states.push({ kind: 'zero', text: `Impact not distinguishable from zero at this size: ${bound}.` });
+  else if (slope?.ci && slope.ci[0] <= 0)
     states.push({ kind: 'zero', text: 'Not distinguishable from zero: the impact-per-dollar interval includes zero, so the cost shown is the fee plus a capped upper scenario.' });
   if (largest != null && notional > largest)
     states.push({ kind: 'sizes', text: `Insufficient trade sizes: the largest recorded trade is $${Math.round(largest).toLocaleString('en-US')}, below this $${Math.round(notional).toLocaleString('en-US')} trade.` });
@@ -216,6 +304,10 @@ export function costReading(r: StudyResult): CostReading | null {
     largestTradeUsd: largest,
     asOf: typeof d.asOf === 'string' ? d.asOf : null,
     states,
+    feeBps: d.feeKnown === false ? null : num(d.feeBps),
+    boundLabel: bound,
+    appliedCostBoundBps: num(d.appliedCostBoundBps),
+    finding: typeof d.finding === 'string' ? d.finding : null,
   };
 }
 
