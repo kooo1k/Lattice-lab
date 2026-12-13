@@ -587,7 +587,9 @@ class StudyEvaluator:
 
         resolved: dict[str, Any] = dict(raw_params)
         if study_id == "regime_comparison":
-            pairs = resolved.get("pairs", [{"x": resolved.pop("x", None), "y": resolved.pop("y", None)}])
+            x = resolved.pop("x", _DEFAULT_INSTRUMENT_BY_INPUT["x"])
+            y = resolved.pop("y", _DEFAULT_INSTRUMENT_BY_INPUT["y"])
+            pairs = resolved.get("pairs", [{"x": x, "y": y}])
             if not isinstance(pairs, list) or not 1 <= len(pairs) <= 30:
                 raise ApiError(400, "invalid_params", "Supply one to 30 pairs with x and y instrument IDs")
             unique = {}

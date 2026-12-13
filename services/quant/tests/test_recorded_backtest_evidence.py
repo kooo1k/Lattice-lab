@@ -77,7 +77,7 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
     assert hypothesis["evidenceNote"]["minimumDetectableEffect"] == pytest.approx(note["minimumDetectableEffect"])
     assert client.get(f"/hypothesis/{hypothesis['id']}").json()["evidenceNote"] == hypothesis["evidenceNote"]
 
-    original = post("/studies/run", {"studyId": "signal_backtest", "workspaceId": "weekend-verdict",
+    original = post("/studies/run", {"studyId": "signal_backtest", "workspaceId": "weekend-verdict", "record": True,
                     "range": demo["weekendGap"]["range"], "params": {"y": "nvdax_monday_gap",
                     "pool": "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6"}})
     data = original["payload"]["data"]
