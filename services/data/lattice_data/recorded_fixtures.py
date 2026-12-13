@@ -60,6 +60,50 @@ def _align_recorded_trades_to_as_of(body: object, as_of: datetime) -> object:
     return body
 
 
+def recorded_pool_trade_shift_seconds(
+    pool_address: str,
+    fixtures_dir: Path | None = None,
+) -> int | None:
+    """Return the constant backward shift (in seconds) applied to a recorded pool's trade fixture."""
+    target = (fixtures_dir or FIXTURES_ROOT) / "coingecko" / f"onchain_solana_pool_trades_{pool_address}.json"
+    if not target.is_file():
+        return None
+    body = json.loads(target.read_text(encoding="utf-8"))
+    rows = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(rows, list) or not rows:
+        return None
+    latest: datetime | None = None
+    for row in rows:
+        attrs = row.get("attributes") if isinstance(row, dict) else None
+        raw_ts = attrs.get("block_timestamp") if isinstance(attrs, dict) else None
+        if not isinstance(raw_ts, str):
+            continue
+        try:
+            ts = datetime.fromisoformat(raw_ts.replace("Z", "+00:00")).astimezone(UTC)
+        except ValueError:
+            continue
+        if latest is None or ts > latest:
+            latest = ts
+    if latest is None or latest <= RECORDED_AS_OF:
+        return None
+    return int((latest - RECORDED_AS_OF).total_seconds())
+
+
+def format_shift_offset(seconds: int) -> str:
+    """Format a positive backward shift duration in seconds as e.g. `-1d 01h 54m 44s`."""
+    days, rem = divmod(abs(int(seconds)), 86_400)
+    hours, rem = divmod(rem, 3_600)
+    minutes, secs = divmod(rem, 60)
+    parts: list[str] = []
+    if days:
+        parts.append(f"{days}d")
+    if hours or days:
+        parts.append(f"{hours:02d}h")
+    parts.append(f"{minutes:02d}m")
+    parts.append(f"{secs:02d}s")
+    return "-" + " ".join(parts)
+
+
 def make_recorded_coingecko_transport(
     fixtures_dir: Path | None = None,
 ) -> httpx.MockTransport:

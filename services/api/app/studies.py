@@ -30,6 +30,11 @@ from lattice_contracts.models import (
 )
 from lattice_data.cleaning import causal_utc_day, winsorize_innovations
 from lattice_data.coingecko_client import format_iso_utc
+from lattice_data.recorded_fixtures import (
+    RECORDED_AS_OF,
+    format_shift_offset,
+    recorded_pool_trade_shift_seconds,
+)
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import Model, ModelContext, catalogue
 from lattice_quant.registry import get as get_registered_model
@@ -279,6 +284,31 @@ class StudyEvaluator:
                 format_iso_utc(pool_end_dt),
             )
             result = self._run_model(model, context)
+            if provider.fixture_mode and raw_pool:
+                shift_seconds = recorded_pool_trade_shift_seconds(raw_pool)
+                if shift_seconds:
+                    trade_count = (
+                        int(result.payload.data.get("trades") or 0)
+                        if isinstance(result.payload.data, dict)
+                        else 0
+                    )
+                    shift_step = CleaningStep(
+                        kind="calendar_align",
+                        count=trade_count,
+                        detail=(
+                            f"Fixture pool trade timestamps were shifted by a constant offset of "
+                            f"-{shift_seconds}s ({format_shift_offset(shift_seconds)}) to align "
+                            f"with fixture date {format_iso_utc(RECORDED_AS_OF)}."
+                        ),
+                    )
+                    attached = False
+                    for prov in result.provenance:
+                        if prov.source == "coingecko" and "/trades" in prov.endpoint:
+                            prov.cleaning.append(shift_step)
+                            attached = True
+                            break
+                    if not attached and result.provenance:
+                        result.provenance[0].cleaning.append(shift_step)
             if fee_quote is not None:
                 data_obj = result.payload.data
                 if fee_quote.fee_known and fee_quote.fee_bps is not None:

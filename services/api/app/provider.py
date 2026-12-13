@@ -102,7 +102,7 @@ class DataProvider:
             tuple[float, datetime, datetime, Series],
         ] = {}
         self._pool_fee_cache: dict[str, tuple[float, PoolFeeQuote]] = {}
-        self._derivatives_cache: dict[int, tuple[float, dict[str, object]]] = {}
+        self._derivatives_cache: dict[int | None, tuple[float, dict[str, object]]] = {}
         self._instrument_map: dict[str, tuple[Instrument, Adapter]] = {}
         for adapter in self._adapters:
             if isinstance(adapter, (CoinGeckoAdapter, FredAdapter)):
@@ -444,9 +444,9 @@ class DataProvider:
             self._pool_fee_cache[addr] = (now_mono, quote)
         return quote
 
-    def get_derivatives_snapshot(self, *, top_venues: int = 5) -> dict[str, object]:
+    def get_derivatives_snapshot(self, *, top_venues: int | None = None) -> dict[str, object]:
         """Return cached point-in-time perpetual derivatives snapshot (BTC, ETH, SOL)."""
-        venues_n = max(1, min(int(top_venues), 20))
+        venues_n = None if top_venues is None else max(0, min(int(top_venues), 50))
         now_mono = time.monotonic()
         with self._series_cache_lock:
             cached = self._derivatives_cache.get(venues_n)

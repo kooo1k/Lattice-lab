@@ -242,7 +242,7 @@ def onchain_screen(
 
 @app.get("/derivatives/snapshot")
 def derivatives_snapshot(
-    top_venues: int = Query(default=5, ge=1, le=20, alias="topVenues"),
+    top_venues: int | None = Query(default=None, ge=0, le=50, alias="topVenues"),
 ):
     """Point-in-time perpetual derivatives snapshot (BTC, ETH, SOL) from CoinGecko /derivatives."""
     with source_feed("workstation", "Derivatives snapshot"):
