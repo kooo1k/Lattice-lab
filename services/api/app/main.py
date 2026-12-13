@@ -240,6 +240,20 @@ def onchain_screen(
     return result.model_dump(by_alias=True, mode="json")
 
 
+@app.get("/derivatives/snapshot")
+def derivatives_snapshot(
+    top_venues: int = Query(default=5, ge=1, le=20, alias="topVenues"),
+):
+    """Point-in-time perpetual derivatives snapshot (BTC, ETH, SOL) from CoinGecko /derivatives."""
+    with source_feed("workstation", "Derivatives snapshot"):
+        provider = get_provider()
+        payload = provider.get_derivatives_snapshot(top_venues=top_venues)
+    tags = provider.snapshot_tags()
+    if tags:
+        payload.update(tags)
+    return payload
+
+
 @app.get("/sources")
 def sources():
     if is_snapshot_mode():

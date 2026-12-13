@@ -21,6 +21,7 @@ Domain errors use `{ error: { code, message } }`. Insufficient data returns 422;
 | GET | `/hypothesis/{id}` | Saved hypothesis result | Built |
 | GET | `/portfolio/{wallet}` | Holdings priced via CoinGecko onchain | Built |
 | GET | `/onchain/screen` | Pool screen | Built |
+| GET | `/derivatives/snapshot` | Point-in-time perpetual derivatives snapshot (BTC, ETH, SOL funding rate, open interest, basis across top venues) | Built |
 | GET | `/sources` | Checked-in source-status fixture in live and fixture modes; snapshot age and capture time in snapshot mode | Built |
 | GET | `/sources/calls` | Recent CoinGecko and FRED requests and their consumers, optionally filtered by `screen`; snapshot replay is labelled | Built |
 | POST | `/auth/solana` | Verify an ed25519-signed message; session token | Built |
@@ -92,4 +93,8 @@ from zero, the point and two-sided interval cells are `null` and `boundLabel`
 reads `at most X bp (95%)`. Use the smaller of the trade-based upper endpoint
 and the reserve bound for the default backtest cost. Outside the observed
 size range, `ciUpperBoundBps` and `boundLabel` are `null`, and the reserve
-bound applies. `feeKnown` indicates whether the pool fee was available.
+bound applies. `feeKnown` indicates whether the pool fee was available, and `feeBps` carries the observed swap fee in basis points (read from CoinGecko pool metadata or on-chain Solana pool/config accounts with `solana` provenance in `result.provenance`, plus `feeSource` and `feeFetchedAt`). When the fee cannot be read, `feeKnown` is `false`, `feeBps` is `null`, and `feeReason` states why without guessing or hard-coding a rate.
+
+## Derivatives snapshot
+
+`GET /derivatives/snapshot` (optional `topVenues`, default `5`, range `1..20`) reads CoinGecko `/derivatives?include_tickers=unexpired` and returns a point-in-time snapshot (`snapshot: true`, `snapshotKind: "point_in_time"`, `label`, `fetchedAt`, `provenance`) with no history or statistical inference. `assets[]` reports `BTC`, `ETH`, and `SOL` perpetual contracts aggregated across the largest distinct venues by open interest: `openInterestUsd` (sum), `fundingRate` and `basis` (open-interest-weighted averages), `units`, `venuesUsed`, and per-venue `venues[]`. Cached at startup and included in the demo snapshot.

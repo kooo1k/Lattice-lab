@@ -250,9 +250,61 @@ class StudyEvaluator:
         range_from_iso = format_iso_utc(start_dt)
         range_to_iso = format_iso_utc(end_dt)
         if study_id in POOL_STUDIES:
-            context = build_pool_context(provider, study_id, resolved_params, start_dt, end_dt,
-                                         range_from_iso, range_to_iso)
+            pool_end_dt = end_dt
+            as_of_utc = provider.as_of().astimezone(UTC)
+            if (
+                pool_end_dt.hour == 0
+                and pool_end_dt.minute == 0
+                and pool_end_dt.second == 0
+                and pool_end_dt.microsecond == 0
+                and pool_end_dt.date() == as_of_utc.date()
+            ):
+                pool_end_dt = pool_end_dt.replace(hour=23, minute=59, second=59)
+
+            pool_params = dict(resolved_params)
+            fee_quote = None
+            raw_pool = str(pool_params.get("pool") or "").strip()
+            if raw_pool and "feeBps" not in pool_params and pool_params.get("poolState") is None:
+                fee_quote = provider.resolve_pool_fee(raw_pool)
+                if fee_quote.fee_known and fee_quote.fee_bps is not None:
+                    pool_params["feeBps"] = fee_quote.fee_bps
+
+            context = build_pool_context(
+                provider,
+                study_id,
+                pool_params,
+                start_dt,
+                pool_end_dt,
+                range_from_iso,
+                format_iso_utc(pool_end_dt),
+            )
             result = self._run_model(model, context)
+            if fee_quote is not None:
+                data_obj = result.payload.data
+                if fee_quote.fee_known and fee_quote.fee_bps is not None:
+                    if fee_quote.provenance is not None:
+                        result.provenance.append(fee_quote.provenance)
+                    if isinstance(data_obj, dict):
+                        data_obj["feeBps"] = fee_quote.fee_bps
+                        data_obj["feeKnown"] = True
+                        if fee_quote.provenance is not None:
+                            data_obj["feeSource"] = fee_quote.provenance.endpoint
+                            data_obj["feeFetchedAt"] = fee_quote.provenance.fetched_at
+                        cal = data_obj.get("calibration")
+                        if isinstance(cal, dict):
+                            cal["feeBps"] = fee_quote.fee_bps
+                            cal["feeKnown"] = True
+                elif isinstance(data_obj, dict):
+                    data_obj["feeBps"] = None
+                    data_obj["feeKnown"] = False
+                    if fee_quote.reason:
+                        data_obj["feeReason"] = fee_quote.reason
+                    cal = data_obj.get("calibration")
+                    if isinstance(cal, dict):
+                        cal["feeBps"] = None
+                        cal["feeKnown"] = False
+                        if fee_quote.reason:
+                            cal["feeReason"] = fee_quote.reason
             result.params["parameterHash"] = digest(resolved_params)
             return result
 

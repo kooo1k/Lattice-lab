@@ -1050,3 +1050,25 @@ class CoinGeckoAdapter(Adapter):
             for dt, val in ordered
             if start <= dt <= end
         ]
+
+    def fetch_derivatives_snapshot(
+        self,
+        *,
+        top_venues: int = 5,
+        sample: bool = False,
+    ) -> dict[str, Any]:
+        """Fetch a point-in-time perpetual derivatives snapshot (BTC, ETH, SOL) from `/derivatives`."""
+        from lattice_data.derivatives import build_derivatives_snapshot
+
+        resp = self._client.get_with_meta(
+            "/derivatives",
+            params={"include_tickers": "unexpired"},
+            endpoint_template="/derivatives",
+        )
+        rows = resp.data if isinstance(resp.data, list) else []
+        return build_derivatives_snapshot(
+            rows,
+            fetched_at=resp.fetched_at,
+            sample=sample,
+            top_venues=top_venues,
+        )
