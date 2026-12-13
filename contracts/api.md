@@ -99,11 +99,16 @@ only the reserve impact bound applies. When in-range impact is indistinguishable
 from zero, the point and two-sided interval cells are `null`, `unavailableReason`
 explains why, and `boundLabel` reports the trade-based upper endpoint.
 
-`feeKnown` indicates whether the pool fee was available. On-chain Solana fee
-quotes include provenance, `feeSource`, and `feeFetchedAt`. When the fee is
+`feeKnown` indicates whether the pool fee was available. Fees can come from
+CoinGecko pool metadata or on-chain Solana pool/config accounts. On-chain fee
+quotes include `solana` provenance, `feeSource`, and `feeFetchedAt`. When the fee is
 unknown, `feeKnown` is `false`, `feeBps`, `costUsd`, and `appliedCostBoundBps`
 are `null`, and `feeReason` explains why. `costLabel` says `fee unknown` and
 describes the available impact bound.
+
+In fixture mode (`LATTICE_FIXTURES=1`), if recorded pool trade timestamps are
+shifted to align with `RECORDED_AS_OF`, a `calendar_align` entry on the trades
+provenance records the exact offset.
 
 `signal_backtest` adds the known fee to the price-impact bound for each leg.
 `feeAsOf`, when available, is the observation time of the fee. A calibration
@@ -118,4 +123,6 @@ If the fee is unknown the backtest returns 422 without a costed result.
 
 ## Derivatives snapshot
 
-`GET /derivatives/snapshot` (optional `topVenues`, default `5`, range `1..20`) reads CoinGecko `/derivatives?include_tickers=unexpired` and returns a point-in-time snapshot (`snapshot: true`, `snapshotKind: "point_in_time"`, `label`, `fetchedAt`, `provenance`) with no history or statistical inference. `assets[]` reports `BTC`, `ETH`, and `SOL` perpetual contracts aggregated across the largest distinct venues by open interest: `openInterestUsd` (sum), `fundingRate` and `basis` (open-interest-weighted averages), `units`, `venuesUsed`, and per-venue `venues[]`. Cached at startup and included in the demo snapshot.
+`GET /derivatives/snapshot` (optional `topVenues` cap on excluded display rows, default all rows) reads CoinGecko `/derivatives?include_tickers=unexpired` and returns a point-in-time snapshot (`snapshot: true`, `snapshotKind: "point_in_time"`, `label`, `aggregationMethod: "open_interest_weighted"`, `aggregationDetail`, `majorVenues`, `fundingRateUnit: "percent_per_8h"`, `fetchedAt`, `provenance`) with no history or statistical inference. `assets[]` reports `BTC`, `ETH`, and `SOL` perpetual contracts:
+- **Units**: `fundingRate` is normalized to **percent per 8 hours** (`percent_per_8h`) consistently across all assets and venues. Each venue row carries `fundingIntervalHours` (8h for Binance, OKX, Bybit, Deribit, Bitget; 1h for Hyperliquid, scaled 8× with `rawFundingRate` and `fundingIntervalNote`).
+- **Aggregation & venues**: `openInterestUsd` (sum), `fundingRate` and `basis` (open-interest-weighted averages) are aggregated exclusively across `majorVenues` (`Binance`, `OKX`, `Bybit`, `Deribit`, `CME` where present, `Bitget`, `Hyperliquid`), listed in `venuesUsed`. All other venues appear only in `venues[]` with `includedInAggregate: false` and `exclusionReason`, and are listed in `excludedVenues`. Cached at startup and included in the demo snapshot.

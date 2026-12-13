@@ -30,6 +30,11 @@ from lattice_contracts.models import (
 )
 from lattice_data.cleaning import causal_utc_day, winsorize_innovations
 from lattice_data.coingecko_client import format_iso_utc
+from lattice_data.recorded_fixtures import (
+    RECORDED_AS_OF,
+    format_shift_offset,
+    recorded_pool_trade_shift_seconds,
+)
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import Model, ModelContext, catalogue
 from lattice_quant.registry import get as get_registered_model
@@ -41,6 +46,7 @@ from app.backtest_inputs import build_backtest_context
 from app.compass_inputs import build_compass_context, normalize_compass
 from app.pool_inputs import POOL_STUDIES, build_pool_context
 from app.ledger import digest, input_hash
+from app.security import validate_date_range_bounds, validate_trade_size_usd
 
 _DEFAULT_INSTRUMENT_BY_INPUT: dict[str, str] = {
     "x": "us10y_real",
@@ -233,12 +239,9 @@ class StudyEvaluator:
             if end_dt.date() in {day.date(), today.date()}:
                 start_dt, end_dt = day - duration, day
         start_dt, end_dt = provider.snapshot_range(start_dt, end_dt)
-        if start_dt > end_dt:
-            raise ApiError(
-                400,
-                "invalid_range",
-                f"range.from ({start_dt.isoformat()}) must be <= range.to ({end_dt.isoformat()})",
-            )
+        bounds_err = validate_date_range_bounds(start_dt, end_dt, reference_now=provider.as_of())
+        if bounds_err is not None:
+            raise ApiError(400, bounds_err[0], bounds_err[1])
 
         resolved_params = self._resolve_params(model, raw_params or {})
         compass = study_id == "compass"
@@ -282,8 +285,33 @@ class StudyEvaluator:
                 format_iso_utc(pool_end_dt),
             )
             result = self._run_model(model, context)
+            data_obj = getattr(result.payload, "data", None)
+            if provider.fixture_mode and raw_pool:
+                shift_seconds = recorded_pool_trade_shift_seconds(raw_pool)
+                if shift_seconds:
+                    trade_count = (
+                        int(data_obj.get("trades") or 0)
+                        if isinstance(data_obj, dict)
+                        else 0
+                    )
+                    shift_step = CleaningStep(
+                        kind="calendar_align",
+                        count=trade_count,
+                        detail=(
+                            f"Fixture pool trade timestamps were shifted by a constant offset of "
+                            f"-{shift_seconds}s ({format_shift_offset(shift_seconds)}) to align "
+                            f"with fixture date {format_iso_utc(RECORDED_AS_OF)}."
+                        ),
+                    )
+                    attached = False
+                    for prov in result.provenance:
+                        if prov.source == "coingecko" and "/trades" in prov.endpoint:
+                            prov.cleaning.append(shift_step)
+                            attached = True
+                            break
+                    if not attached and result.provenance:
+                        result.provenance[0].cleaning.append(shift_step)
             if fee_quote is not None:
-                data_obj = result.payload.data
                 if fee_quote.fee_known and fee_quote.fee_bps is not None:
                     if fee_quote.provenance is not None:
                         result.provenance.append(fee_quote.provenance)
@@ -386,6 +414,70 @@ class StudyEvaluator:
     ) -> dict[str, Any]:
         if not isinstance(raw_params, dict):
             raise ApiError(400, "invalid_params", "Field 'params' must be an object")
+
+        study_id = model.definition.id
+        allowed_keys = {inp.name for inp in model.definition.inputs}
+        if study_id in POOL_STUDIES:
+            allowed_keys.update(
+                {"pool", "notionalUsd", "feeBps", "poolState", "poolKind", "as_of", "sizes", "impactBps", "y"}
+            )
+        elif study_id == "model_fit":
+            allowed_keys.update({"y", "terms", "estimator", "hacLags", "rollingWindow", "lags"})
+        elif study_id == "signal_backtest":
+            allowed_keys.update(
+                {
+                    "y",
+                    "x",
+                    "pool",
+                    "notionalUsd",
+                    "feeBps",
+                    "fixedCostBps",
+                    "costBps",
+                    "trainWindow",
+                    "minTrain",
+                    "bootstrapPaths",
+                    "poolState",
+                    "poolKind",
+                    "as_of",
+                    "historicalCost",
+                    "costProvenance",
+                    "positionFraction",
+                    "trainSize",
+                    "lookAhead",
+                    "walkForward",
+                    "cadence",
+                    "startingCapitalUsd",
+                    "variantCount",
+                }
+            )
+        elif study_id in _WEEKEND_HOURLY_STUDY_IDS:
+            allowed_keys.update({"asset", "x", "y", "threshold", "hacLags", "bootstrapReps", "window"})
+        elif study_id == "compass":
+            allowed_keys.update({"driver", "window", "windows", "series", "assets"})
+        elif study_id == "exposure_xray":
+            allowed_keys.update({"weights", "groups", "factors"})
+
+        unknown_keys = sorted(str(k) for k in raw_params if k not in allowed_keys)
+        if unknown_keys:
+            raise ApiError(
+                400,
+                "invalid_params",
+                f"Unknown parameter(s) for study {study_id!r}: {', '.join(unknown_keys)}",
+            )
+
+        for size_field in ("notionalUsd", "tradeSizeUsd", "sizeUsd"):
+            if size_field in raw_params and raw_params[size_field] is not None:
+                size_err = validate_trade_size_usd(raw_params[size_field], field_name=size_field)
+                if size_err is not None:
+                    raise ApiError(400, size_err[0], size_err[1])
+        if "sizes" in raw_params and raw_params["sizes"] is not None:
+            raw_sizes = raw_params["sizes"]
+            if not isinstance(raw_sizes, list) or not raw_sizes or len(raw_sizes) > 50:
+                raise ApiError(400, "invalid_params", "Field 'sizes' must be a list of 1 to 50 positive numbers")
+            for item in raw_sizes:
+                size_err = validate_trade_size_usd(item, field_name="sizes")
+                if size_err is not None:
+                    raise ApiError(400, size_err[0], size_err[1])
 
         resolved: dict[str, Any] = dict(raw_params)
         if model.definition.id == "model_fit" and isinstance(resolved.get("terms"), str):

@@ -47,6 +47,15 @@ def test_execution_cost_both_pools_fit_with_onchain_fees_in_fixture_mode(monkeyp
         cal = data.get("calibration") or {}
         assert cal.get("feeBps") == expected_fee
         assert any(p["source"] == "solana" and p["sample"] is True for p in body["provenance"])
+        # Fixture pool trades carry a cleaning-log entry recording the constant timestamp shift offset
+        trade_provs = [p for p in body["provenance"] if p["source"] == "coingecko" and "/trades" in p["endpoint"]]
+        assert trade_provs
+        shift_steps = [
+            step
+            for step in trade_provs[0]["cleaning"]
+            if "shifted by a constant offset" in step["detail"] and "s (" in step["detail"]
+        ]
+        assert len(shift_steps) == 1
 
 
 def test_pool_fee_unknown_returns_reason_without_guessing():
@@ -111,6 +120,10 @@ def test_derivatives_snapshot_endpoint_and_startup_cache(monkeypatch):
     body = resp.json()
     assert body["snapshot"] is True
     assert body["snapshotKind"] == "point_in_time"
+    assert body["aggregationMethod"] == "open_interest_weighted"
+    assert "open-interest-weighted" in body["aggregationDetail"].lower()
+    assert body["fundingRateUnit"] == "percent_per_8h"
+    assert body["majorVenues"] == ["Binance", "OKX", "Bybit", "Deribit", "CME", "Bitget", "Hyperliquid"]
     assert "no history" in body["label"].lower()
     assert body["fetchedAt"] == "2026-12-11T14:31:00Z"
     assert body["provenance"]["source"] == "coingecko"
@@ -122,15 +135,39 @@ def test_derivatives_snapshot_endpoint_and_startup_cache(monkeypatch):
     for sym in ("BTC", "ETH", "SOL"):
         row = assets[sym]
         assert row["contractType"] == "perpetual"
+        assert row["aggregationMethod"] == "open_interest_weighted"
+        assert row["units"]["fundingRate"] == "percent_per_8h"
         assert row["openInterestUsd"] > 0
         assert isinstance(row["fundingRate"], float)
         assert isinstance(row["basis"], float)
         assert len(row["venuesUsed"]) == len(set(row["venuesUsed"]))
-        assert 1 <= len(row["venuesUsed"]) <= 5
+        assert len(row["venuesUsed"]) >= 1
+
+        included = [v for v in row["venues"] if v["includedInAggregate"]]
+        excluded = [v for v in row["venues"] if not v["includedInAggregate"]]
+        assert [v["venue"] for v in included] == row["venuesUsed"]
+        assert all(v["majorVenue"] in body["majorVenues"] for v in included)
+        assert all(v["majorVenue"] is None and v.get("exclusionReason") for v in excluded)
+
+        # Verify open-interest-weighted average math matches included major venues only
+        expected_oi = round(sum(v["openInterestUsd"] for v in included), 2)
+        assert abs(row["openInterestUsd"] - expected_oi) <= 0.05
+        fr_den = sum(v["openInterestUsd"] for v in included if v["fundingRate"] is not None)
+        expected_fr = sum(v["fundingRate"] * v["openInterestUsd"] for v in included if v["fundingRate"] is not None) / fr_den
+        assert abs(row["fundingRate"] - expected_fr) < 1e-5
+
+        # Verify Hyperliquid 1h funding interval is explicitly noted and scaled 8x to percent per 8h
+        for v in included:
+            if v["majorVenue"] == "Hyperliquid":
+                assert v["fundingIntervalHours"] == 1
+                assert "rawFundingRate" in v and "fundingIntervalNote" in v
+                assert abs(v["fundingRate"] - v["rawFundingRate"] * 8.0) < 1e-5
+            else:
+                assert v["fundingIntervalHours"] == 8
 
     # Verify warm_demo populates the provider's in-memory derivatives cache
     provider = build_default_provider(fixture_mode=True)
     evaluator = StudyEvaluator()
     assert not provider._derivatives_cache
     warm_demo(provider, evaluator)
-    assert 5 in provider._derivatives_cache
+    assert None in provider._derivatives_cache

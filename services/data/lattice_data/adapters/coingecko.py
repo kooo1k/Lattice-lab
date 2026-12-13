@@ -1054,7 +1054,7 @@ class CoinGeckoAdapter(Adapter):
     def fetch_derivatives_snapshot(
         self,
         *,
-        top_venues: int = 5,
+        top_venues: int | None = None,
         sample: bool = False,
     ) -> dict[str, Any]:
         """Fetch a point-in-time perpetual derivatives snapshot (BTC, ETH, SOL) from `/derivatives`."""
