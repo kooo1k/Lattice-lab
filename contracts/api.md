@@ -21,6 +21,7 @@ Domain errors use `{ error: { code, message } }`. Insufficient data returns 422;
 | GET | `/hypothesis/{id}` | Saved hypothesis result | Built |
 | GET | `/portfolio/{wallet}` | Holdings priced via CoinGecko onchain | Built |
 | GET | `/onchain/screen` | Pool screen | Built |
+| GET | `/weekend/assets` | Tokenized stocks with weekend counts, liquidity checks, and eligibility | Built |
 | GET | `/derivatives/snapshot` | Point-in-time perpetual derivatives snapshot (BTC, ETH, SOL funding rate, open interest, basis across top venues) | Built |
 | GET | `/sources` | Checked-in source-status fixture in live and fixture modes; snapshot age and capture time in snapshot mode | Built |
 | GET | `/sources/calls` | Recent CoinGecko and FRED requests and their consumers, optionally filtered by `screen`; snapshot replay is labelled | Built |
