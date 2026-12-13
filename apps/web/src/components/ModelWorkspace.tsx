@@ -10,7 +10,9 @@ import { api, type LedgerRun } from '@/lib/api';
 import { cleaningLog } from '@/lib/bottomTabs';
 import { largestOutliers, marks, placeLabels, textWidth } from '@/lib/density';
 import { fmtNum, fmtP, verdictInfo } from '@/lib/format';
-import { ALPHA, DERIVED_NAMES, fmtQ, paramWords, plainIds } from '@/lib/ledger';
+import { ALPHA, DERIVED_NAMES, fmtQ, plainIds } from '@/lib/ledger';
+import { paramSummary, paramText } from '@/lib/params';
+import { ParamSummary } from './ParamSummary';
 import { diagnostic, firstRegressor, fmtMove, outsideBand, outsidePI, signed, termLabel, type ModelRow, type Unit } from '@/lib/modelFit';
 import { feedLabel, SOURCE_LABEL } from '@/lib/provenance';
 import { formatClock, formatDay } from '@/lib/time';
@@ -1057,7 +1059,9 @@ function Experiments({ workspaceId, studyName, instrumentName: inst }: { workspa
                 {formatDay(r.timestamp, false)} {formatClock(r.timestamp)}
               </td>
               <td>{studyName(r.studyId)}</td>
-              <td className="mw-params">{paramWords(r.params, instrumentName)}</td>
+              <td className="mw-params">
+                <ParamSummary studyId={r.studyId} params={r.params} nameOf={instrumentName} />
+              </td>
               <td className="n mono">{r.p != null ? fmtP(r.p) : '—'}</td>
               <td className="n mono">{r.workspaceQ != null ? fmtQ(r.workspaceQ) : '—'}</td>
               <td>{verdictPill(r.verdict ?? undefined, ' pill-sm') ?? '—'}</td>
@@ -1084,8 +1088,9 @@ function Compare({ a, b, studyName, instrumentName }: { a: LedgerRun; b: LedgerR
     ['Workspace q', a.workspaceQ != null ? fmtQ(a.workspaceQ) : '—', b.workspaceQ != null ? fmtQ(b.workspaceQ) : '—'],
     ['Same data', a.dataHash === b.dataHash ? 'yes' : 'no', ''],
     ['Same code', a.codeVersion === b.codeVersion ? 'yes' : 'no', ''],
-    ['Parameters', paramWords(a.params, instrumentName), paramWords(b.params, instrumentName)],
   ];
+  const pa = paramText(paramSummary(a.params, { nameOf: instrumentName }));
+  const pb = paramText(paramSummary(b.params, { nameOf: instrumentName }));
   return (
     <div className="mw-compare">
       <h3>Comparing two runs</h3>
@@ -1110,6 +1115,15 @@ function Compare({ a, b, studyName, instrumentName }: { a: LedgerRun; b: LedgerR
               <td>{y || (k.startsWith('Same') ? '' : '—')}</td>
             </tr>
           ))}
+          <tr className={pa !== pb ? 'is-diff' : undefined}>
+            <th>Parameters</th>
+            <td>
+              <ParamSummary studyId={a.studyId} params={a.params} nameOf={instrumentName} limit={Infinity} />
+            </td>
+            <td>
+              <ParamSummary studyId={b.studyId} params={b.params} nameOf={instrumentName} limit={Infinity} />
+            </td>
+          </tr>
         </tbody>
       </table>
     </div>

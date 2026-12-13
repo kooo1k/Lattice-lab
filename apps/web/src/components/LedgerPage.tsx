@@ -8,7 +8,8 @@ import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, describeError, type LedgerResponse, type LedgerRun } from '@/lib/api';
 import { fmtP } from '@/lib/format';
-import { ALPHA, DERIVED_NAMES, fmtQ, paramWords, pipeline, plainHypothesis, type Stage } from '@/lib/ledger';
+import { ALPHA, DERIVED_NAMES, fmtQ, pipeline, plainHypothesis, type Stage } from '@/lib/ledger';
+import { ParamSummary } from './ParamSummary';
 import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
 import { ReproKeyRun } from './ReproKey';
@@ -158,7 +159,9 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                           <td className="ledger-hyp">
                             <HypothesisCell latest={plainHypothesis(r.hypothesis)} original={plainHypothesis(r.originalHypothesis)} />
                           </td>
-                          <td className="ledger-params">{paramWords(r.params, nameOf) || '—'}</td>
+                          <td className="ledger-params">
+                            <ParamSummary studyId={r.studyId} params={r.params} nameOf={nameOf} />
+                          </td>
                           <td className="nowrap">
                             {formatDay(r.timestamp, false)} {formatClock(r.timestamp)}
                           </td>
@@ -175,6 +178,10 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                         {isOpen && (
                           <tr className="ledger-detail">
                             <td colSpan={9}>
+                              <div className="ledger-settings">
+                                <span className="ledger-settings-k">Settings</span>
+                                <ParamSummary studyId={r.studyId} params={r.params} nameOf={nameOf} limit={Infinity} />
+                              </div>
                               <Tracker stages={stages} />
                               <ReproKeyRun run={r} />
                               {rowExtra?.(r)}

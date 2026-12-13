@@ -34,6 +34,7 @@ import { Inspector, type Layer } from './Inspector';
 import { LeadLagChart } from './LeadLagChart';
 import { useReportProvenance } from './ProvenanceProvider';
 import { BlinkCard } from './BlinkShare';
+import { ParamSummary } from './ParamSummary';
 import { State } from './State';
 import { VerdictBadge } from './StudyResultView';
 import { useWorkspaceList } from './WorkspaceSwitcher';
@@ -233,8 +234,11 @@ export function HypothesisLab() {
             <div className="lab-head">
               <h2>Test battery</h2>
               <span className="muted">
-                {result.total} tests · {FREQ_LABEL[result.spec.sample.freq] ?? result.spec.sample.freq} · {result.spec.claim}
+                {result.total} tests · {FREQ_LABEL[result.spec.sample.freq] ?? result.spec.sample.freq}
               </span>
+            </div>
+            <div className="lab-spec">
+              <ParamSummary studyId="" params={result.spec as unknown as Record<string, unknown>} nameOf={(id) => instruments.find((i) => i.id === id)?.name ?? id} limit={Infinity} />
             </div>
             {run.status === 'ok' && run.note && (
               <p className="lab-note-line">

@@ -11,6 +11,7 @@ import { explain, headline, pythonWithContext, question, seriesGlance, sourceNam
 import { modelPayload, proveLines } from '@/lib/modelFit';
 import { formatClock, formatDay } from '@/lib/time';
 import { NumberView } from './NumberView';
+import { ParamSummary } from './ParamSummary';
 import { State } from './State';
 import { VerdictBadge } from './StudyResultView';
 
@@ -282,10 +283,8 @@ function StudyProve({ r }: { r: StudyResult }) {
         )}
       </Section>
       <Section title="Inputs">
+        <ParamSummary studyId={r.studyId} params={r.params} limit={Infinity} />
         <dl className="insp-facts mono small">
-          {Object.entries(r.params).map(([k, v]) => (
-            <FactRow key={k} k={k} v={String(v)} />
-          ))}
           <FactRow k="from" v={r.range.from} />
           <FactRow k="to" v={r.range.to} />
         </dl>
