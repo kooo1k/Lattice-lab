@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from functools import lru_cache
 import hashlib
+from html import escape as html_escape
 import json
 from math import isfinite
 from pathlib import Path
@@ -23,6 +24,26 @@ from app.provider import ApiError, PROJECT_ROOT
 router = APIRouter()
 LEDGER_DB = PROJECT_ROOT / "data" / "research-ledger.sqlite3"
 DEFAULT_WORKSPACE = "default"
+MAX_HYPOTHESIS_CHARS = 500
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def sanitize_hypothesis(value: object = None) -> str | None:
+    """Validate and HTML-escape an optional plain-text hypothesis note (max 500 chars)."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ApiError(400, "invalid_params", "Field 'hypothesis' must be a plain-text string")
+    cleaned = _CONTROL_CHARS.sub("", value).replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > MAX_HYPOTHESIS_CHARS:
+        raise ApiError(
+            400,
+            "invalid_params",
+            f"Field 'hypothesis' must be at most {MAX_HYPOTHESIS_CHARS} characters",
+        )
+    return html_escape(cleaned, quote=True)
 
 
 def workspace_id(value: object = None) -> str:
@@ -84,7 +105,7 @@ def _connect() -> sqlite3.Connection:
             id INTEGER PRIMARY KEY, workspace TEXT NOT NULL, study TEXT NOT NULL,
             parameters TEXT NOT NULL, variant TEXT NOT NULL, trial TEXT NOT NULL,
             data_hash TEXT NOT NULL, version TEXT NOT NULL, timestamp TEXT NOT NULL,
-            primary_stat TEXT, p REAL, q REAL, verdict TEXT
+            primary_stat TEXT, p REAL, q REAL, verdict TEXT, hypothesis TEXT
         );
         CREATE INDEX IF NOT EXISTS runs_workspace ON runs (workspace, id);
         CREATE INDEX IF NOT EXISTS runs_trial ON runs (workspace, trial, id);
@@ -92,6 +113,9 @@ def _connect() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS run_results (run_id INTEGER PRIMARY KEY, key TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS run_replays (run_id INTEGER PRIMARY KEY, count INTEGER NOT NULL);
     """)
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(runs)").fetchall()}
+    if "hypothesis" not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN hypothesis TEXT")
     return conn
 
 
@@ -110,7 +134,12 @@ def _family(conn: sqlite3.Connection, workspace: str) -> dict[str, float]:
     return {row["trial"]: float(q) for row, q in zip(rows, corrected, strict=True)}
 
 
-def record_results(workspace: str, runs: list[tuple[StudyResult, dict | None]]) -> None:
+def record_results(
+    workspace: str,
+    runs: list[tuple[StudyResult, dict | None]],
+    *,
+    hypothesis: str | None = None,
+) -> None:
     """Record every completed request, then annotate copies with the current family."""
     if not runs:
         return
@@ -128,11 +157,11 @@ def record_results(workspace: str, runs: list[tuple[StudyResult, dict | None]]) 
                 apply_deflation(result, _count_variants(conn, workspace, result.study_id, including=variant))
             primary = _primary(result)
             written = conn.execute("""
-                INSERT INTO runs (workspace,study,parameters,variant,trial,data_hash,version,timestamp,primary_stat,p,q,verdict)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                INSERT INTO runs (workspace,study,parameters,variant,trial,data_hash,version,timestamp,primary_stat,p,q,verdict,hypothesis)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, (workspace, result.study_id, canonical(params), variant, trial, data_hash, version,
                   datetime.now(UTC).isoformat(), primary.name if primary else None, primary.p if primary else None,
-                  primary.q if primary else None, result.verdict))
+                  primary.q if primary else None, result.verdict, hypothesis))
             trials.append((written.lastrowid, trial))
             result.params.update(dataHash=data_hash, codeVersion=version, workspaceId=workspace)
         family = _family(conn, workspace)
@@ -180,7 +209,7 @@ def list_runs(workspaceId: str | None = None, limit: int = Query(100, ge=1, le=1
          "dataHash": row["data_hash"], "codeVersion": row["version"], "timestamp": row["timestamp"],
          "statistic": row["primary_stat"], "p": row["p"], "q": row["q"], "verdict": row["verdict"],
          "workspaceQ": family.get(row["trial"]), "reproducibilityKey": row["result_key"],
-         "rerunCount": row["rerun_count"]} for row in rows]}
+         "rerunCount": row["rerun_count"], "hypothesis": row["hypothesis"]} for row in rows]}
 
 
 class RerunRequest(BaseModel):
