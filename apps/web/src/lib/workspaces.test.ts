@@ -40,8 +40,8 @@ describe('workspace switcher (BL-10)', () => {
     const macro = initialWorkspace(reg, { id: 'macro', name: 'Macro liquidity' });
     expect(macro.items[0].key).toBe('series:btc:price:1d');
     expect(macro.items.some((i) => i.key === 'series:reserves:level:1w')).toBe(true);
-    expect(macro.terms).toEqual(['reserves']);
-    expect(macro.layout.centerView).toBe('charts');
+    expect(macro.terms).toEqual(['reserves', 'usd_broad']);
+    expect(macro.layout.centerView).toBe('series');
     expect(macro.model).toBeUndefined();
     expect(macro.items.some((i) => i.source === 'study' && i.studyId === 'weekend_gap')).toBe(false);
     // Weekend gap: the recorded NVDA model in the workbench, with the weekend-gap lens.

@@ -136,6 +136,21 @@ export interface WeekendAsset {
   feeKnown?: boolean;
   provenance?: { asOf?: string; fetchedAt?: string };
 }
+export interface MacroEvent {
+  id: string;
+  type: string;
+  name: string;
+  date: string;
+  timestamp: string;
+  releaseTimeEt: string;
+  scheduled: boolean;
+  source: string;
+}
+export interface MacroEvents {
+  asOf: string | null;
+  events: MacroEvent[];
+}
+
 export interface WeekendAssets {
   minWeekends: number;
   strongVerdictMinWeekends: number;
@@ -160,6 +175,8 @@ export const api = {
     return request<Series[]>('/series?' + p.toString());
   },
   sources: () => request<SourceHealth[]>('/sources'),
+  /** US macro release dates (CPI, FOMC, payrolls), past and scheduled, with their release time in New York. */
+  events: (from?: string) => request<MacroEvents>(`/events${from ? `?from=${encodeURIComponent(from)}` : ''}`),
   onchainScreen: (query: string) => {
     const ws = ledgerOverride();
     return request<StudyResult>(`/onchain/screen?${query}${ws ? `&workspaceId=${encodeURIComponent(ws)}` : ''}`);

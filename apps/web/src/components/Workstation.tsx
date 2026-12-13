@@ -356,7 +356,26 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     </div>
   );
   // Calm and stressed fits of the same model, for the regime shading (Weekend gap only).
-  const regimeFits = useRegimeFits(preset && centerView !== 'charts' && fit.run.status === 'ok' ? fit.request : null);
+  const regimeFits = useRegimeFits(preset && centerView !== 'charts' && fit.run.status === 'ok' && fit.request ? { ...fit.request, workspaceId } : null);
+  // Macro liquidity: the workspace's volatility-regime spans and its Granger test, as the API returned them.
+  const studyRun = (id: string): StudyResult | 'loading' | 'error' | null => {
+    const item = items.find((i) => i.source === 'study' && i.studyId === id);
+    if (!item) return null;
+    const run = runs[item.key];
+    return run?.status === 'ok' && run.value.kind === 'study' ? run.value.result : run?.status === 'error' ? 'error' : 'loading';
+  };
+  const regimeRun = studyRun('regime_shading');
+  const grangerRun = studyRun('granger');
+  const macroView =
+    !preset && !onchain
+      ? {
+          regimes: regimeRun && typeof regimeRun === 'object' && regimeRun.payload.kind === 'overlay' ? (regimeRun.payload.shading ?? []) : [],
+          regimesMethod: regimeRun && typeof regimeRun === 'object' && typeof regimeRun.params?.methodName === 'string' ? regimeRun.params.methodName : null,
+          granger: grangerRun,
+          xName: labelOf(grangerRun && typeof grangerRun === 'object' && typeof grangerRun.params?.x === 'string' ? grangerRun.params.x : (fit.regressors[0] ?? '')),
+          yName: labelOf(grangerRun && typeof grangerRun === 'object' && typeof grangerRun.params?.y === 'string' ? grangerRun.params.y : (fit.y ?? '')),
+        }
+      : undefined;
   const modelGroups = useMemo(() => (modelResult ? [{ usedBy: modelIsSample ? 'Example model (offline)' : preset ? 'Weekend gap model' : 'Model fit', provenance: modelResult.provenance }] : []), [modelResult, modelIsSample, preset]);
   useReportProvenance('workstation-model', modelGroups);
   const lensTabs = useMemo<LensTab[]>(
@@ -632,19 +651,50 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
                 </select>
               </label>
             ) : (
-              <span className="mw-select-static">Outcome · {fit.y ? labelOf(fit.y) : 'none yet'}</span>
+              <label className="mw-select">
+                <span className="sr-only">Outcome</span>
+                <select
+                  name="outcome"
+                  style={{ width: `calc(${Math.max(10, ...instruments.filter((i) => i.assetClass === 'crypto').map((i) => i.name.length))}ch + 40px)` }}
+                  value={fit.y ?? ''}
+                  onChange={(e) => {
+                    setHypothesis('');
+                    dispatch({ type: 'instrument', y: e.target.value });
+                  }}
+                  disabled={!instruments.length}
+                  title="The outcome: any crypto series the API offers"
+                >
+                  {!fit.y && <option value="">Pick an outcome</option>}
+                  {fit.y && !instruments.some((i) => i.id === fit.y && i.assetClass === 'crypto') && <option value={fit.y}>{labelOf(fit.y)}</option>}
+                  {instruments
+                    .filter((i) => i.assetClass === 'crypto')
+                    .map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
             )
           }
           settings={bench}
           python={modelResult?.pythonSnippet}
           actions={
             <>
-              <Link className="quiet-button" href={preset && assetId ? `/backtest?asset=${encodeURIComponent(assetId)}` : '/backtest'}>
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M2 13.5h12M3.5 10.5l3-3.5 2.5 2 4-5" />
-                </svg>
-                Backtest
-              </Link>
+              {/* The signal check trades a tokenized stock in its pool: only the weekend-gap model has one. */}
+              {preset && (
+                <Link
+                  className="quiet-button"
+                  href={assetId ? `/backtest?asset=${encodeURIComponent(assetId)}` : '/backtest'}
+                  aria-disabled={assetRow && !assetRow.poolAddress ? true : undefined}
+                  title={assetRow && !assetRow.poolAddress ? (assetRow.poolUnavailableReason ?? undefined) : undefined}
+                >
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2 13.5h12M3.5 10.5l3-3.5 2.5 2 4-5" />
+                  </svg>
+                  Backtest
+                </Link>
+              )}
               <BlinkShareButton quiet claim={preset ? (assetSymbol ? weekendClaim(assetSymbol) : null) : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />
             </>
           }
@@ -667,6 +717,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
           studyName={(id) => studyName(reg, id)}
           instrumentName={labelOf}
           onCharts={() => setCenterView('charts')}
+          macro={macroView}
           state={
             fit.run.status === 'idle' ? (
               <State kind="empty" title="Pick an outcome and a driver to fit a model">

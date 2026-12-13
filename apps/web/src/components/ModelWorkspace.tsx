@@ -22,6 +22,7 @@ import { ApiCallsInline } from './ApiCallsPanel';
 import { CleaningLog } from './BottomPanel';
 import { bulkRange, CoefficientsTable, ComparisonTable, DataTable, DiagnosticRow, DiagnosticsTable, FitSummary, Panes } from './ModelFitView';
 import { verdictPill } from './ModelPage';
+import { CoefficientPlot, LagCard, MacroAnswerCard, MacroSeries, modelBreak } from './MacroAnswer';
 import { ReproKey } from './ReproKey';
 import type { RegimeFit } from './Companions';
 
@@ -101,6 +102,14 @@ export interface ModelWorkspaceProps {
   instrumentName: (id: string) => string;
   /** Opens the chart workbench (every series and analysis on stacked panes). */
   onCharts: () => void;
+  /** Macro liquidity: the answer per driver, the coefficient plot, the lag test and the API's regime spans. */
+  macro?: {
+    regimes: readonly { from: string; to: string; state: string }[];
+    regimesMethod: string | null;
+    granger: StudyResult | null | 'loading' | 'error';
+    xName: string;
+    yName: string;
+  };
 }
 
 export function ModelWorkspace(props: ModelWorkspaceProps) {
@@ -111,7 +120,9 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
   const [picked, setPicked] = useState<ModelRow | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const tabsRef = useRef<HTMLElement>(null);
-  const brk = breakOf(gap);
+  const macro = props.macro;
+  const mb = macro && p && result ? modelBreak(result, p) : null;
+  const brk = macro ? (mb?.date ? { date: mb.date, p: mb.p } : null) : breakOf(gap);
   const reg = p ? firstRegressor(p) : null;
   const influential = useMemo(() => influenceOf(gap)?.flagged ?? [], [gap]);
   const [fullRange, setFullRange] = useState(false);
@@ -159,6 +170,43 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
 
       {props.state ?? (p && result ? (
         <>
+          {macro ? (
+            <>
+              <MacroAnswerCard result={result} p={p} unitWord={props.unitWord} />
+              <div className="mw-evidence mw-evidence-macro">
+                <div className="mw-col">
+                  <section className="card" aria-label="Coefficients">
+                    <div className="mw-card-head">
+                      <h2>Coefficients</h2>
+                      <span className="dim">estimate with 95% interval · zero line</span>
+                    </div>
+                    <CoefficientPlot result={result} p={p} />
+                  </section>
+                  <section className="card" aria-label="Lags">
+                    <div className="mw-card-head">
+                      <h2>Lags</h2>
+                      <span className="dim">{macro.xName} → {macro.yName}</span>
+                    </div>
+                    <LagCard granger={macro.granger} xName={macro.xName} yName={macro.yName} />
+                  </section>
+                </div>
+                <section className="card mw-time" aria-label="Time series">
+                  <div className="mw-card-head">
+                    <h2>Over time</h2>
+                    <span className="dim">
+                      one pane per unit · shared crosshair{macro.regimes.length ? ` · shaded: stressed ${macro.regimesMethod ? `(${macro.regimesMethod})` : 'regime'}` : ''}
+                    </span>
+                    {rangeToggle}
+                    <button type="button" className="wb-link mw-more" onClick={props.onCharts}>
+                      Charts and tests →
+                    </button>
+                  </div>
+                  <Panes p={p} u={u} linked title={`${p.spec.y} over time`} compact breakAt={brk} fullRange={fullRange} regimeStates={macro.regimes} separateOutcome onPick={setPicked} />
+                </section>
+              </div>
+            </>
+          ) : (
+          <>
           <AnswerCard result={result} p={p} gap={gap} contrast={contrast} outcome={props.outcome} unitWord={props.unitWord} />
           <div className="mw-evidence">
             <section className="card mw-scatter" aria-label="Pass-through scatter">
@@ -180,6 +228,8 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
               <Panes p={p} u={u} linked title={`${p.spec.y} over time`} fits={props.fits} compact breakAt={brk} influential={influential} fullRange={fullRange} onPick={setPicked} />
             </section>
           </div>
+          </>
+          )}
 
           <section className="card mw-tabs" aria-label="Model details" ref={tabsRef}>
             <div className="tabs-v4" role="tablist" aria-label="Model details">
@@ -212,6 +262,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
               {tab === 'Experiments' && <Experiments workspaceId={props.workspaceId} studyName={props.studyName} instrumentName={props.instrumentName} />}
               {tab === 'Data & cleaning' && (
                 <div className="mw-data">
+                  {macro && <MacroSeries result={result} />}
                   <DataTable p={p} u={u} />
                   <CleaningLog log={cleaningLog([...props.cleaning, { usedBy: 'Model', provenance: result.provenance }, ...(gap ? [{ usedBy: 'Out-of-sample test', provenance: gap.provenance }] : [])])} />
                 </div>
@@ -356,7 +407,7 @@ const yesNo = (v: boolean | null) => (v == null ? <span className="mw-pill-nt">n
 const ci = (lo: number | null | undefined, hi: number | null | undefined, d = 2) => (lo != null && hi != null ? `[${signed(lo, d)}, ${signed(hi, d)}]` : '');
 
 /** The verdict's colour on the card: green when significant, amber when conditional or unstable, muted red otherwise. */
-function verdictTone(v: StudyResult['verdict'] | null | undefined): 'pos' | 'warn' | 'neg' {
+export function verdictTone(v: StudyResult['verdict'] | null | undefined): 'pos' | 'warn' | 'neg' {
   const t = verdictInfo(v)?.tone;
   return t === 'pos' ? 'pos' : t === 'warn' ? 'warn' : 'neg';
 }
@@ -369,7 +420,7 @@ function placeboP(pv: number | null | undefined, shifts: number): { text: string
 }
 
 /** The evidence note without sentences that point at a check the page does not show. */
-function noteText(note: EvidenceNote, checkShown: boolean): string {
+export function noteText(note: EvidenceNote, checkShown: boolean): string {
   if (checkShown) return note.text;
   return note.text
     .split(/(?<=\.)\s+/)
@@ -377,7 +428,7 @@ function noteText(note: EvidenceNote, checkShown: boolean): string {
     .join(' ');
 }
 
-function Stats({ rows }: { rows: [string, ReactNode, string?][] }) {
+export function Stats({ rows }: { rows: [string, ReactNode, string?][] }) {
   return (
     <dl className="mw-stats">
       {rows.map(([k, v, tip]) => (
@@ -567,7 +618,7 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
   );
 }
 
-function WarnIcon() {
+export function WarnIcon() {
   return (
     <svg className="mw-warn-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
       <path d="M8 1.8 15 14H1L8 1.8Z" fill="currentColor" opacity="0.18" />

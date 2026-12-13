@@ -213,6 +213,8 @@ export function Panes({
   breakAt = null,
   influential = [],
   fullRange = true,
+  regimeStates,
+  separateOutcome = false,
   onPick,
 }: {
   p: ModelPayload;
@@ -230,6 +232,10 @@ export function Panes({
   influential?: string[];
   /** A click on the panes picks the weekend under the crosshair. */
   onPick?: (row: ModelRow) => void;
+  /** The API's regime spans (the volatility-regime study), when the per-regime fits are not available. */
+  regimeStates?: readonly { from: string; to: string; state: string }[];
+  /** The outcome in a pane of its own, first (one pane per unit: outcome, then each unit of the terms). */
+  separateOutcome?: boolean;
 }) {
   const unit = u.y;
   const [ref, { w: W }] = useSize<HTMLDivElement>();
@@ -250,15 +256,26 @@ export function Panes({
   // fit answers too (it is refused when too few weekends are stressed), otherwise they stay unlabelled.
   const regimesKnown = !!fits && fits.calm.status === 'ok';
   const stressedKnown = !!fits && fits.stressed.status === 'ok';
-  const rows = useMemo(
-    () => (regimesKnown ? p.series.map((r) => ({ ...r, regime: regimeByDate.get(r.date) ?? (stressedKnown ? ('normal' as const) : null) })) : p.series),
-    [p.series, regimeByDate, regimesKnown, stressedKnown],
-  );
+  const rows = useMemo(() => {
+    if (regimesKnown) return p.series.map((r) => ({ ...r, regime: regimeByDate.get(r.date) ?? (stressedKnown ? ('normal' as const) : null) }));
+    if (regimeStates?.length) {
+      // Each row takes the state of the span that holds its day (spans are inclusive calendar days).
+      const spans = regimeStates.map((s) => ({ from: s.from.slice(0, 10), to: s.to.slice(0, 10), state: s.state }));
+      return p.series.map((r) => {
+        const d = r.date.slice(0, 10);
+        const hit = spans.find((s) => d >= s.from && d <= s.to);
+        const st = hit?.state;
+        const regime: ModelRow['regime'] = st === 'calm' || st === 'normal' || st === 'stressed' ? st : null;
+        return { ...r, regime };
+      });
+    }
+    return p.series;
+  }, [p.series, regimeByDate, regimesKnown, stressedKnown, regimeStates]);
   const reg = firstRegressor(p);
   const slope = p.coefficients.find((c) => c.term === reg?.id);
   const spans = useMemo(() => regimeSpans(rows), [rows]);
   // One pane per unit: terms of a unit share a pane; the outcome joins the pane of its own unit as paired bars.
-  const inputs = useMemo(() => inputPanes(p, u, p.spec.y), [p, u]);
+  const inputs = useMemo(() => inputPanes(p, u, p.spec.y, separateOutcome), [p, u, separateOutcome]);
   if (!rows.length) return <div className="mf-panes mf-empty">The model returned no rows.</div>;
   const K = inputs.length;
   const valueOf = (r: ModelRow, key: string) => (key === 'y' ? r.y : (r.x[key] ?? null));
@@ -513,7 +530,19 @@ export function Panes({
           {!fullRange &&
             [...inputs.map((g, gi) => ({ box: boxes[gi], d: dom.inputs[gi], vals: rows.map((r) => g.series.map((ser) => valueOf(r, ser.key)).find((v) => v != null && (v > dom.inputs[gi][1] || v < dom.inputs[gi][0])) ?? null) })), { box: boxes[K], d: dom.fit, vals: rows.map((r) => r.y) }].map(({ box, d, vals }, k) => {
               const hits = vals.flatMap((v, i) => (v != null && Number.isFinite(v) && (v > d[1] || v < d[0]) ? [{ i, up: v > d[1] }] : []));
-              const named = new Set(hits.map((x) => x.i).sort((a, b) => Math.abs(vals[b]!) - Math.abs(vals[a]!)).slice(0, 3));
+              // Up to three labels, largest first, skipping any that would overlap one already placed on the same edge.
+              const placed: { up: boolean; a: number; b: number }[] = [];
+              const named = new Set<number>();
+              for (const h of [...hits].sort((a, b) => Math.abs(vals[b.i]!) - Math.abs(vals[a.i]!))) {
+                if (named.size >= 3) break;
+                const x = sx(t[h.i]);
+                const tw = textWidth(`${formatDay(rows[h.i].date, false)} · ${fmtMove(vals[h.i], k < K ? inputs[k].unit : unit)}`);
+                const right = x + 7 + tw <= w - M.r;
+                const ext = right ? { a: x + 7, b: x + 7 + tw } : { a: x - 7 - tw, b: x - 7 };
+                if (placed.some((q) => q.up === h.up && ext.a < q.b + 8 && ext.b > q.a - 8)) continue;
+                placed.push({ up: h.up, ...ext });
+                named.add(h.i);
+              }
               return (
                 <g key={`edge${k}`} className="mf-edge">
                   {hits.map(({ i, up }) => {
