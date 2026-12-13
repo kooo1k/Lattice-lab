@@ -4,7 +4,7 @@
 // toolbar's model (outcome ~ driver + terms), or a workspace's fixed model such as the Weekend gap. Only when the
 // API cannot be reached does the page fall back to the example model shipped in contracts/fixtures, labelled.
 import type { StudyResult } from '@contracts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, describeError, type RunRequest } from '@/lib/api';
 import { estimationOf } from '@/lib/model';
 import { modelRequest, withOutcomeLabel, type ModelTermSpec } from '@/lib/modelFit';
@@ -49,6 +49,7 @@ export function useModelFit(
   const fixed = opts.fixed ?? null;
   const labelOf = opts.labelOf;
   const labels = regressors.map((id) => labelOf?.(id) ?? id).join('|');
+  const recordedSeq = useRef(0);
   const key = JSON.stringify([items != null, fixed, pair.y, regressors, labels, est, selection?.from, selection?.to, seq]);
   const [run, setRun] = useState<ModelRun>({ status: 'idle' });
   const [request, setRequest] = useState<RunRequest | null>(null);
@@ -74,8 +75,11 @@ export function useModelFit(
           { window: window ?? 60, lags: est.lags ?? undefined, range },
         );
     setRequest(req);
+    // Recorded only when Run model asked for this fit, not when the page fitted it on load or a setting changed.
+    const record = seq > 0 && seq !== recordedSeq.current;
+    recordedSeq.current = seq;
     api
-      .runStudy({ ...req, ...(opts.workspaceId ? { workspaceId: opts.workspaceId } : {}), ...(opts.hypothesis?.().trim() ? { hypothesis: opts.hypothesis().trim() } : {}) })
+      .runStudy({ ...req, record, ...(opts.workspaceId ? { workspaceId: opts.workspaceId } : {}), ...(opts.hypothesis?.().trim() ? { hypothesis: opts.hypothesis().trim() } : {}) })
       .then((result) => alive && setRun(result.payload.kind === 'model' ? { status: 'ok', result } : { status: 'error', error: `The fit returned a ${result.payload.kind}, not a model.`, offline: false }))
       .catch((e) => alive && setRun({ status: 'error', error: describeError(e), offline: e instanceof ApiError && e.status === 0 }));
     return () => {

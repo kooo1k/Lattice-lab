@@ -13,6 +13,7 @@ vi.mock('./api', () => ({
 
 import { weekendExample } from './landingExample';
 import { weekendContrast } from './weekend';
+import recorded from '../data/weekend-gap.json';
 
 describe('landing example', () => {
   beforeEach(() => {
@@ -28,9 +29,10 @@ describe('landing example', () => {
     expect(ex.symbol).toBe('NVDAx');
     expect(ex.model.payload.kind === 'model' && ex.model.payload.spec.y).toBe('NVDA Monday gap');
     const c = weekendContrast(ex.gap, ex.model)!;
-    expect(c.verdict).toBe('conditional');
+    // The contrast is the recorded response's own verdict and figures, passed through.
+    expect(c.verdict).toBe(recorded.verdict);
     expect(c.edge).toBe('none');
-    expect(c.link!.p!).toBeLessThan(0.001);
+    expect(c.link!.p).toBe(recorded.stats.find((st) => /Monday-gap beta/.test(st.name))!.p);
   });
 
   it('does not call out at all when no API address is set (a build without one)', async () => {

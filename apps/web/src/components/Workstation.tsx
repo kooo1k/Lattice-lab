@@ -75,6 +75,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   // UI-05: bumping these reloads the catalogue / instruments, or reruns items whose wanted range was cleared.
   const [reloadMeta, setReloadMeta] = useState(0);
   const [rerun, setRerun] = useState(0);
+  /** Items Run model asked to run again: their next run is recorded in the ledger. */
+  const deliberate = useRef(new Set<string>());
   const [runs, setRuns] = useState<Record<string, Run>>({});
   const wanted = useRef<Record<string, string>>({});
   const [catalogue, setCatalogue] = useState<{ open: boolean; category: CategoryFilter }>({ open: false, category: 'all' });
@@ -109,6 +111,15 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     });
     setRerun((n) => n + 1);
   }, []);
+
+  /** Run model: refit the model and run the workspace's test again, both recorded in the ledger. */
+  const runModel = () => {
+    const tests = (doc?.items ?? []).filter((i) => i.source !== 'series' && i.studyId === 'weekend_gap').map((i) => i.key);
+    for (const k of tests) deliberate.current.add(k);
+    retry();
+    if (tests.length) retry(tests);
+    setModelSeq((n) => n + 1);
+  };
 
   const reg = registry.status === 'ok' ? registry.value : null;
   // BL-10: which workspace this is. The list lives in localStorage, so a workspace of your own is known after mount.
@@ -154,7 +165,15 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
               return { kind: 'series', series: s };
             })
           : api
-              .runStudy({ studyId: item.studyId, params: item.params, range, workspaceId, ...(item.studyId === 'weekend_gap' && hypRef.current.trim() ? { hypothesis: hypRef.current.trim() } : {}) })
+              .runStudy({
+                studyId: item.studyId,
+                params: item.params,
+                range,
+                workspaceId,
+                // Recorded only when Run model asked for it; the studies a page runs on load are not.
+                record: deliberate.current.delete(item.key),
+                ...(item.studyId === 'weekend_gap' && hypRef.current.trim() ? { hypothesis: hypRef.current.trim() } : {}),
+              })
               .then((result) => ({ kind: 'study', result }));
       p.then((value) => {
         if (wanted.current[item.key] === rk) setRuns((r) => ({ ...r, [item.key]: { status: 'ok', value, rangeKey: rk } }));
@@ -549,8 +568,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
         }
         ranIn={ranIn}
         onRun={() => {
-          retry();
-          setModelSeq((n) => n + 1);
+          runModel();
         }}
         status={
           <>
@@ -704,8 +722,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
           hypothesisSaved={hypothesis.trim() === sentHypothesis}
           onRun={() => {
             setSentHypothesis(hypRef.current.trim());
-            retry();
-            setModelSeq((n) => n + 1);
+            runModel();
           }}
           running={running || fit.run.status === 'loading'}
           result={modelResult}

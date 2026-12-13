@@ -8,7 +8,8 @@ import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, describeError, type LedgerResponse, type LedgerRun } from '@/lib/api';
 import { fmtP } from '@/lib/format';
-import { ALPHA, DERIVED_NAMES, fmtQ, latestTests, paramWords, pipeline, plainHypothesis, survivors, type Stage } from '@/lib/ledger';
+import { ALPHA, DERIVED_NAMES, fmtQ, pipeline, plainHypothesis, type Stage } from '@/lib/ledger';
+import { ParamSummary } from './ParamSummary';
 import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
 import { ReproKeyRun } from './ReproKey';
@@ -55,11 +56,16 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
   const [defs] = useLoad<StudyDef[]>(() => api.studies(), 'defs');
   const [insts] = useLoad<Instrument[]>(() => api.instruments(), 'instruments');
   const [open, setOpen] = useState<number | null>(null);
+  const [show, setShow] = useState<Filter>('all');
   const studyName = (id: string) => (defs.status === 'ok' ? defs.value.find((d) => d.id === id)?.name : null) ?? id.replace(/_/g, ' ');
   const nameOf = (id: string) => (insts.status === 'ok' ? insts.value.find((i) => i.id === id)?.name : null) ?? DERIVED_NAMES[id] ?? id;
   const data = ledger.status === 'ok' ? ledger.value : null;
-  const survive = useMemo(() => (data ? survivors(data.runs) : 0), [data]);
-  const tests = useMemo(() => (data ? latestTests(data.runs).length : 0), [data]);
+  // One row per test (the API counts re-runs on it); a test survives when its workspace q is below ALPHA.
+  const counts = useMemo(() => {
+    const runs = data?.runs ?? [];
+    return { all: runs.length, survive: runs.filter(survives).length, fail: runs.filter(fails).length };
+  }, [data]);
+  const rows = useMemo(() => (data?.runs ?? []).filter((r) => show === 'all' || (show === 'survive' ? survives(r) : fails(r))), [data, show]);
   const wsName = list.find((w) => w.id === ws)?.name ?? ws;
 
   return (
@@ -72,6 +78,16 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
             Every run in a workspace, with each p corrected for all the tests run there. A result counts only if it survives that correction.
           </p>
         </div>
+      </header>
+
+      <div className="ledger-bar">
+        <div className="ledger-filter" role="group" aria-label="Show">
+          {FILTERS.map((f) => (
+            <button key={f.id} type="button" aria-pressed={show === f.id} onClick={() => setShow(f.id)} disabled={!data}>
+              {f.label} <span className="ledger-count">{data ? counts[f.id] : ''}</span>
+            </button>
+          ))}
+        </div>
         <div className="seg-v4" role="tablist" aria-label="Workspace">
           {list.map((w) => (
             <button key={w.id} type="button" role="tab" aria-selected={ws === w.id} onClick={() => setWs(w.id)}>
@@ -79,23 +95,12 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
             </button>
           ))}
         </div>
-      </header>
+      </div>
 
       {ledger.status === 'loading' && <State kind="loading" title="Reading the ledger…" />}
       {ledger.status === 'error' && <State kind="error" title="The ledger could not be read" error={ledger.error} action={{ label: 'Retry', onClick: retry }} />}
       {data && (
         <>
-          <section className="card ledger-summary" aria-label="Summary">
-            <p className="ledger-headline" data-testid="ledger-summary">
-              <b>{tests}</b> {tests === 1 ? 'test' : 'tests'} · <b>{survive}</b> {survive === 1 ? 'survives' : 'survive'} correction
-              <InfoTip label="How these are counted">
-                A test is one study on one set of parameters and data; re-runs of it count once. {wsName} has {data.runs.length} recorded{' '}
-                {data.runs.length === 1 ? 'run' : 'runs'} of {tests} distinct {tests === 1 ? 'test' : 'tests'} with a p-value. q is each test&rsquo;s p corrected for the false
-                discovery rate across every test in the workspace ({data.testCount} counted by the API); a test survives when q is below {ALPHA}.
-              </InfoTip>
-            </p>
-          </section>
-
           {data.runs.length === 0 ? (
             <div className="empty-v4">
               <b>No runs recorded in {wsName} yet.</b> Open the <Link href={`/app/${ws}`}>workspace</Link>; every study it runs is recorded here.
@@ -106,10 +111,10 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                 <colgroup>
                   <col style={{ width: '12%' }} />
                   <col style={{ width: '17%' }} />
-                  <col style={{ width: '15%' }} />
+                  <col style={{ width: '13%' }} />
                   <col style={{ width: '9%' }} />
                   <col style={{ width: '6%' }} />
-                  <col style={{ width: '7%' }} />
+                  <col style={{ width: '9%' }} />
                   <col style={{ width: '9%' }} />
                   <col style={{ width: '5%' }} />
                   <col />
@@ -121,14 +126,27 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                     <th>Parameters</th>
                     <th>Time</th>
                     <th className="n">Raw p</th>
-                    <th className="n">Workspace q</th>
+                    <th className="n">
+                      Workspace q
+                      <InfoTip label="What workspace q means">
+                        q is each test&rsquo;s raw p corrected for the false discovery rate across all {data.testCount} tests run in {wsName}. A test survives
+                        correction when q is below {ALPHA}. Running the same test again counts once.
+                      </InfoTip>
+                    </th>
                     <th>Verdict</th>
                     <th className="n" title="Times the same test (study, parameters and data) was run again">Re-runs</th>
                     <th>Pipeline</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {data.runs.map((r) => {
+                  {rows.length === 0 && (
+                    <tr>
+                      <td colSpan={9} className="dim">
+                        No test in {wsName} matches this filter.
+                      </td>
+                    </tr>
+                  )}
+                  {rows.map((r) => {
                     const stages = pipeline(r, data.runs);
                     const isOpen = open === r.id;
                     return (
@@ -141,7 +159,9 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                           <td className="ledger-hyp">
                             <HypothesisCell latest={plainHypothesis(r.hypothesis)} original={plainHypothesis(r.originalHypothesis)} />
                           </td>
-                          <td className="ledger-params">{paramWords(r.params, nameOf) || '—'}</td>
+                          <td className="ledger-params">
+                            <ParamSummary studyId={r.studyId} params={r.params} nameOf={nameOf} />
+                          </td>
                           <td className="nowrap">
                             {formatDay(r.timestamp, false)} {formatClock(r.timestamp)}
                           </td>
@@ -158,6 +178,10 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                         {isOpen && (
                           <tr className="ledger-detail">
                             <td colSpan={9}>
+                              <div className="ledger-settings">
+                                <span className="ledger-settings-k">Settings</span>
+                                <ParamSummary studyId={r.studyId} params={r.params} nameOf={nameOf} limit={Infinity} />
+                              </div>
                               <Tracker stages={stages} />
                               <ReproKeyRun run={r} />
                               {rowExtra?.(r)}
@@ -181,6 +205,15 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
 }
 
 const HIDDEN_WORKSPACES = new Set(['qa', 'landing', 'loadtest']);
+
+type Filter = 'all' | 'survive' | 'fail';
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'survive', label: 'Survive correction' },
+  { id: 'fail', label: "Don't survive" },
+];
+const survives = (r: LedgerRun) => r.workspaceQ != null && r.workspaceQ < ALPHA;
+const fails = (r: LedgerRun) => r.workspaceQ != null && r.workspaceQ >= ALPHA;
 
 /** The hypothesis the run was submitted with: the latest, and the first one when it was different. */
 function HypothesisCell({ latest, original }: { latest: string | null; original: string | null }) {

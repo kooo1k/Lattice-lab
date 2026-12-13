@@ -56,3 +56,10 @@ describe('research ledger', () => {
     expect(compareResults(a, b).status).toBe('differ');
   });
 });
+
+describe('parameter words for the lab spec', () => {
+  it('names the series and sample instead of printing objects', () => {
+    const w = paramWords({ cause: { instrumentId: 'nvdax', transform: 'weekend_return' }, sample: { from: '2025-06-01T00:00:00Z', to: '2026-12-11T23:59:59Z', freq: '1w' } }, (id) => id.toUpperCase());
+    expect(w).toBe('cause NVDAX weekend return · sample 2025-06-01 to 2026-12-11');
+  });
+});

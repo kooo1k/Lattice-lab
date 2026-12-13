@@ -138,6 +138,13 @@ export function paramWords(params: Record<string, unknown>, nameOf: (id: string)
       if (k === 'pool' && typeof v === 'string') return `pool ${v.slice(0, 4)}…${v.slice(-4)}`;
       if (k === 'notionalUsd' && typeof v === 'number') return `trade size $${v.toLocaleString('en-US')}`;
       if (typeof v === 'string') return `${label} ${nameOf(v)}`;
+      if (v && typeof v === 'object') {
+        // The lab's spec: a cause or effect names a series (and how it is measured); a sample names its dates.
+        const o = v as Record<string, unknown>;
+        if (typeof o.instrumentId === 'string') return `${label} ${nameOf(o.instrumentId)}${typeof o.transform === 'string' ? ` ${o.transform.replace(/_/g, ' ')}` : ''}`;
+        if (typeof o.from === 'string' && typeof o.to === 'string') return `${label} ${o.from.slice(0, 10)} to ${o.to.slice(0, 10)}`;
+        return label;
+      }
       return `${label} ${String(v)}`;
     })
     .join(' · ');
