@@ -154,11 +154,8 @@ class JudgeSessionUser(HttpUser):
         self.client.get("/events", name="GET /events")
         day = datetime.now(UTC).date()
         rng = {"from": (day - timedelta(days=7)).isoformat(), "to": day.isoformat()}
-        with self.client.post("/studies/run", json={"studyId": "pool_depth", "params": {"pool": EXECUTION_POOLS[0]},
-                              "range": rng}, name="POST /studies/run [pool_depth]", catch_response=True) as response:
-            if response.status_code == 422 and response.json().get("error", {}).get("code") == "insufficient_data":
-                # The captured CLMM lacks active tick ranges; the page shows the API's explanation.
-                response.success()
+        self.client.post("/studies/run", json={"studyId": "pool_depth", "params": {"pool": EXECUTION_POOLS[0]},
+                         "range": rng}, name="POST /studies/run [pool_depth]")
         self.client.post("/studies/run", json={"studyId": "exit_liquidity", "params": {
             "holdings": [{"asset": "nvdax", "amount": 100, "pool": EXECUTION_POOLS[0]}], "maxImpactPct": 2},
             "range": rng}, name="POST /studies/run [exit_liquidity]")

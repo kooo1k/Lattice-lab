@@ -22,7 +22,15 @@ def client(monkeypatch):
 def test_pool_depth_requires_ticks_for_recorded_clmm(client):
     request = {"studyId": "pool_depth", "params": {"pool": POOL}, "range": RANGE}
     missing = client.post("/studies/run", json=request)
-    assert missing.status_code == 422 and "tick" in missing.json()["error"]["message"]
+    assert missing.status_code == 200, missing.text
+    refused = StudyResult.model_validate(missing.json())
+    assert refused.verdict == "conditional" and refused.stats == []
+    assert missing.json()["refusal"] == {
+        "reason": "The pool snapshot lacks active tick ranges needed to estimate depth.",
+        "observationCount": 0,
+        "minimumRequired": 1,
+    }
+    assert [item.source for item in refused.provenance] == ["coingecko"]
     request["params"].update(as_of=RECORDED_AS_OF.isoformat(), poolState={
         "kind": "concentrated", "sqrt_price": 1, "fee": 0,
         "bands": [{"sqrt_lower": 0.99, "sqrt_upper": 1.1, "liquidity": 1000}],

@@ -7,6 +7,7 @@ import pandas as pd
 from lattice_contracts.models import CleaningStep, Provenance
 from lattice_data.coingecko_client import CoinGeckoAPIError
 from lattice_quant.amm import ConstantProduct, finite, pool_from_mapping
+from lattice_quant.helpers import ObservationShortfall
 from lattice_quant.registry import ModelContext
 
 from app.provider import ApiError, DataProvider
@@ -14,6 +15,12 @@ from app.provider import ApiError, DataProvider
 POOL_STUDIES = {"pool_depth", "exit_liquidity", "execution_cost"}
 POOL_ENDPOINT = "/onchain/networks/solana/pools/{address}"
 TRADES_ENDPOINT = POOL_ENDPOINT + "/trades"
+
+
+class MissingActiveTicks(ObservationShortfall):
+    def __init__(self, provenance: Provenance) -> None:
+        super().__init__("The pool snapshot lacks active tick ranges needed to estimate depth.", 0, 1)
+        self.provenance = provenance
 
 
 def _mint(address: object) -> str:
@@ -222,6 +229,8 @@ def build_pool_context(provider: DataProvider, study_id: str, params: dict[str, 
             if supplied is not None:
                 raise ApiError(400, "invalid_params", str(exc)) from exc
             state = None
+        if state is None and study_id == "pool_depth" and dex and ("clmm" in dex or "orca" in dex):
+            raise MissingActiveTicks(observed)
         if state is not None:
             detail = ("Normalized reserves or ticks supplied by the caller, in API base/quote order. "
                       "Exit quotes use a source mark observed within five minutes of the supplied state."
