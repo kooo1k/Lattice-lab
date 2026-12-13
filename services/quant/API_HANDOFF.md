@@ -322,3 +322,26 @@ flag. The selected sample and Huber fit keep the flagged weekends in the data.
 Universe jobs operate on every series supplied in ModelContext. The generic API
 can bind the default x/y pair; a larger universe requires the API owner to load
 all requested `params.series` members before calling the same quant job.
+## Snapshot browsing, research ledger and regimes
+
+- Snapshot study responses are cached by snapshot content and canonical study request. Identical
+  browse requests share work. Startup warms the default page requests, including each eligible
+  weekend asset, Macro, the Regime map, the On-chain screen and pool cards, and Backtest.
+- Send `record: true` at the top level of an explicit study run to add it to the research ledger.
+  Batch items inherit the batch choice and can override it. Hypothesis runs accept the same body flag
+  and the On-chain screen accepts `?record=true`. Browsing defaults to false. Preview keys support
+  rerun and Copy as Python while in the server's 256-result preview cache. Recorded keys are durable.
+  Ledger rows expose `question` as a JSON tuple of outcome,
+  driver, and study ID. The workspace's `correctionTestCount` is the number of tests in its BH family.
+- `regime_shading` uses filtered shading after calibration and smoothed shading before it. It exports
+  three filtered and three smoothed
+  probability lines in `payload.lines`. Parse `params.regimeSummary` for `currentState`,
+  `currentProbability`, `currentSince`, `stayingProbability`, `transitionMatrix` (origin rows, destination
+  columns), and `stateStats` with `volatility`, `meanReturn`, and `durationPeriods`.
+  Filtered probabilities start on the 90th observation and use parameters calibrated on those
+  first 90 observations. The current state comes from the last filtered row.
+- `regime_comparison` accepts `pairs: [{x, y}, ...]` or a single `x` and `y`, with
+  `metric: "beta"` or `"correlation"` and an optional `regimeSource` (defaults to BTC).
+  Read `payload.data.pairs[].states` for estimates, 95% intervals and sample counts. Each
+  `stressedMinusCalm` has the difference, interval, p-value and BH q-value across the supplied
+  pairs. Estimates need 10 observations per state. Unavailable estimates or contrasts are null.

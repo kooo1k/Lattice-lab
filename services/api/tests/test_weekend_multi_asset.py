@@ -69,6 +69,7 @@ def test_multi_asset_weekend_gap_records_in_ledger_and_corrects_q_across_assets(
             json={
                 "studyId": "weekend_gap",
                 "workspaceId": "weekend",
+                "record": True,
                 "params": {"asset": asset},
                 "range": rng,
             },

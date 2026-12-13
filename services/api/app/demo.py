@@ -5,8 +5,9 @@ from typing import Any
 
 from app.provider import ApiError, DataProvider
 from app.source_calls import source_feed
-from app.studies import StudyEvaluator
+from app.studies import StudyEvaluator, catalogue_definitions
 from lattice_data.adapters.coingecko import XSTOCKS_LAUNCH_START
+from lattice_data.solana_fees import DEMO_EXECUTION_POOLS
 
 logger = logging.getLogger(__name__)
 
@@ -50,12 +51,18 @@ def warm_demo(provider: DataProvider, evaluator: StudyEvaluator) -> None:
                                               "inputs": ["regime:stressed", "weekend"], "label": "Stress × weekend"}]
         requests["weekendStressModel"] = {**weekend, "params": {**weekend["params"], "terms": terms}}
     started = datetime.now(UTC)
-    for name, item in requests.items():
-        try:
-            with source_feed("workstation", f"Startup warmup: {name}"):
-                evaluator.run(provider, study_id=item["studyId"], raw_params=item["params"], raw_range=item["range"])
-        except ApiError as exc:
-            logger.warning("Demo warmup %s unavailable (%s): %s", name, exc.code, exc.message)
+
+    def warm(group: dict[str, dict[str, Any]]) -> None:
+        for name, item in group.items():
+            try:
+                with source_feed("workstation", f"Startup warmup: {name}"):
+                    evaluator.run(provider, study_id=item["studyId"], raw_params=item["params"], raw_range=item["range"])
+            except ApiError as exc:
+                logger.warning("Demo warmup %s unavailable (%s): %s", name, exc.code, exc.message)
+
+    warm(requests)
+    if provider.snapshot_at:
+        warm(snapshot_page_requests(provider, requests))
 
     # Warm daily price series for the Compass universe so Last and 1D columns serve from memory
     compass_assets = [
@@ -86,3 +93,67 @@ def warm_demo(provider: DataProvider, evaluator: StudyEvaluator) -> None:
         logger.warning("Demo warmup derivativesSnapshot unavailable (%s): %s", exc.code, exc.message)
 
     logger.info("Demo warmup finished in %.2fs", (datetime.now(UTC) - started).total_seconds())
+
+
+def snapshot_page_requests(provider: DataProvider, defaults: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    end = provider.as_of().astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    full = defaults["weekendGap"]["range"]
+
+    def request(study: str, params: dict[str, Any], days: int | None = None) -> dict[str, Any]:
+        range_ = full if days is None else {"from": (end - timedelta(days=days)).isoformat(), "to": end.isoformat()}
+        return {"studyId": study, "params": params, "range": range_}
+
+    specs = {item.id: item for item in catalogue_definitions()}
+
+    def chart(study: str, **overrides: Any) -> dict[str, Any]:
+        return request(study, {**{inp.name: inp.default for inp in specs[study].inputs if inp.default is not None},
+                               **overrides}, 365)
+
+    requests = {
+        "onchain": {"studyId": "onchain_screen", "params": {"minLiquidityUsd": None, "minAgeHours": None,
+                    "maxTop10Pct": None, "excludeHoneypots": True, "quoteTokenPreset": None}, "range": None},
+        "macroRolling": request("rolling_beta", {"x": "us10y_real", "y": "btc", "window": "60D"}, 365),
+        "macroGranger": request("granger", {"x": "us10y_real", "y": "btc", "maxlags": 5}, 365),
+        "macroRegimeScatter": request("regime_scatter", {"x": "us10y_real", "y": "btc"}, 365),
+        "macroThreeDrivers": request("model_fit", {"y": "btc", "estimator": "HAC", "hacLags": 5, "regime": "all",
+            "terms": [{"id": key} for key in ("us10y_real", "reserves", "usd_broad")], "rollingWindow": 60}, 365),
+    }
+    macro = requests["macroThreeDrivers"]
+    labelled_terms = [{"id": term["id"], "label": provider.resolve_instrument(term["id"])[0].name}
+                      for term in macro["params"]["terms"]]
+    requests["macroWorkbench"] = {**macro, "params": {**macro["params"], "terms": labelled_terms}}
+    for study in ("rolling_beta", "rolling_corr_multi", "structural_breaks", "regime_scatter",
+                  "corr_surface", "granger", "structural_break_test", "placebo"):
+        overrides = {"window": "30D,90D"} if study == "rolling_corr_multi" else {}
+        if study in {"regime_scatter", "corr_surface"}:
+            overrides.update(x="us10y_real", y="btc")
+        requests[f"macroChart:{study}"] = chart(study, **overrides)
+    requests["onchainCorrelation"] = chart("rolling_corr_multi", x="btc", y="sol", window="30D,90D")
+    requests["onchainBreaks"] = chart("structural_breaks", x="btc", y="sol")
+    pool = DEMO_EXECUTION_POOLS[0]
+    pool_range = {"from": (end - timedelta(days=7)).date().isoformat(), "to": end.date().isoformat()}
+    requests["poolDepth"] = {"studyId": "pool_depth", "params": {"pool": pool}, "range": pool_range}
+    requests["exitLiquidity"] = {"studyId": "exit_liquidity",
+                                 "params": {"holdings": [{"asset": "nvdax", "amount": 100, "pool": pool}],
+                                            "maxImpactPct": 2}, "range": pool_range}
+    for driver in ("us10y", "usd_broad"):
+        requests[f"compass:{driver}"] = request("compass", {"driver": driver}, 730)
+    for outcome in ("btc", "sol"):
+        requests[f"timeline:{outcome}"] = request("regime_shading", {"y": outcome}, 365)
+    for asset in provider.get_weekend_assets()["assets"]:
+        if not asset["eligible"]:
+            continue
+        key, symbol = asset["asset"], asset["symbol"]
+        requests[f"gap:{key}"] = request("weekend_gap", {"asset": key})
+        params = {"y": f"{key}_monday_gap", "estimator": "HAC", "hacLags": 3, "regime": "all",
+                  "terms": [{"id": "weekend", "source": f"{key}_weekend_move", "label": f"{symbol} weekend move"}]}
+        requests[f"model:{key}"] = request("model_fit", params)
+        pool = asset.get("poolAddress")
+        if pool:
+            requests[f"backtest:{key}"] = request("signal_backtest", {"y": f"{key}_monday_gap",
+                                                    "x": f"{key}_weekend_move", "pool": pool})
+    for pool in DEMO_EXECUTION_POOLS:
+        params = {"pool": pool, "notionalUsd": 1000}
+        requests[f"cost:{pool}"] = request("execution_cost", params, 30)
+        requests[f"tradeCost:{pool}"] = request("execution_cost", params)
+    return requests

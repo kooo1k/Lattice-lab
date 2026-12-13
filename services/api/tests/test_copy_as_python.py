@@ -71,6 +71,7 @@ def test_copy_as_python_reproduces_nvdax_weekend_gap_to_stored_precision(tmp_pat
         json={
             "studyId": "weekend_gap",
             "workspaceId": "weekend",
+            "record": True,
             "params": {"asset": "nvdax"},
             "range": {"from": "2025-06-01T00:00:00Z", "to": "2026-12-11T00:00:00Z"},
         },

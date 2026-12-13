@@ -46,6 +46,9 @@ def load_archived_study(reproducibility_key: str) -> dict[str, Any]:
     """Load an archived StudyResult JSON dict from the research ledger by key."""
     if not _KEY_RE.fullmatch(reproducibility_key):
         raise ApiError(400, "invalid_reproducibility_key", "Reproducibility key must be a 64-character hex digest")
+    preview = ledger.preview_body(reproducibility_key)
+    if preview is not None:
+        return json.loads(preview)
     with closing(ledger._connect()) as conn:
         row = conn.execute(
             "SELECT body FROM reproducible_results WHERE key = ?",

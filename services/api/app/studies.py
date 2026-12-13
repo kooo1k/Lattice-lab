@@ -39,6 +39,7 @@ from lattice_data.recorded_fixtures import (
     recorded_pool_trade_shift_seconds,
 )
 from lattice_data.solana_fees import DEFAULT_XSTOCK_POOLS
+from lattice_data.adapters.coingecko import XSTOCKS_LAUNCH_START
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import Model, ModelContext, catalogue
 from lattice_quant.helpers import ObservationShortfall
@@ -50,7 +51,7 @@ from app.model_inputs import build_model_context
 from app.backtest_inputs import build_backtest_context
 from app.compass_inputs import build_compass_context, normalize_compass
 from app.pool_inputs import POOL_STUDIES, build_pool_context
-from app.ledger import digest, input_hash
+from app.ledger import digest, input_hash, request_params
 from app.security import validate_date_range_bounds, validate_trade_size_usd
 
 _DEFAULT_INSTRUMENT_BY_INPUT: dict[str, str] = {
@@ -190,15 +191,83 @@ class StudyEvaluator:
         self._lock = threading.Lock()
         self._cache: dict[str, StudyResult] = {}
         self._compass_pending: dict[str, Future[StudyResult]] = {}
+        self._snapshot_results: dict[str, StudyResult | ApiError] = {}
 
     def clear_cache(self) -> None:
         with self._lock:
             self._cache.clear()
+            self._snapshot_results.clear()
+
+    def snapshot_request(self, provider, study_id, params, raw_range):
+        """Canonical request identity before fetching or transforming series."""
+        if provider.snapshot_at is None:
+            return None, raw_range
+        if isinstance(raw_range, dict) and all(isinstance(raw_range.get(k), str) for k in ("from", "to")):
+            start = parse_query_timestamp(raw_range["from"], is_end=False)
+            end = parse_query_timestamp(raw_range["to"], is_end=True)
+            captured_day = provider.snapshot_at.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+            if start is None or end is None:
+                return None, raw_range
+            if start <= end and (end == captured_day or end >= provider.snapshot_at):
+                duration = end - start
+                if duration in {timedelta(days=n) for n in (30, 60, 90, 180, 365, 730)}:
+                    start = captured_day - duration
+                    end = captured_day
+                elif duration == timedelta(days=8, seconds=-1) and study_id in {"pool_depth", "exit_liquidity"}:
+                    start = captured_day - timedelta(days=7)
+                    end = captured_day.replace(hour=23, minute=59, second=59)
+                elif start == XSTOCKS_LAUNCH_START and study_id in (
+                    _WEEKEND_HOURLY_STUDY_IDS | {"model_fit", "signal_backtest", "execution_cost"}
+                ):
+                    end = captured_day
+            raw_range = {"from": format_iso_utc(start), "to": format_iso_utc(end)}
+        normalized = request_params(params) if isinstance(params, dict) else params
+        if study_id == "onchain_screen" and isinstance(normalized, dict):
+            if normalized.get("minLiquidityUsd") is None and not normalized.get("quoteTokenPreset"):
+                normalized["minLiquidityUsd"] = 10_000.0
+        version = getattr(provider, "snapshot_hash", provider.snapshot_at.isoformat())
+        return digest([version, study_id, {} if normalized is None else normalized, raw_range]), raw_range
+
+    def cached_snapshot(self, key: str) -> StudyResult | None:
+        with self._lock:
+            cached = self._snapshot_results.get(key)
+        if isinstance(cached, ApiError):
+            raise ApiError(cached.status_code, cached.code, cached.message)
+        return cached.model_copy(deep=True) if cached is not None else None
+
+    def _cache_snapshot(self, key: str, item: StudyResult | ApiError) -> None:
+        with self._lock:
+            if len(self._snapshot_results) >= self._max_cache_entries:
+                self._snapshot_results.pop(next(iter(self._snapshot_results)))
+            self._snapshot_results[key] = item
 
     def registered_ids(self) -> set[str]:
         return {d.id for d in catalogue()} | {d.id for d in _API_SERVER_STUDY_DEFS}
 
     def run(
+        self,
+        provider: DataProvider,
+        *,
+        study_id: str,
+        raw_params: dict[str, Any] | None,
+        raw_range: dict[str, Any] | None,
+    ) -> StudyResult:
+        key, raw_range = self.snapshot_request(provider, study_id, raw_params, raw_range)
+        if key is not None:
+            cached = self.cached_snapshot(key)
+            if cached is not None:
+                return cached
+        try:
+            result = self._run(provider, study_id=study_id, raw_params=raw_params, raw_range=raw_range)
+        except ApiError as exc:
+            if key is not None and exc.status_code == 422:
+                self._cache_snapshot(key, ApiError(exc.status_code, exc.code, exc.message))
+            raise
+        if key is not None:
+            self._cache_snapshot(key, result.model_copy(deep=True))
+        return result
+
+    def _run(
         self,
         provider: DataProvider,
         *,
@@ -491,6 +560,8 @@ class StudyEvaluator:
             allowed_keys.update({"driver", "window", "windows", "series", "assets"})
         elif study_id == "exposure_xray":
             allowed_keys.update({"weights", "groups", "factors"})
+        elif study_id == "regime_comparison":
+            allowed_keys.update({"pairs", "x", "y"})
 
         unknown_keys = sorted(str(k) for k in raw_params if k not in allowed_keys)
         if unknown_keys:
@@ -515,6 +586,22 @@ class StudyEvaluator:
                     raise ApiError(400, size_err[0], size_err[1])
 
         resolved: dict[str, Any] = dict(raw_params)
+        if study_id == "regime_comparison":
+            pairs = resolved.get("pairs", [{"x": resolved.pop("x", None), "y": resolved.pop("y", None)}])
+            if not isinstance(pairs, list) or not 1 <= len(pairs) <= 30:
+                raise ApiError(400, "invalid_params", "Supply one to 30 pairs with x and y instrument IDs")
+            unique = {}
+            for pair in pairs:
+                if not isinstance(pair, dict) or not all(
+                    isinstance(pair.get(key), str) and pair[key].strip() for key in ("x", "y")
+                ):
+                    raise ApiError(400, "invalid_params", "Each pair needs x and y instrument IDs")
+                x, y = pair["x"].strip().casefold(), pair["y"].strip().casefold()
+                if x == y:
+                    raise ApiError(400, "invalid_params", "A pair must contain two different instruments")
+                identity = tuple(sorted((x, y))) if resolved.get("metric") == "correlation" else (x, y)
+                unique.setdefault(identity, {"x": x, "y": y})
+            resolved["pairs"] = list(unique.values())
         if model.definition.id == "model_fit" and isinstance(resolved.get("terms"), str):
             try:
                 resolved["terms"] = json.loads(resolved["terms"])
@@ -614,6 +701,10 @@ class StudyEvaluator:
                 requested_inst_ids.append(inst_id)
 
         raw_universe = params.get("series")
+        if model.definition.id == "regime_comparison":
+            requested_inst_ids = list(dict.fromkeys([*requested_inst_ids, *(
+                item[key] for item in params["pairs"] for key in ("x", "y")
+            )]))
         if isinstance(raw_universe, str) and raw_universe.strip() and raw_universe.strip() != "all":
             for member in raw_universe.split(","):
                 m_id = member.strip()
@@ -835,7 +926,7 @@ class StudyEvaluator:
             {
                 "fixture": provider.fixture_mode,
                 "studyId": "onchain_screen",
-                "snapshot": provider.snapshot_tags().get("snapshotAt"),
+                "snapshot": getattr(provider, "snapshot_hash", provider.snapshot_tags().get("snapshotAt")),
                 "minLiq": effective_min_liq,
                 "minAge": min_age,
                 "maxT10": max_t10,

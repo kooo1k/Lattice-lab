@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 
 import httpx
 from fastapi.testclient import TestClient
@@ -6,6 +7,8 @@ from lattice_data.recorded_fixtures import RECORDED_AS_OF
 
 from app import snapshot
 from app.main import app
+from app.provider import get_provider
+from app.studies import get_study_evaluator
 from capture_demo_snapshot import capture_snapshot
 
 
@@ -57,6 +60,35 @@ def test_request_key_omits_private_credentials():
                             params={"api_key": "placeholder-secret", "series_id": "WRESBAL"})
     _, params = json.loads(snapshot.request_key(request))
     assert params == {"series_id": "WRESBAL"}
+
+
+def test_snapshot_default_requests_hit_cache_before_worker_admission(tmp_path, monkeypatch):
+    path = tmp_path / "snapshot.json.gz"
+    capture_snapshot(path, recorded=True)
+    monkeypatch.setenv("LATTICE_SNAPSHOT", "1")
+    monkeypatch.setenv("LATTICE_SNAPSHOT_PATH", str(path))
+    provider = get_provider()
+    evaluator = get_study_evaluator()
+    warm_range = {"from": "2025-06-01T00:00:00Z", "to": "2026-12-11T00:00:00Z"}
+    page_range = {**warm_range, "to": "2026-12-13T16:29:17Z"}
+    params = {"asset": "nvdax"}
+    result = evaluator.run(provider, study_id="weekend_gap", raw_params=params, raw_range=warm_range)
+    key, _ = evaluator.snapshot_request(provider, "weekend_gap", params, warm_range)
+    assert evaluator.snapshot_request(provider, "weekend_gap", params, page_range)[0] == key
+
+    async def reject_submission(*args, **kwargs):
+        raise AssertionError("A warmed browse request must not enter the study queue")
+
+    monkeypatch.setattr("app.main.STUDY_EXECUTOR.run", reject_submission)
+    client = TestClient(app)
+    for workspace in ("first", "second"):
+        response = client.post("/studies/run", json={"studyId": "weekend_gap", "params": params,
+                               "range": page_range, "workspaceId": workspace})
+        assert response.status_code == 200, response.text
+        assert response.json()["stats"] == result.model_dump(by_alias=True, mode="json")["stats"]
+        assert client.get("/ledger", params={"workspaceId": workspace}).json()["correctionTestCount"] == 0
+    monkeypatch.setattr(provider, "snapshot_hash", sha256(b"different archive content").hexdigest())
+    assert evaluator.snapshot_request(provider, "weekend_gap", params, warm_range)[0] != key
 
 
 def test_snapshot_path_default_and_custom_env_override(tmp_path, monkeypatch):

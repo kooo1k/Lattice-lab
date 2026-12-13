@@ -1,4 +1,5 @@
 """Persist research runs and correct primary p-values within each workspace."""
+from collections import OrderedDict
 from contextlib import closing
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -9,6 +10,7 @@ from math import isfinite
 from pathlib import Path
 import re
 import sqlite3
+from threading import Lock
 from typing import Any
 
 import pandas as pd
@@ -26,6 +28,9 @@ LEDGER_DB = PROJECT_ROOT / "data" / "research-ledger.sqlite3"
 DEFAULT_WORKSPACE = "unassigned"
 MAX_HYPOTHESIS_CHARS = 500
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_PREVIEWS: OrderedDict[str, str] = OrderedDict()
+_PREVIEW_LOCK = Lock()
+_MAX_PREVIEWS = 256
 
 
 def sanitize_hypothesis(value: object = None) -> str | None:
@@ -96,6 +101,54 @@ def variant_key(study_id: str, params: dict, start: str, end: str, *, parameter_
     return digest([study_id, parameter_hash or digest(request_params(params)), start, end])
 
 
+def research_question(study_id: str, params: dict) -> str:
+    terms = params.get("terms")
+    driver = params.get("x") or params.get("driver")
+    outcome = params.get("y") or params.get("asset")
+    if isinstance(terms, list):
+        drivers = {term if isinstance(term, str) else term.get("source", term.get("id"))
+                   for term in terms if isinstance(term, str) or isinstance(term, dict)
+                   and term.get("role", "regressor") == "regressor"}
+        driver = ",".join(sorted(str(item).casefold() for item in drivers if item)) or driver
+    if study_id.startswith("weekend_"):
+        asset = params.get("asset") or params.get("x") or params.get("y") or "nvdax"
+        outcome, driver = f"{asset}_monday_gap", f"{asset}_weekend_move"
+    if driver is None and isinstance(params.get("cause"), dict):
+        driver = params["cause"].get("instrumentId")
+    if outcome is None and isinstance(params.get("effect"), dict):
+        outcome = params["effect"].get("instrumentId")
+    return canonical([str(outcome or "").strip().casefold(), str(driver or "").strip().casefold(), study_id])
+
+
+def record_requested(value: object) -> bool:
+    if not isinstance(value, bool):
+        raise ApiError(400, "invalid_params", "Field 'record' must be a boolean")
+    return value
+
+
+def archive_preview(result: StudyResult, raw_params: dict | None) -> None:
+    """Enable reproduction while browsing without inserting a test or touching workspace inference."""
+    if result.refusal is not None:
+        return
+    version = code_version()
+    data_hash = result.params.get("dataHash") or digest(result.payload.model_dump(mode="json", by_alias=True))
+    variant = variant_key(result.study_id, raw_params, result.range.from_, result.range.to,
+                          parameter_hash=result.params.get("parameterHash"))
+    key = digest(["preview", variant, data_hash, version, result.params.get("snapshotAt")])
+    result.params.update(dataHash=data_hash, codeVersion=version, reproducibilityKey=key)
+    with _PREVIEW_LOCK:
+        if key not in _PREVIEWS:
+            _PREVIEWS[key] = result.model_dump_json(by_alias=True)
+            if len(_PREVIEWS) > _MAX_PREVIEWS:
+                _PREVIEWS.popitem(last=False)
+        _PREVIEWS.move_to_end(key)
+
+
+def preview_body(key: str) -> str | None:
+    with _PREVIEW_LOCK:
+        return _PREVIEWS.get(key)
+
+
 def _connect() -> sqlite3.Connection:
     LEDGER_DB.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(LEDGER_DB, timeout=15)
@@ -105,7 +158,7 @@ def _connect() -> sqlite3.Connection:
             id INTEGER PRIMARY KEY, workspace TEXT NOT NULL, study TEXT NOT NULL,
             parameters TEXT NOT NULL, variant TEXT NOT NULL, trial TEXT NOT NULL,
             data_hash TEXT NOT NULL, version TEXT NOT NULL, timestamp TEXT NOT NULL,
-            primary_stat TEXT, p REAL, q REAL, verdict TEXT, hypothesis TEXT, latest_hypothesis TEXT
+            primary_stat TEXT, p REAL, q REAL, verdict TEXT, hypothesis TEXT, latest_hypothesis TEXT, question TEXT
         );
         CREATE INDEX IF NOT EXISTS runs_workspace ON runs (workspace, id);
         CREATE INDEX IF NOT EXISTS runs_trial ON runs (workspace, trial, id);
@@ -116,7 +169,7 @@ def _connect() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS replay_keys (key TEXT PRIMARY KEY, run_id INTEGER NOT NULL);
     """)
     cols = {row["name"] for row in conn.execute("PRAGMA table_info(runs)")}
-    if not {"hypothesis", "latest_hypothesis"} <= cols:
+    if not {"hypothesis", "latest_hypothesis", "question"} <= cols:
         with conn:
             conn.execute("BEGIN IMMEDIATE")
             cols = {row["name"] for row in conn.execute("PRAGMA table_info(runs)")}
@@ -124,6 +177,8 @@ def _connect() -> sqlite3.Connection:
                 conn.execute("ALTER TABLE runs ADD COLUMN hypothesis TEXT")
             if "latest_hypothesis" not in cols:
                 conn.execute("ALTER TABLE runs ADD COLUMN latest_hypothesis TEXT")
+            if "question" not in cols:
+                conn.execute("ALTER TABLE runs ADD COLUMN question TEXT")
     return conn
 
 
@@ -168,12 +223,14 @@ def record_results(
         conn.execute("BEGIN IMMEDIATE")
         for result, raw_params in runs:
             params = request_params(raw_params)
+            question = research_question(result.study_id, {**result.params, **params})
             data_hash = result.params.get("dataHash") or digest(result.payload.model_dump(mode="json", by_alias=True))
             variant = variant_key(result.study_id, params, result.range.from_, result.range.to,
                                   parameter_hash=result.params.get("parameterHash"))
             trial = digest([variant, data_hash, version])
             if result.study_id == "signal_backtest":
-                apply_deflation(result, _count_variants(conn, workspace, result.study_id, including=variant))
+                apply_deflation(result, _count_variants(conn, workspace, result.study_id, including=variant,
+                                                       question=question))
             primary = _primary(result)
             stats = (primary.name if primary else None, primary.p if primary else None,
                      primary.q if primary else None, result.verdict)
@@ -182,19 +239,19 @@ def record_results(
             if existing is None:
                 written = conn.execute("""
                     INSERT INTO runs (workspace,study,parameters,variant,trial,data_hash,version,timestamp,
-                                      primary_stat,p,q,verdict,hypothesis)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                      primary_stat,p,q,verdict,hypothesis,question)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, (workspace, result.study_id, canonical(params), variant, trial, data_hash, version,
-                      datetime.now(UTC).isoformat(), *stats, hypothesis))
+                      datetime.now(UTC).isoformat(), *stats, hypothesis, question))
                 run_id = written.lastrowid
             else:
                 run_id = existing["id"]
                 _count_replay(conn, run_id)
                 conn.execute("""UPDATE runs SET trial=?, version=?, primary_stat=?, p=?, q=?, verdict=?,
-                                    latest_hypothesis=COALESCE(?, latest_hypothesis) WHERE id=?""",
-                             (trial, version, *stats, hypothesis, run_id))
+                                    latest_hypothesis=COALESCE(?, latest_hypothesis), question=? WHERE id=?""",
+                             (trial, version, *stats, hypothesis, question, run_id))
             trials.append((run_id, trial, (variant, data_hash)))
-            result.params.update(dataHash=data_hash, codeVersion=version, workspaceId=workspace)
+            result.params.update(dataHash=data_hash, codeVersion=version, workspaceId=workspace, question=question)
         family = _family(conn, workspace)
         for (result, _), (run_id, trial, identity) in zip(runs, trials, strict=True):
             params = result.params
@@ -217,11 +274,14 @@ def count_variants(workspace: str, study_id: str, *, including: str | None = Non
         return _count_variants(conn, workspace, study_id, including=including)
 
 
-def _count_variants(conn: sqlite3.Connection, workspace: str, study_id: str, *, including: str | None) -> int:
+def _count_variants(conn: sqlite3.Connection, workspace: str, study_id: str, *, including: str | None,
+                    question: str | None = None) -> int:
     if workspace == DEFAULT_WORKSPACE:
         return int(including is not None)
-    variants = {row[0] for row in conn.execute("SELECT DISTINCT variant FROM runs WHERE workspace=? AND study=?",
-                                               (workspace, study_id))}
+    rows = conn.execute("SELECT DISTINCT variant, question, parameters FROM runs WHERE workspace=? AND study=?",
+                        (workspace, study_id))
+    variants = {row["variant"] for row in rows if question is None or question == (
+        row["question"] or research_question(study_id, json.loads(row["parameters"])))}
     if including:
         variants.add(including)
     return len(variants)
@@ -248,8 +308,10 @@ def list_runs(workspaceId: str | None = None, limit: int = Query(100, ge=1, le=1
                             WHERE (? IS NULL OR tests.id < ?) ORDER BY tests.id DESC LIMIT ?""",
                             (workspace, before, before, limit)).fetchall()
     return {"workspaceId": workspace, "testCount": len(family), "distinctTestCount": len(family),
+            "correctionTestCount": len(family),
             "survivorCount": sum(q < .05 for q in family.values()), "runs": [
         {"id": row["id"], "studyId": row["study"], "params": json.loads(row["parameters"]),
+         "question": row["question"] or research_question(row["study"], json.loads(row["parameters"])),
          "dataHash": row["data_hash"], "codeVersion": row["version"], "timestamp": row["timestamp"],
          "statistic": row["primary_stat"], "p": row["p"], "q": row["q"], "verdict": row["verdict"],
          "workspaceQ": family.get((row["variant"], row["data_hash"])), "reproducibilityKey": row["result_key"],
@@ -263,6 +325,9 @@ class RerunRequest(BaseModel):
 
 @router.post("/studies/rerun")
 def rerun(body: RerunRequest):
+    preview = preview_body(body.reproducibilityKey)
+    if preview is not None:
+        return json.loads(preview)
     with closing(_connect()) as conn, conn:
         row = conn.execute("SELECT body FROM reproducible_results WHERE key = ?", (body.reproducibilityKey,)).fetchone()
         if row is None:

@@ -25,10 +25,19 @@ def test_ledger_logs_repeat_requests_but_corrects_distinct_primary_tests(monkeyp
 
     monkeypatch.setattr("app.main._evaluate_study_item", evaluate)
     client = TestClient(app)
-    items = [{"studyId": "weekend_gap", "params": {"p": p}} for p in (0.01, 0.04, None)]
-    response = client.post("/studies/run-batch", json={"workspaceId": "research", "items": items})
+    items = [{"studyId": "weekend_gap", "params": {"p": p}, "record": True} for p in (0.01, 0.04, None)]
+    preview = client.post("/studies/run", json={**items[0], "record": False, "workspaceId": "research"})
+    assert preview.status_code == 200 and "workspaceQ" not in preview.json()["params"]
+    key = preview.json()["params"]["reproducibilityKey"]
+    assert client.post("/studies/rerun", json={"reproducibilityKey": key}).json() == preview.json()
+    assert client.get(f"/studies/code/{key}").status_code == 200
+    assert client.get("/ledger", params={"workspaceId": "research"}).json()["testCount"] == 0
+    response = client.post("/studies/run-batch", json={"workspaceId": "research", "items": [
+        *items, {"studyId": "weekend_gap", "params": {"p": 0.002}},
+    ]})
     assert response.status_code == 200, response.text
-    first, second, no_test = response.json()
+    first, second, no_test, browse = response.json()
+    assert "workspaceQ" not in browse["params"]
     expected = multipletests([0.01, 0.04], method="fdr_bh")[1]
     assert [item["params"]["workspaceQ"] for item in (first, second)] == pytest.approx(expected)
     assert all(item["params"]["workspaceTestCount"] == 2 for item in (first, second, no_test))
@@ -44,6 +53,7 @@ def test_ledger_logs_repeat_requests_but_corrects_distinct_primary_tests(monkeyp
     assert repeated["codeVersion"] == ledger.code_version()
     assert repeated["dataHash"] == first["params"]["dataHash"]
     assert repeated["timestamp"] and repeated["verdict"] == first["verdict"]
+    assert {row["question"] for row in rows["runs"]} == {first["params"]["question"]}
     assert ledger.count_variants("research", "weekend_gap") == 3
     assert client.get("/ledger", params={"workspaceId": "other"}).json()["testCount"] == 1
 
@@ -63,7 +73,7 @@ def test_rerun_returns_the_archived_numbers_even_after_the_input_changes(monkeyp
 
     monkeypatch.setattr("app.main._evaluate_study_item", evaluate)
     client = TestClient(app)
-    request = {"studyId": "weekend_gap", "params": {"asset": "nvdax"}}
+    request = {"studyId": "weekend_gap", "params": {"asset": "nvdax"}, "record": True}
     original = client.post("/studies/run", json=request).json()
     key = original["params"]["reproducibilityKey"]
     assert client.post("/studies/run", json=request).json()["params"]["reproducibilityKey"] == key

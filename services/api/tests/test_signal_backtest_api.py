@@ -14,7 +14,7 @@ def test_signal_backtest_uses_workspace_trial_count(monkeypatch):
     pool = "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6"
     cost = {"pool": pool, "kind": "constant_product", "fee": .001, "reserveUsd": 100_000,
             "asOf": "2025-12-11T00:00:00Z"}
-    request = {"studyId": "signal_backtest", "workspaceId": "macro", "params": {
+    request = {"studyId": "signal_backtest", "workspaceId": "macro", "record": True, "params": {
         "x": "us10y_real", "y": "btc", "pool": pool, "historicalCost": cost},
         "range": {"from": "2025-12-12", "to": "2026-12-11"}}
 

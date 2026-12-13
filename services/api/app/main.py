@@ -24,9 +24,11 @@ from lattice_contracts.models import StudyResult
 from app.provider import ApiError, get_provider, is_fixture_mode, is_snapshot_mode
 from app.auth import router as auth_router
 from app.demo import demo_requests, warm_demo
-from app.executor import STUDY_EXECUTOR, StudyQueueFullError, StudyTimeoutError
+from app.executor import STUDY_EXECUTOR, StudyQueueFullError, StudyTimeoutError, study_timeout_seconds
 from app.hypotheses import router as hypotheses_router
-from app.ledger import record_results, router as ledger_router, sanitize_hypothesis, workspace_id
+from app.ledger import (
+    archive_preview, record_requested, record_results, router as ledger_router, sanitize_hypothesis, workspace_id,
+)
 from app.refresh import refresh_interval_seconds, run_refresh_loop, should_enable_refresh
 from app.reproduce_python import generate_reproduction_script
 from app.security import (
@@ -44,6 +46,7 @@ from app.source_calls import source_feed
 from app.studies import catalogue_definitions, get_study_evaluator
 
 FIX = Path(__file__).resolve().parents[3] / "contracts" / "fixtures"
+_SNAPSHOT_PENDING: dict[tuple[asyncio.AbstractEventLoop, str], asyncio.Task[StudyResult]] = {}
 
 
 @asynccontextmanager
@@ -72,6 +75,7 @@ async def lifespan(server: FastAPI):
         background.cancel()
         with suppress(asyncio.CancelledError):
             await background
+        server.state.demo_ready.set()
         STUDY_EXECUTOR.shutdown()
 
 
@@ -296,6 +300,10 @@ def default_demo_studies():
 async def run_study(body: dict[str, Any]):
     workspace = workspace_id(body.get("workspaceId"))
     hypothesis = sanitize_hypothesis(body.get("hypothesis"))
+    if not record_requested(body.get("record", False)):
+        result = await _browse_study(body)
+        archive_preview(result, body.get("params"))
+        return result.model_dump(by_alias=True, mode="json")
 
     def _compute() -> dict[str, Any]:
         result = _evaluate_study_item(body)
@@ -305,6 +313,48 @@ async def run_study(body: dict[str, Any]):
     return await STUDY_EXECUTOR.run(_compute)
 
 
+async def _browse_study(body: dict[str, Any]) -> StudyResult:
+    if not is_snapshot_mode():
+        return await STUDY_EXECUTOR.run(lambda: _evaluate_study_item(body))
+    timeout = study_timeout_seconds()
+    try:
+        async with asyncio.timeout(timeout):
+            return await _browse_snapshot(body)
+    except TimeoutError as exc:
+        raise StudyTimeoutError(timeout) from exc
+
+
+async def _browse_snapshot(body: dict[str, Any]) -> StudyResult:
+    provider = await run_in_threadpool(get_provider)
+    evaluator = get_study_evaluator()
+    key, _ = evaluator.snapshot_request(provider, str(body.get("studyId", "")).strip(),
+                                        body.get("params"), body.get("range"))
+    if key is None:
+        return await STUDY_EXECUTOR.run(lambda: _evaluate_study_item(body))
+    cached = evaluator.cached_snapshot(key)
+    ready = getattr(app.state, "demo_ready", None)
+    while cached is None and ready is not None and not ready.is_set():
+        # Each default can serve as soon as its own warm-up finishes.
+        await asyncio.sleep(.05)
+        cached = evaluator.cached_snapshot(key)
+    if cached is not None:
+        cached.params.update(provider.snapshot_tags())
+        return cached
+    identity = (asyncio.get_running_loop(), key)
+
+    async def evaluate() -> StudyResult:
+        try:
+            return await STUDY_EXECUTOR.run(lambda: _evaluate_study_item(body))
+        finally:
+            _SNAPSHOT_PENDING.pop(identity, None)
+
+    task = _SNAPSHOT_PENDING.get(identity)
+    if task is None:
+        task = _SNAPSHOT_PENDING[identity] = asyncio.create_task(evaluate())
+        task.add_done_callback(lambda completed: None if completed.cancelled() else completed.exception())
+    return (await asyncio.shield(task)).model_copy(deep=True)
+
+
 @app.post("/studies/run-batch")
 async def run_batch(body: dict[str, Any]):
     raw_items = body.get("items", [])
@@ -312,18 +362,28 @@ async def run_batch(body: dict[str, Any]):
         raise ApiError(400, "invalid_params", "Field 'items' must be a list")
     workspace = workspace_id(body.get("workspaceId"))
     hypothesis = sanitize_hypothesis(body.get("hypothesis"))
+    default_record = record_requested(body.get("record", False))
+    if not all(isinstance(item, dict) for item in raw_items):
+        raise ApiError(400, "invalid_params", "Request body must be a JSON object")
+    recordings = [record_requested(item.get("record", default_record)) for item in raw_items]
+    if is_snapshot_mode() and not any(recordings):
+        results = await asyncio.gather(*(_browse_study(item) for item in raw_items))
+        for result, item in zip(results, raw_items, strict=True):
+            archive_preview(result, item.get("params"))
+        return [result.model_dump(by_alias=True, mode="json") for result in results]
 
     def _compute() -> list[dict[str, Any]]:
         runs = []
         groups = {}
         try:
-            for item in raw_items:
-                if not isinstance(item, dict):
-                    raise ApiError(400, "invalid_params", "Request body must be a JSON object")
+            for item, record in zip(raw_items, recordings, strict=True):
                 item_workspace = workspace_id(item.get("workspaceId", workspace))
                 run = (_evaluate_study_item(item), item.get("params"))
                 runs.append(run)
-                groups.setdefault(item_workspace, []).append(run)
+                if record:
+                    groups.setdefault(item_workspace, []).append(run)
+                else:
+                    archive_preview(*run)
         finally:
             for item_workspace, group in groups.items():
                 record_results(item_workspace, group, hypothesis=hypothesis)
@@ -375,6 +435,7 @@ def onchain_screen(
     exclude_honeypots: bool = Query(default=True, alias="excludeHoneypots"),
     quote_token_preset: str | None = Query(default=None, alias="quoteTokenPreset"),
     workspace: str | None = Query(default=None, alias="workspaceId"),
+    record: bool = False,
 ):
     workspace = workspace_id(workspace)
     min_liq = _parse_optional_nonneg_float(min_liquidity_usd, "minLiquidityUsd")
@@ -384,15 +445,21 @@ def onchain_screen(
 
     with source_feed("workstation", "On-chain screen"):
         provider = get_provider()
-        result = provider.screen_onchain(
-            min_liquidity_usd=min_liq if min_liq is not None else (0.0 if preset else 10_000.0),
-            min_age_hours=min_age, max_top10_pct=max_t10, exclude_honeypots=exclude_honeypots,
-            quote_token_preset=preset,
-        )
+        params = {"minLiquidityUsd": min_liq, "minAgeHours": min_age, "maxTop10Pct": max_t10,
+                  "excludeHoneypots": exclude_honeypots, "quoteTokenPreset": preset}
+        if provider.snapshot_at:
+            result = get_study_evaluator().run(provider, study_id="onchain_screen", raw_params=params, raw_range=None)
+        else:
+            result = provider.screen_onchain(
+                min_liquidity_usd=min_liq if min_liq is not None else (0.0 if preset else 10_000.0),
+                min_age_hours=min_age, max_top10_pct=max_t10, exclude_honeypots=exclude_honeypots,
+                quote_token_preset=preset,
+            )
     result.params.update(provider.snapshot_tags())
-    record_results(workspace, [(result, {"minLiquidityUsd": min_liq, "minAgeHours": min_age,
-                                        "maxTop10Pct": max_t10, "excludeHoneypots": exclude_honeypots,
-                                        "quoteTokenPreset": preset})])
+    if record:
+        record_results(workspace, [(result, params)])
+    else:
+        archive_preview(result, params)
     return result.model_dump(by_alias=True, mode="json")
 
 

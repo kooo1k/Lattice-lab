@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.actions import blink_url, load_result, save_result
 from app.executor import STUDY_EXECUTOR
-from app.ledger import input_hash, record_results, workspace_id
+from app.ledger import archive_preview, input_hash, record_requested, record_results, workspace_id
 from app.model_inputs import _series
 from app.provider import ApiError, DataProvider, get_provider, parse_query_timestamp
 from app.source_calls import source_feed
@@ -169,10 +169,11 @@ def parse(body: ParseRequest):
 async def run(body: HypothesisSpec, request: Request, workspaceId: str | None = None):
     raw = await request.json()
     workspace = workspace_id(workspaceId if workspaceId is not None else raw.get("workspaceId"))
-    return await STUDY_EXECUTOR.run(lambda: _run(body, request, workspace))
+    record = record_requested(raw.get("record", False))
+    return await STUDY_EXECUTOR.run(lambda: _run(body, request, workspace, record))
 
 
-def _run(body: HypothesisSpec, request: Request, workspace: str):
+def _run(body: HypothesisSpec, request: Request, workspace: str, record: bool):
     if not 0 < body.alpha < 1 or not body.claim.strip() or len(body.claim) > 600:
         raise ApiError(400, "invalid_params", "Supply a claim and alpha between zero and one")
     try:
@@ -187,7 +188,12 @@ def _run(body: HypothesisSpec, request: Request, workspace: str):
     for test in result.tests:
         test.params.update(provider.snapshot_tags())
         test.params["dataHash"] = data_hash
-    record_results(workspace, [(test, body.model_dump(by_alias=True, mode="json")) for test in result.tests])
+    params = body.model_dump(by_alias=True, mode="json")
+    if record:
+        record_results(workspace, [(test, params) for test in result.tests])
+    else:
+        for test in result.tests:
+            archive_preview(test, params)
     save_result(result)
     result.blink_url = blink_url(request, result.id)
     return result.model_dump(by_alias=True, mode="json")

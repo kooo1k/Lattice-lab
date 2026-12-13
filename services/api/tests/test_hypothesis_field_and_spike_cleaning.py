@@ -61,6 +61,7 @@ def test_post_studies_run_stores_escaped_hypothesis_in_ledger_and_enforces_bound
         json={
             "studyId": "rolling_beta",
             "workspaceId": "hyp_test",
+            "record": True,
             "hypothesis": note,
             "params": {"x": "us10y_real", "y": "btc", "window": "60D"},
             "range": rng,
@@ -74,6 +75,7 @@ def test_post_studies_run_stores_escaped_hypothesis_in_ledger_and_enforces_bound
         json={
             "studyId": "rolling_beta",
             "workspaceId": "hyp_test",
+            "record": True,
             "params": {"x": "us10y_real", "y": "btc", "window": "90D"},
             "range": rng,
         },

@@ -1,6 +1,7 @@
 """Read-only replay of public market responses captured for the demo."""
 from datetime import datetime
 import gzip
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -112,5 +113,7 @@ def open_snapshot(path: Path) -> DataProvider:
         transport=httpx.MockTransport(replay),
         now_fn=clock,
     )
-    return DataProvider([CoinGeckoAdapter(cg, now_fn=clock), FredAdapter(fred, now_fn=clock)],
-                        fixture_mode=False, snapshot_at=captured, solana_rpc=solana_rpc)
+    provider = DataProvider([CoinGeckoAdapter(cg, now_fn=clock), FredAdapter(fred, now_fn=clock)],
+                            fixture_mode=False, snapshot_at=captured, solana_rpc=solana_rpc)
+    provider.snapshot_hash = sha256(json.dumps(archive, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    return provider

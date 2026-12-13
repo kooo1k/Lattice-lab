@@ -22,7 +22,7 @@ def test_workspaces_and_counts_are_isolated_even_in_a_mixed_batch(monkeypatch):
 
     monkeypatch.setattr("app.main._evaluate_study_item", evaluate)
     client = TestClient(app)
-    body = {"studyId": "rolling_beta"}
+    body = {"studyId": "rolling_beta", "record": True}
     reply = client.post("/studies/run-batch", json={"workspaceId": "weekend", "items": [
         {**body, "params": {"y": "nvdax"}},
         {**body, "workspaceId": "macro", "params": {"y": "btc"}},

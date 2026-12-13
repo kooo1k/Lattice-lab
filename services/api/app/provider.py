@@ -697,7 +697,12 @@ def get_provider() -> DataProvider:
         from app.snapshot import snapshot_path
 
         with _SNAPSHOT_LOAD_LOCK:
-            return _snapshot_provider(snapshot_path())
+            path = snapshot_path()
+            try:
+                mtime_ns = path.stat().st_mtime_ns
+            except OSError:
+                mtime_ns = None
+            return _snapshot_provider(path, mtime_ns)
     mode = is_fixture_mode()
     provider = _PROVIDERS.get(mode)
     if provider is None:
@@ -707,7 +712,7 @@ def get_provider() -> DataProvider:
 
 
 @lru_cache(maxsize=1)
-def _snapshot_provider(path: Path) -> DataProvider:
+def _snapshot_provider(path: Path, mtime_ns: int | None) -> DataProvider:
     from app.snapshot import open_snapshot
 
     return open_snapshot(path)
