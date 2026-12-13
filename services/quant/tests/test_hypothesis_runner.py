@@ -39,6 +39,8 @@ def test_wrong_direction_and_stability_semantics(context):
     wrong = run_hypothesis(spec(ctx, direction="opposite"), ctx)
     assert wrong.overall == "not_significant"
     assert any("requested sign" in text for text in wrong.would_change)
+    assert wrong.evidence_note["directionMismatch"] is True
+    assert wrong.evidence_note["additionalObservations"] is None
     strong = run_hypothesis(spec(ctx), ctx)
     tests = [test.model_copy(deep=True) for test in strong.tests]
     tests[-1].stats[0].p = 1e-8

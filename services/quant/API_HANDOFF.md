@@ -151,7 +151,8 @@ Sharpe and workspace q-values. `GET /ledger?workspaceId=…` returns the audit l
 
 Each `sensitivity` row now has `totalReturnCi`. Render `finding` alongside
 `verdict` and use `direction` to distinguish positive and negative significant
-results. Use `deflationApplied` to label `deflatedSharpe`. At one variant show
+results. The verdict is conditional below 30 held-out periods or 20 round trips.
+Use `deflationApplied` to label `deflatedSharpe`. At one variant show
 it as probabilistic Sharpe with `deflationNote`.
 
 For the weekend strategy, use `breakSplit` when present. Its `date` and `p`
@@ -179,7 +180,13 @@ Read `payload.data.evidenceNote` on `weekend_gap` and `signal_backtest`, parse
 the JSON in `params.evidenceNote` on `model_fit`, and read the top-level
 `evidenceNote` on hypothesis results. Display `text` with the separate
 `minimumDetectableEffect`, `unit`, `sampleSize`, and `additionalObservations`
-fields. The last field may be `"already detectable"` or null. Render
+fields. The last field can be a count, `"already detectable"`,
+`"far beyond any available history"` when the required sample exceeds ten times
+the current sample, or null. `directionMismatch` is true for a zero effect or
+one against the claim. In that case `additionalObservations` is null. Weekend
+gap planning uses the reduction in held-out squared forecast error relative to
+carrying the pre-open price forward, in squared percentage points.
+`betaMinimumDetectableEffect` gives the secondary slope calculation. Render
 `closestCheck.label`, its `value`, and its `threshold` together when present.
 `closestCheck.direction` states which way the value must move to pass.
 

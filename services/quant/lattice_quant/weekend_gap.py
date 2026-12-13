@@ -10,7 +10,7 @@ from lattice_contracts.models import (
 from scipy.stats import norm
 
 from lattice_quant.bootstrap import stationary_interval
-from lattice_quant.evidence import check, evidence_note
+from lattice_quant.evidence import check, evidence_note, minimum_detectable_effect
 from lattice_quant.helpers import aligned_frame, positive_integer
 from lattice_quant.model_fit_diagnostics import single_break
 from lattice_quant.registry import Model, ModelContext, register
@@ -30,6 +30,7 @@ class WeekendEvidence:
     placebo_p: float
     gain: float
     gain_ci: tuple[float, float]
+    gain_se: float
     forecast_p: float
     predictions: np.ndarray
     hit_rate: float
@@ -94,7 +95,7 @@ def weekend_evidence(values: np.ndarray, train_size: int = 8) -> WeekendEvidence
     placebo = float((1 + np.count_nonzero(np.asarray(null) >= observed - 1e-12)) / len(x))
     hit = float(np.mean(np.sign(forecasts - baseline) == np.sign(actual - baseline)))
     return WeekendEvidence(fitted.beta, fitted.intercept, fitted.ci, interval.ci, incremental.p, placebo,
-                           float(gains.mean()), gain_interval.ci, p_forecast, forecasts, hit)
+                           float(gains.mean()), gain_interval.ci, float(inference.bse[0]), p_forecast, forecasts, hit)
 
 
 def run(ctx: ModelContext) -> StudyResult:
@@ -129,8 +130,11 @@ def run(ctx: ModelContext) -> StudyResult:
     if not adequate:
         checks = [check("Complete weekends", len(windows), 30, minimum=True, scale=30),
                   check("Weekends held back for testing", len(evidence.predictions), 12, minimum=True, scale=12)]
-    note = evidence_note(evidence.beta - 1, (evidence.beta_ci[1] - evidence.beta_ci[0]) / (2 * norm.isf(.025)),
-                         len(windows), "beta", "Slope beyond carrying forward the pre-open price", checks)
+    note = evidence_note(evidence.gain, evidence.gain_se, len(evidence.predictions),
+                         "squared percentage points", "Reduction in forecast error versus the pre-open price",
+                         checks, one_sided=True, expected_sign=1)
+    note["betaMinimumDetectableEffect"] = minimum_detectable_effect(
+        (evidence.beta_ci[1] - evidence.beta_ci[0]) / (2 * norm.isf(.025)))
     exact = sum(w.exact_0935 for w in windows)
     stats = [Stat(name="Monday-gap beta", value=evidence.beta, ci=evidence.beta_ci,
                   p=evidence.slope_p, q=evidence.slope_p),

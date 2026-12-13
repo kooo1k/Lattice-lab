@@ -115,7 +115,13 @@ def test_deflated_sharpe_penalizes_the_actual_number_of_trials():
     ((-1, 1), (-2, -1), (-2, -1), "significant", "negative", "the strategy loses money"),
 ])
 def test_backtest_verdict_rules(gross, net, sharpe, verdict, direction, finding):
-    assert _verdict(gross, net, sharpe) == (verdict, direction, finding)
+    assert _verdict(gross, net, sharpe, held_out=30, round_trips=20) == (verdict, direction, finding)
+
+
+@pytest.mark.parametrize(("held_out", "round_trips"), [(29, 20), (30, 19)])
+def test_backtest_verdict_requires_enough_periods_and_round_trips(held_out, round_trips):
+    assert _verdict((1, 2), (1, 2), (1, 2), held_out=held_out, round_trips=round_trips) == (
+        "conditional", None, f"too few held-out periods for a firm verdict (n = {held_out})")
 
 
 def test_detected_break_reports_intervals_when_both_sides_have_enough_trades(context):

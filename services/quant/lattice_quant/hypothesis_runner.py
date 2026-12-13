@@ -13,7 +13,7 @@ from lattice_contracts.models import (
 from pydantic import Field
 from scipy.stats import norm
 
-from lattice_quant.evidence import check, evidence_note
+from lattice_quant.evidence import check, closest_check, evidence_note
 from lattice_quant.helpers import aligned_frame
 from lattice_quant.hypothesis_battery import BatteryTest, choose_battery, claim_type, weekend_component
 from lattice_quant.registry import ModelContext, get, label_result, verdict_from_q
@@ -202,12 +202,13 @@ def run_hypothesis(spec: HypothesisSpec, ctx: ModelContext) -> HypothesisResult:
         checks = [item for item in checks if item["direction"] == "at_least"]
     n, effect, se = 0, None, None
     unit, measure = "outcome units per input unit", "The size of the link"
-    if source is not None:
-        planning = source.payload.data["evidenceNote"]
-        n, effect, unit, measure = (planning[key] for key in ("sampleSize", "observedEffect", "unit", "measure"))
-        lo, hi = source.stats[0].ci
+    expected_sign = 1 if spec.direction == "same" else -1 if spec.direction == "opposite" else None
+    if source is not None and expected_sign is not None:
+        beta = source.stats[0]
+        n, effect, unit, measure = len(pair_ctx.inputs["x"]), beta.value, "beta", "The direction of the weekend link"
+        lo, hi = beta.ci
         se = (hi - lo) / (2 * norm.isf(.025))
-    elif preparation_error is None and kind != "cointegration":
+    elif source is None and preparation_error is None and kind != "cointegration":
         frame = pd.DataFrame(pair_ctx.inputs)
         x, y = frame.x.to_numpy(), frame.y.to_numpy()
         if kind == "prediction":
@@ -218,10 +219,13 @@ def run_hypothesis(spec: HypothesisSpec, ctx: ModelContext) -> HypothesisResult:
         n = len(y)
         if n > design.shape[1] and np.linalg.matrix_rank(design) == design.shape[1]:
             fit = sm.OLS(y, design).fit(cov_type="HAC", cov_kwds={"maxlags": min(3, n - 1), "use_correction": True})
-            effect, se = float(fit.params[1]), float(fit.bse[1])
+            effect, se = float(fit.params[-1]), float(fit.bse[-1])
             units = pair_ctx.series_metadata
             unit = f"{units.get('y', {}).get('unit', 'outcome units')} per {units.get('x', {}).get('unit', 'input unit')}"
-    note = evidence_note(effect, se, n, unit, measure, checks)
+    if source is not None and expected_sign is None:
+        note = {**source.payload.data["evidenceNote"], "closestCheck": closest_check(checks)}
+    else:
+        note = evidence_note(effect, se, n, unit, measure, checks, expected_sign=expected_sign)
     changes = []
     for item, test in zip(plan, tests, strict=True):
         if not test.stats and item.role != "diagnostic":

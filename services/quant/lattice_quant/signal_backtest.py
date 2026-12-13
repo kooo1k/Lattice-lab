@@ -161,8 +161,14 @@ def deflated_sharpe(sharpe: float, n: int, skewness: float, excess_kurtosis: flo
     return float(norm.cdf((sharpe - hurdle) * np.sqrt((n - 1) / variance)))
 
 
-def _verdict(gross: tuple[float, float], net: tuple[float, float], sharpe: tuple[float, float] | None
-             ) -> tuple[str, str | None, str]:
+MIN_HELD_OUT = 30
+MIN_ROUND_TRIPS = 20
+
+
+def _verdict(gross: tuple[float, float], net: tuple[float, float], sharpe: tuple[float, float] | None,
+             *, held_out: int, round_trips: int) -> tuple[str, str | None, str]:
+    if held_out < MIN_HELD_OUT or round_trips < MIN_ROUND_TRIPS:
+        return "conditional", None, f"too few held-out periods for a firm verdict (n = {held_out})"
     if gross[0] > 0 and net[1] < 0:
         return "conditional", None, "edge before costs; significantly loses after costs"
     if net[0] <= 0 <= net[1] or (sharpe is not None and sharpe[0] <= 0 <= sharpe[1]):
@@ -189,7 +195,9 @@ def apply_deflation(result: StudyResult, variants: int) -> None:
     net_ci = data["totalReturnCi"]
     gross_ci = data["sensitivity"][0]["totalReturnCi"]
     sharpe_ci = data["sharpeCi"]
-    result.verdict, data["direction"], data["finding"] = _verdict(gross_ci, net_ci, sharpe_ci)
+    held_out, round_trips = data["heldOut"], len(data["trades"])
+    result.verdict, data["direction"], data["finding"] = _verdict(
+        gross_ci, net_ci, sharpe_ci, held_out=held_out, round_trips=round_trips)
     negative = data["direction"] == "negative" or (gross_ci[0] > 0 and net_ci[1] < 0)
     checks = [check("Return before costs, low end of the range", gross_ci[0], 0, minimum=True,
                     scale=max(gross_ci[1] - gross_ci[0], 1e-12))] if result.verdict != "significant" else []
@@ -198,9 +206,12 @@ def apply_deflation(result: StudyResult, variants: int) -> None:
             checks.append(check(f"{label}, {'high' if negative else 'low'} end of the range",
                                 interval[int(negative)], 0, minimum=not negative,
                                 scale=max(interval[1] - interval[0], 1e-12)))
+    if held_out < MIN_HELD_OUT or round_trips < MIN_ROUND_TRIPS:
+        checks = [check("Held-out periods", held_out, MIN_HELD_OUT, minimum=True, scale=MIN_HELD_OUT),
+                  check("Completed round trips", round_trips, MIN_ROUND_TRIPS, minimum=True, scale=MIN_ROUND_TRIPS)]
     se = ((sharpe_ci[1] - sharpe_ci[0]) / (2 * norm.isf(.025))) if sharpe_ci else None
-    data["evidenceNote"] = evidence_note(data["sharpe"], se, data["heldOut"], "annualized Sharpe",
-                                         "Return relative to ups and downs", checks)
+    data["evidenceNote"] = evidence_note(data["sharpe"], se, held_out, "annualized Sharpe",
+                                         "Return relative to ups and downs", checks, expected_sign=1)
 
 
 def run(ctx: ModelContext) -> StudyResult:
