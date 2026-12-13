@@ -16,6 +16,7 @@ import { ReproKeyRun } from './ReproKey';
 import { State } from './State';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
+import { Term } from './Term';
 /** An ⓘ button whose explanation shows on hover or focus. */
 function InfoTip({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -125,16 +126,20 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                     <th>Hypothesis</th>
                     <th>Parameters</th>
                     <th>Time</th>
-                    <th className="n">Raw p</th>
                     <th className="n">
-                      Workspace q
+                      <Term k="p">Raw p</Term>
+                    </th>
+                    <th className="n">
+                      <Term k="q">Workspace q</Term>
                       <InfoTip label="What workspace q means">
                         q is each test&rsquo;s raw p corrected for the false discovery rate across all {data.correctionTestCount} tests run in {wsName}. A test survives
                         correction when q is below {ALPHA}. Running the same test again counts once.
                       </InfoTip>
                     </th>
                     <th>Verdict</th>
-                    <th className="n" title="Times the same test (study, parameters and data) was run again">Re-runs</th>
+                    <th className="n" title="Times the same test (study, parameters and data) was run again">
+                      <Term k="rerun">Re-runs</Term>
+                    </th>
                     <th>Pipeline</th>
                   </tr>
                 </thead>

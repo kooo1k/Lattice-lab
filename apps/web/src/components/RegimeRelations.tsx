@@ -10,6 +10,7 @@ import { api, describeError } from '@/lib/api';
 import { fmtNum, fmtP } from '@/lib/format';
 import { ALPHA, rangeEnding } from '@/lib/regimeMap';
 
+import { Term } from './Term';
 export interface Pair {
   y: string;
   x: string;
@@ -132,7 +133,9 @@ export function RegimeRelations({ asOf, instruments }: { asOf: number | null; in
         <thead>
           <tr>
             <th>Outcome ~ driver</th>
-            <th className="n">Calm β</th>
+            <th className="n">
+              Calm <Term k="beta">β</Term>
+            </th>
             <th className="n">Stressed β</th>
             <th className="rm-rel-plot-h">
               <span className="rm-key calm" /> calm <span className="rm-key stressed" /> stressed

@@ -12,6 +12,7 @@ import { WEEKEND_MODEL } from '@/lib/modelFit';
 import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
 
+import { Term } from './Term';
 type Run = { status: 'idle' } | { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; result: StudyResult };
 
 interface CostData {
@@ -152,7 +153,9 @@ export function TradeCost() {
         <div className="tc-body">
           <dl className="tc-figs">
             <div>
-              <dt>Pool fee</dt>
+              <dt>
+                <Term k="poolFee">Pool fee</Term>
+              </dt>
               <dd>{data.feeBps != null ? `${fmtBps(data.feeBps)} bp` : '—'}</dd>
               <dd className="dim small">{data.feeKnown ? 'read from the pool' : (data.feeReason ?? 'not known')}</dd>
             </div>
@@ -161,11 +164,21 @@ export function TradeCost() {
               {beyond ? (
                 <>
                   <dd className="tc-none">no estimate beyond recorded trades</dd>
-                  <dd className="dim small">reserve bound: at most {data.reserveBoundBps != null ? `${fmtBps(data.reserveBoundBps)} bp` : '—'}</dd>
+                  <dd className="dim small">
+                    <Term k="reserveBound">reserve bound</Term>: at most {data.reserveBoundBps != null ? `${fmtBps(data.reserveBoundBps)} bp` : '—'}
+                  </dd>
                 </>
               ) : (
                 <>
-                  <dd>{data.impactBoundBps != null ? `at most ${fmtBps(data.impactBoundBps)} bp` : '—'}</dd>
+                  <dd>
+                    {data.impactBoundBps != null ? (
+                      <>
+                        at most {fmtBps(data.impactBoundBps)} bp <span className="dim small">(<Term k="impactBound">impact bound</Term>)</span>
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </dd>
                   <dd className="dim small">{data.boundLabel ?? data.unavailableReason ?? ''}</dd>
                 </>
               )}

@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { api, ApiError, describeError, type LedgerRun } from '@/lib/api';
 import { compareResults, compareWithRun, keyOf, type RerunCheck } from '@/lib/ledger';
 
+import { Term } from './Term';
 function CheckLine({ check }: { check: RerunCheck }) {
   if (check.status === 'idle') return null;
   if (check.status === 'running')
@@ -46,7 +47,9 @@ function KeyBox({ k, onRun, check }: { k: string; onRun: () => void; check: Reru
   const [copied, setCopied] = useState(false);
   return (
     <div className="repro" aria-label="Reproducibility key">
-      <span className="eyebrow">Reproducibility key</span>
+      <span className="eyebrow">
+        <Term k="reproKey">Reproducibility key</Term>
+      </span>
       <button
         type="button"
         className="repro-key mono"

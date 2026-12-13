@@ -39,6 +39,7 @@ import type { CenterView } from '@/lib/workspace';
 import type { RunRequest } from '@/lib/api';
 import { useRegimeFits } from './useRegimeFits';
 
+import { Terms } from './Term';
 const C = { x: V4.barPos, y: V4.outcome, fit: V4.fit, resid: V4.residual, beta: V4.fit, out: V4.copper };
 
 function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { w: number; h: number }] {
@@ -800,7 +801,9 @@ function MiniCard({ title, stat, pass, children, label }: { title: string; stat:
   return (
     <figure className="mf-card">
       <figcaption>
-        <span>{title}</span>
+        <span>
+          <Terms text={title} />
+        </span>
         <span className={pass == null ? 'dim' : pass ? 'mf-pass' : 'mf-fail'}>{stat}</span>
       </figcaption>
       <svg viewBox={`0 0 ${CARD_W} ${CARD_H}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={label}>

@@ -14,6 +14,7 @@ import { seriesMetadata } from '@/lib/units';
 import { verdictPill } from './ModelPage';
 import { evidenceOf, noteText, Stats, verdictTone, WarnIcon } from './ModelWorkspace';
 
+import { Term } from './Term';
 type Coef = ModelPayload['coefficients'][number];
 
 /** The regressors' coefficients (no intercept), each with its BH q from the result's stats when the API sends one. */
@@ -77,9 +78,13 @@ export function MacroAnswerCard({ result, p, unitWord }: { result: StudyResult; 
             <thead>
               <tr>
                 <th>Driver</th>
-                <th className="n">β</th>
+                <th className="n">
+                  <Term k="beta">β</Term>
+                </th>
                 <th className="n">95% interval</th>
-                <th className="n">p</th>
+                <th className="n">
+                  <Term k="p">p</Term>
+                </th>
                 <th className="n">q</th>
               </tr>
             </thead>
@@ -108,7 +113,9 @@ export function MacroAnswerCard({ result, p, unitWord }: { result: StudyResult; 
         </div>
         {wf.rate != null && (
           <div>
-            <h3>Does it hold out of sample?</h3>
+            <h3>
+              Does it hold <Term k="walkForward">out of sample</Term>?
+            </h3>
             <p className="mw-key" title={wfDiag?.detail}>
               <span className="mw-key-k">{(wfDiag?.label ?? 'walk-forward').toLowerCase()} hit rate</span> {pct(wf.rate)}
             </p>

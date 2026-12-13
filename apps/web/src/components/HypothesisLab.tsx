@@ -39,6 +39,7 @@ import { State } from './State';
 import { VerdictBadge } from './StudyResultView';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
+import { Terms } from './Term';
 type Run =
   | { status: 'idle' }
   | { status: 'running'; spec: HypothesisSpec }
@@ -339,13 +340,13 @@ function TestLine({ t, active, onInspect }: { t: StudyResult; active: boolean; o
   return (
     <div className={`lab-test${active ? ' active' : ''}`} role="row">
       <span role="cell" className="lab-test-name">
-        {testName(t)}
+        <Terms text={testName(t)} />
       </span>
       <span role="cell" className="muted">
         {plainApiText(what, [t.studyId])}
       </span>
       <span role="cell" className="mono small" title={provenanceTitle(t.provenance)}>
-        {res}
+        <Terms text={res} />
       </span>
       <span role="cell" className="right lab-test-verdict">
         <VerdictBadge verdict={t.verdict ?? (t.payload.kind === 'test' ? t.payload.verdict : undefined)} />

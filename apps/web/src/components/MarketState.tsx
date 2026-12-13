@@ -13,6 +13,7 @@ import { provenanceTitle } from '@/lib/freshness';
 import { rangeEnding } from '@/lib/regimeMap';
 import { formatDay } from '@/lib/time';
 
+import { Term } from './Term';
 type Span = { from: string; to: string; state: string };
 interface StateStat {
   state: string;
@@ -117,7 +118,7 @@ export function MarketState({ asOf, outcome, outcomeName }: { asOf: number | nul
             {sum?.currentSince && <span className="dim"> · since {formatDay(sum.currentSince, false)}</span>}
             <span className="dim" title={realtimeNote ?? undefined}>
               {' '}
-              · real-time estimate
+              · <Term k="filtered">real-time estimate</Term>
             </span>
           </p>
         )}
@@ -148,7 +149,9 @@ export function MarketState({ asOf, outcome, outcomeName }: { asOf: number | nul
                     <span className="dim">mean return</span> {v?.meanReturn != null ? `${v.meanReturn > 0 ? '+' : v.meanReturn < 0 ? '−' : ''}${fmtNum(Math.abs(v.meanReturn), 2)}${unit} a day` : '—'}
                   </span>
                   <span className="rm-state-row">
-                    <span className="dim">expected duration</span> {v?.durationPeriods != null ? `${fmtNum(v.durationPeriods, 1)} days` : '—'}
+                    <span className="dim">
+                      <Term k="expectedDuration">expected duration</Term>
+                    </span> {v?.durationPeriods != null ? `${fmtNum(v.durationPeriods, 1)} days` : '—'}
                   </span>
                 </div>
               );
@@ -262,7 +265,10 @@ function PriceWithRegimes({ spans, realtime, series, name, priceError }: { spans
             <i className={`rt-${s}`} /> {s}
           </span>
         ))}
-        <span>Smoothed band: uses the whole range. Real-time band: uses only the data up to each day, so it starts after the calibration period.</span>
+        <span>
+          <Term k="smoothed">Smoothed</Term> band: uses the whole range. <Term k="filtered">Real-time</Term> band: uses only the data up to each day, so it starts after the
+          calibration period.
+        </span>
       </div>
     </div>
   );

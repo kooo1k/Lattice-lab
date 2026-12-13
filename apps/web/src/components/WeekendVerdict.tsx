@@ -3,6 +3,7 @@
 import { fmtP, VERDICT } from '@/lib/format';
 import { weekendHeadline, type WeekendContrast } from '@/lib/weekend';
 
+import { Term } from './Term';
 const signed = (v: number, d: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}`;
 /** Squared-error gains are tiny; enough decimals to show the interval's ends apart from zero. */
 /** The gain is a difference of mean squared errors in %²: two decimals, more only when the value is tiny. */
@@ -31,7 +32,9 @@ export function WeekendVerdict({ c, compact = false, note }: { c: WeekendContras
           but
         </div>
         <div className={`wv-half wv-out${c.edge === 'some' ? ' wv-edge' : ''}`}>
-          <span className="wv-label">Out of sample, against the pre-open price</span>
+          <span className="wv-label">
+            <Term k="walkForward">Out of sample</Term>, against the pre-open price
+          </span>
           <span className="wv-big">{c.edge === 'some' ? 'An edge' : c.edge === 'none' ? 'No edge' : '—'}</span>
           <span className="wv-what">
             {c.edge === 'none'

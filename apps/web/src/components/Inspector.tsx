@@ -15,6 +15,7 @@ import { ParamSummary } from './ParamSummary';
 import { State } from './State';
 import { VerdictBadge } from './StudyResultView';
 
+import { Terms } from './Term';
 export type InspectTarget =
   | { kind: 'loading'; name: string }
   | { kind: 'error'; name: string; error: string; studyId?: string }
@@ -273,7 +274,9 @@ function StudyProve({ r }: { r: StudyResult }) {
           <ul className="insp-list">
             {r.method.assumptions.map((a, i) => (
               <li key={i}>
-                <span className={a.ok ? 'ok' : 'warn'}>{a.ok ? '✓ established' : '! not established'}</span> <strong>{a.name}</strong>
+                <span className={a.ok ? 'ok' : 'warn'}>{a.ok ? '✓ established' : '! not established'}</span> <strong>
+                  <Terms text={a.name} />
+                </strong>
                 <div className="muted">{a.detail}</div>
               </li>
             ))}

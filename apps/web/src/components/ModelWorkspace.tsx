@@ -28,6 +28,7 @@ import { CoefficientPlot, LagCard, MacroAnswerCard, MacroSeries, modelBreak } fr
 import { ReproKey } from './ReproKey';
 import type { RegimeFit } from './Companions';
 
+import { Term, Terms } from './Term';
 /** The API's evidence note: how far the result is from changing its answer. */
 export interface EvidenceNote {
   text: string;
@@ -430,12 +431,12 @@ export function noteText(note: EvidenceNote, checkShown: boolean): string {
     .join(' ');
 }
 
-export function Stats({ rows }: { rows: [string, ReactNode, string?][] }) {
+export function Stats({ rows }: { rows: [ReactNode, ReactNode, string?][] }) {
   return (
     <dl className="mw-stats">
-      {rows.map(([k, v, tip]) => (
-        <div key={k} className="mw-stat">
-          <dt>{k}</dt>
+      {rows.map(([k, v, tip], i) => (
+        <div key={i} className="mw-stat">
+          <dt>{typeof k === 'string' ? <Terms text={k} /> : k}</dt>
           <dd title={tip}>{v}</dd>
         </div>
       ))}
@@ -505,15 +506,18 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
           {c ? (
             <>
               <p className="mw-key">
-                <span className="mw-key-k">β</span> {signed(c.estimate, 2)}
+                <span className="mw-key-k">
+                  <Term k="beta">β</Term>
+                </span>{' '}
+                {signed(c.estimate, 2)}
               </p>
               <p className="mw-key-ci">95% interval {ci(c.ciLow, c.ciHigh)}</p>
               <Stats
                 rows={[
-                  ['SE', fmtNum(c.se, 3), 'standard error'],
-                  ['p', fmtP(c.p)],
-                  ['q', <>{q != null ? fmtQ(q) : '—'}</>, tests != null ? `p corrected for the ${tests} tests in this workspace` : undefined],
-                  ['placebo p', plc.text, plc.tip ?? `real fit ${fmtNum(p.placebo.observed, 2)} against ${p.placebo.shuffled.length} shifted timings`],
+                  [<Term key="se" k="se">SE</Term>, fmtNum(c.se, 3), 'standard error'],
+                  [<Term key="p" k="p">p</Term>, fmtP(c.p)],
+                  [<Term key="q" k="q">q</Term>, <>{q != null ? fmtQ(q) : '—'}</>, tests != null ? `p corrected for the ${tests} tests in this workspace` : undefined],
+                  [<Term key="placebo" k="placebo">placebo p</Term>, plc.text, plc.tip ?? `real fit ${fmtNum(p.placebo.observed, 2)} against ${p.placebo.shuffled.length} shifted timings`],
                 ]}
               />
             </>
@@ -553,7 +557,10 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
                     , {fmtNum(w.beta, 2)} without {formatDay(w.date, false)}
                   </span>
                 ))}
-                {infl.robust && <span title={infl.robust.methodName}> (robust fit {fmtNum(infl.robust.beta, 2)})</span>}
+                {infl.robust && <span title={infl.robust.methodName}>
+                    {' '}
+                    (<Term k="huber">robust fit</Term> {fmtNum(infl.robust.beta, 2)})
+                  </span>}
               </span>
             </p>
           )}
@@ -774,7 +781,7 @@ function Scatter({ p, xKey, xName, ux, uy, brk, influential = [], fullRange = fa
         </span>
         {influential.length > 0 && (
           <span>
-            <i className="mw-dot mw-dot-infl" /> influential
+            <i className="mw-dot mw-dot-infl" /> <Term k="cooks">influential</Term>
           </span>
         )}
         <span>
@@ -952,7 +959,9 @@ function WeekDrawer({ row, p, result, u, brk, unitWord, onClose }: { row: ModelR
               <td>{row.stdResid != null ? `${signed(row.stdResid, 2)}σ` : '—'}</td>
             </tr>
             <tr>
-              <th>Rolling β</th>
+              <th>
+                Rolling <Term k="beta">β</Term>
+              </th>
               <td>{row.rollingBeta != null ? `${signed(row.rollingBeta, 2)} [${signed(row.rollingLow, 2)}, ${signed(row.rollingHigh, 2)}]` : 'not yet: needs a full window'}</td>
             </tr>
             {row.regime && (
@@ -1044,8 +1053,12 @@ function Experiments({ workspaceId, studyName, instrumentName: inst }: { workspa
             <th>Time</th>
             <th>Study</th>
             <th>Parameters</th>
-            <th className="n">Raw p</th>
-            <th className="n">Workspace q</th>
+            <th className="n">
+              <Term k="p">Raw p</Term>
+            </th>
+            <th className="n">
+              <Term k="q">Workspace q</Term>
+            </th>
             <th>Verdict</th>
           </tr>
         </thead>

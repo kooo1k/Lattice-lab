@@ -36,6 +36,7 @@ import { useReportProvenance } from './ProvenanceProvider';
 import { ReproKey } from './ReproKey';
 import { State } from './State';
 
+import { Term, Terms } from './Term';
 type Run = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
 
 function useRun(req: ReturnType<typeof backtestRequest> | null, seq: number): Run {
@@ -213,7 +214,9 @@ function Refused({ error, onRetry }: { error: string; onRetry: () => void }) {
 function Cell({ k, children }: { k: string; children: ReactNode }) {
   return (
     <div className="mw-cell">
-      <span className="mw-k">{k}</span>
+      <span className="mw-k">
+        <Terms text={k} />
+      </span>
       {children}
     </div>
   );
@@ -288,7 +291,7 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
               <span className="mw-mid">{(mc.lossProbability * 100).toFixed(1)}%</span>
               <span className="mw-sub">
                 {mc.lossProbabilityCi ? `95% interval ${(mc.lossProbabilityCi[0] * 100).toFixed(1)}–${(mc.lossProbabilityCi[1] * 100).toFixed(1)}% · ` : ''}
-                {mc.paths.toLocaleString('en-US')} resampled paths
+                {mc.paths.toLocaleString('en-US')} <Term k="monteCarlo">resampled paths</Term>
               </span>
             </>
           ) : (
@@ -319,7 +322,9 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
         </div>
         <EquityChart points={data.equity} mc={mc} />
         <div className="mw-card-head">
-          <h2>Drawdown</h2>
+          <h2>
+            <Term k="drawdown">Drawdown</Term>
+          </h2>
           <span className="dim">from the running peak</span>
         </div>
         <DrawdownChart points={data.equity} />
@@ -328,7 +333,9 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
       <div className="bt-pair">
         <section className="card" aria-label="Maximum drawdown across resampled paths">
           <div className="mw-card-head">
-            <h2>Maximum drawdown</h2>
+            <h2>
+              Maximum <Term k="drawdown">drawdown</Term>
+            </h2>
             <span className="dim">{mc ? `across ${mc.maxDrawdownPct.samples.length.toLocaleString('en-US')} resampled paths` : 'not returned'}</span>
           </div>
           {mc ? <Histogram values={mc.maxDrawdownPct.samples} unit="%" marker={{ value: mc.maxDrawdownPct.median, label: `median ${mc.maxDrawdownPct.median.toFixed(1)}%` }} xLabel="largest fall from a peak, %" tone="neg" /> : <p className="dim bt-pad">The API returned no resampled paths.</p>}
@@ -735,8 +742,12 @@ function PoolCosts({ pool, label }: { pool: string; label: string }) {
           <thead>
             <tr>
               <th>Method</th>
-              <th className="n">Pool fee</th>
-              <th className="n">Price impact</th>
+              <th className="n">
+                <Term k="poolFee">Pool fee</Term>
+              </th>
+              <th className="n">
+                Price impact <span className="dim">(<Term k="impactBound">bound</Term>)</span>
+              </th>
               <th>Cost per leg</th>
               <th>Note</th>
             </tr>

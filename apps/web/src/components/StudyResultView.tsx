@@ -13,6 +13,7 @@ import { LensPlot } from './LensPlot';
 import { isLens, isOverlay, isPane, isTest } from '@/lib/registry';
 import { formatDay } from '@/lib/time';
 
+import { Terms } from './Term';
 const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
   ssr: false,
   loading: () => <div className="chart-loading">Loading chart…</div>,
@@ -33,7 +34,10 @@ export function StatList({ stats, provenance }: { stats: Stat[]; provenance?: Pr
         const p = statParts(s);
         return (
           <li key={s.name} title={title}>
-            <span className="muted">{p.name}</span> <span>{p.value}</span>
+            <span className="muted">
+              <Terms text={p.name} />
+            </span>{' '}
+            <span>{p.value}</span>
             {p.ci && <span className="muted"> {p.ci}</span>}
             {p.p && <span className="muted"> · p {p.p}</span>}
             {p.q && <span className="muted"> · q {p.q}</span>}
