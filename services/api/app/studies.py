@@ -50,6 +50,7 @@ from app.provider import ApiError, DataProvider, parse_query_timestamp
 from app.model_inputs import build_model_context
 from app.backtest_inputs import build_backtest_context
 from app.compass_inputs import build_compass_context, normalize_compass
+from app.event_inputs import build_event_context
 from app.pool_inputs import POOL_STUDIES, MissingActiveTicks, build_pool_context
 from app.ledger import digest, input_hash, request_params
 from app.security import validate_date_range_bounds, validate_trade_size_usd
@@ -666,6 +667,9 @@ class StudyEvaluator:
 
         if model.definition.id == "signal_backtest":
             return build_backtest_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
+
+        if model.definition.id == "event_study":
+            return build_event_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
 
         if model.definition.id in _WEEKEND_HOURLY_STUDY_IDS:
             asset = str(

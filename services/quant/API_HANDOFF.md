@@ -345,3 +345,10 @@ all requested `params.series` members before calling the same quant job.
   Read `payload.data.pairs[].states` for estimates, 95% intervals and sample counts. Each
   `stressedMinusCalm` has the difference, interval, p-value and BH q-value across the supplied
   pairs. Estimates need 10 observations per state. Unavailable estimates or contrasts are null.
+## Macro release event study
+
+Run `event_study` with `asset`, `window` (`auto`, `hourly` or `daily`), and comma-separated
+`types` (`cpi,fomc,payrolls`). Auto selects hourly data when there are at least eight complete
+windows of one type. Read `payload.data.events` for the abnormal and cumulative returns,
+pointwise intervals and the BH-adjusted terminal cumulative tests. A type with fewer than eight
+events has a reason and no estimate. The API returns a structured refusal when no type qualifies.

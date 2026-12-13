@@ -110,3 +110,24 @@ def test_events_filtering_and_snapshot_replay(tmp_path, monkeypatch):
     assert snap_resp.json()["counts"]["cpi"] >= 36
     assert snap_resp.json()["counts"]["payrolls"] >= 36
     assert snap_resp.json()["counts"]["fomc"] >= 24
+
+
+def test_event_study_uses_recorded_calendar_and_only_records_explicitly(monkeypatch):
+    monkeypatch.setenv("LATTICE_FIXTURES", "1")
+    monkeypatch.delenv("LATTICE_SNAPSHOT", raising=False)
+    client = TestClient(app)
+    body = {"studyId": "event_study", "workspaceId": "qe22",
+            "range": {"from": "2025-06-10", "to": "2026-12-11"}}
+    for asset, resolution in (("btc", "daily"), ("nvdax", "hourly")):
+        response = client.post("/studies/run", json={**body, "params": {"asset": asset}})
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["params"]["window"] == resolution
+        assert {"coingecko", "fred"} <= {item["source"] for item in result["provenance"]}
+        assert result["payload"]["data"]["evidenceNote"]
+    assert client.get("/ledger", params={"workspaceId": "qe22"}).json()["testCount"] == 0
+    recorded = client.post("/studies/run", json={**body, "record": True})
+    assert recorded.status_code == 200, recorded.text
+    assert client.get("/ledger", params={"workspaceId": "qe22"}).json()["testCount"] == 1
+    missing = client.post("/studies/run", json={**body, "params": {"asset": "btc", "window": "hourly"}})
+    assert missing.status_code == 200 and missing.json()["refusal"]["observationCount"] == 0
