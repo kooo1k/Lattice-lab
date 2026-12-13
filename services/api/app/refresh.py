@@ -97,9 +97,12 @@ def refresh_demo_cache(
         as_of = provider.as_of().astimezone(UTC)
         end_of_day = as_of.replace(hour=23, minute=59, second=59, microsecond=0)
 
-        # 1. Core demo series: NVDAx hourly, BTC/SOL hourly, US10Y_real, reserves
+        # 1. Core demo series: xStocks hourly (NVDAx, TSLAx, AAPLx, SPYx), BTC/SOL hourly, US10Y_real, reserves
         core_targets = [
             ("nvdax", "price", "1h", as_of - timedelta(days=100), as_of, False, "NVDAx hourly"),
+            ("tslax", "price", "1h", as_of - timedelta(days=100), as_of, False, "TSLAx hourly"),
+            ("aaplx", "price", "1h", as_of - timedelta(days=100), as_of, False, "AAPLx hourly"),
+            ("spyx", "price", "1h", as_of - timedelta(days=100), as_of, False, "SPYx hourly"),
             ("btc", "price", "1h", as_of - timedelta(days=30), as_of, False, "BTC hourly"),
             ("sol", "price", "1h", as_of - timedelta(days=30), as_of, False, "SOL hourly"),
             ("us10y_real", "yield", "1d", as_of - timedelta(days=780), as_of, True, "US 10Y real"),

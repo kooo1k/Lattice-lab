@@ -57,9 +57,11 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
             )
             if not series.points:
                 raise ValueError(f"No daily observations captured for {instrument.id}")
-        # Capture full hourly history from xStocks launch (plus recent 100d RWA chart for NVDAx).
+        # Capture full hourly history from xStocks launch (plus recent 100d RWA chart) for all weekend-study xStocks.
         # Existing recorded BTC and SOL cassettes contain daily observations only.
-        for asset in ("nvdax",) if recorded else ("nvdax", "btc", "sol"):
+        weekend_xstocks = ("nvdax", "tslax", "aaplx", "spyx")
+        hourly_assets = weekend_xstocks if recorded else (*weekend_xstocks, "btc", "sol")
+        for asset in hourly_assets:
             series = provider.load_or_fetch_series(
                 asset,
                 field="price",
@@ -70,15 +72,16 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
             )
             if not series.points:
                 raise ValueError(f"No hourly observations captured for {asset}")
-        # Also capture the 100-day /rwas/nvidia/market_chart feed for short-window replay.
-        provider.load_or_fetch_series(
-            "nvdax",
-            field="price",
-            freq="1h",
-            start=captured - timedelta(days=100),
-            end=captured,
-            observed_only=True,
-        )
+        # Also capture the 100-day /rwas/{id}/market_chart feed for short-window replay.
+        for asset in weekend_xstocks:
+            provider.load_or_fetch_series(
+                asset,
+                field="price",
+                freq="1h",
+                start=captured - timedelta(days=100),
+                end=captured,
+                observed_only=True,
+            )
         for preset in (None, "rwa_stock"):
             for exclude_honeypots in (True, False):
                 for min_liq in (0, 10_000):
