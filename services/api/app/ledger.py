@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from functools import lru_cache
 import hashlib
+from html import escape as html_escape
 import json
 from math import isfinite
 from pathlib import Path
@@ -23,6 +24,26 @@ from app.provider import ApiError, PROJECT_ROOT
 router = APIRouter()
 LEDGER_DB = PROJECT_ROOT / "data" / "research-ledger.sqlite3"
 DEFAULT_WORKSPACE = "default"
+MAX_HYPOTHESIS_CHARS = 500
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def sanitize_hypothesis(value: object = None) -> str | None:
+    """Validate and HTML-escape an optional plain-text hypothesis note (max 500 chars)."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ApiError(400, "invalid_params", "Field 'hypothesis' must be a plain-text string")
+    cleaned = _CONTROL_CHARS.sub("", value).replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > MAX_HYPOTHESIS_CHARS:
+        raise ApiError(
+            400,
+            "invalid_params",
+            f"Field 'hypothesis' must be at most {MAX_HYPOTHESIS_CHARS} characters",
+        )
+    return html_escape(cleaned, quote=True)
 
 
 def workspace_id(value: object = None) -> str:
@@ -84,7 +105,7 @@ def _connect() -> sqlite3.Connection:
             id INTEGER PRIMARY KEY, workspace TEXT NOT NULL, study TEXT NOT NULL,
             parameters TEXT NOT NULL, variant TEXT NOT NULL, trial TEXT NOT NULL,
             data_hash TEXT NOT NULL, version TEXT NOT NULL, timestamp TEXT NOT NULL,
-            primary_stat TEXT, p REAL, q REAL, verdict TEXT
+            primary_stat TEXT, p REAL, q REAL, verdict TEXT, hypothesis TEXT, latest_hypothesis TEXT
         );
         CREATE INDEX IF NOT EXISTS runs_workspace ON runs (workspace, id);
         CREATE INDEX IF NOT EXISTS runs_trial ON runs (workspace, trial, id);
@@ -94,6 +115,15 @@ def _connect() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS run_replays (run_id INTEGER PRIMARY KEY, count INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS replay_keys (key TEXT PRIMARY KEY, run_id INTEGER NOT NULL);
     """)
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(runs)")}
+    if not {"hypothesis", "latest_hypothesis"} <= cols:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            cols = {row["name"] for row in conn.execute("PRAGMA table_info(runs)")}
+            if "hypothesis" not in cols:
+                conn.execute("ALTER TABLE runs ADD COLUMN hypothesis TEXT")
+            if "latest_hypothesis" not in cols:
+                conn.execute("ALTER TABLE runs ADD COLUMN latest_hypothesis TEXT")
     return conn
 
 
@@ -117,7 +147,12 @@ def _count_replay(conn: sqlite3.Connection, run_id: int) -> None:
                     ON CONFLICT(run_id) DO UPDATE SET count = count + 1""", (run_id,))
 
 
-def record_results(workspace: str, runs: list[tuple[StudyResult, dict | None]]) -> None:
+def record_results(
+    workspace: str,
+    runs: list[tuple[StudyResult, dict | None]],
+    *,
+    hypothesis: str | None = None,
+) -> None:
     """Record each distinct test and count subsequent executions as re-runs."""
     if not runs:
         return
@@ -140,16 +175,18 @@ def record_results(workspace: str, runs: list[tuple[StudyResult, dict | None]]) 
                                        ORDER BY id DESC LIMIT 1""", (workspace, variant, data_hash)).fetchone()
             if existing is None:
                 written = conn.execute("""
-                    INSERT INTO runs (workspace,study,parameters,variant,trial,data_hash,version,timestamp,primary_stat,p,q,verdict)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                    INSERT INTO runs (workspace,study,parameters,variant,trial,data_hash,version,timestamp,
+                                      primary_stat,p,q,verdict,hypothesis)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, (workspace, result.study_id, canonical(params), variant, trial, data_hash, version,
-                      datetime.now(UTC).isoformat(), *stats))
+                      datetime.now(UTC).isoformat(), *stats, hypothesis))
                 run_id = written.lastrowid
             else:
                 run_id = existing["id"]
                 _count_replay(conn, run_id)
-                conn.execute("""UPDATE runs SET trial=?, version=?, primary_stat=?, p=?, q=?, verdict=? WHERE id=?""",
-                             (trial, version, *stats, run_id))
+                conn.execute("""UPDATE runs SET trial=?, version=?, primary_stat=?, p=?, q=?, verdict=?,
+                                    latest_hypothesis=COALESCE(?, latest_hypothesis) WHERE id=?""",
+                             (trial, version, *stats, hypothesis, run_id))
             trials.append((run_id, trial, (variant, data_hash)))
             result.params.update(dataHash=data_hash, codeVersion=version, workspaceId=workspace)
         family = _family(conn, workspace)
@@ -190,12 +227,15 @@ def list_runs(workspaceId: str | None = None, limit: int = Query(100, ge=1, le=1
         conn.execute("BEGIN")
         family = _family(conn, workspace)
         rows = conn.execute("""WITH tests AS (
-                                SELECT MAX(runs.id) AS id, COUNT(*) - 1 + SUM(COALESCE(run_replays.count, 0)) AS rerun_count
+                                SELECT MAX(runs.id) AS id, MIN(runs.id) AS original_id,
+                                       COUNT(*) - 1 + SUM(COALESCE(run_replays.count, 0)) AS rerun_count
                                 FROM runs LEFT JOIN run_replays ON run_replays.run_id = runs.id
                                 WHERE workspace=? GROUP BY variant, data_hash
                             )
-                            SELECT runs.*, run_results.key AS result_key, tests.rerun_count FROM tests
+                            SELECT runs.*, run_results.key AS result_key, tests.rerun_count,
+                                   original.hypothesis AS original_hypothesis FROM tests
                             JOIN runs ON runs.id = tests.id
+                            JOIN runs AS original ON original.id = tests.original_id
                             LEFT JOIN run_results ON run_results.run_id = tests.id
                             WHERE (? IS NULL OR tests.id < ?) ORDER BY tests.id DESC LIMIT ?""",
                             (workspace, before, before, limit)).fetchall()
@@ -204,7 +244,8 @@ def list_runs(workspaceId: str | None = None, limit: int = Query(100, ge=1, le=1
          "dataHash": row["data_hash"], "codeVersion": row["version"], "timestamp": row["timestamp"],
          "statistic": row["primary_stat"], "p": row["p"], "q": row["q"], "verdict": row["verdict"],
          "workspaceQ": family.get((row["variant"], row["data_hash"])), "reproducibilityKey": row["result_key"],
-         "rerunCount": row["rerun_count"]} for row in rows]}
+         "rerunCount": row["rerun_count"], "originalHypothesis": row["original_hypothesis"],
+         "hypothesis": row["latest_hypothesis"] or row["hypothesis"] or row["original_hypothesis"]} for row in rows]}
 
 
 class RerunRequest(BaseModel):

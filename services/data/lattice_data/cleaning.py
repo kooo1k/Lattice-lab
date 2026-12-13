@@ -44,6 +44,10 @@ class CleaningConfig:
     cap_outliers: bool = True
     outlier_window: int = 30
     outlier_mad_z: float = 5.0
+    drop_reversing_spikes: bool = True
+    spike_jump_pct: float = 0.10
+    spike_revert_pct: float = 0.08
+    spike_neighbor_tol_pct: float = 0.03
 
 
 def _parse_iso_utc(ts: str) -> datetime:
@@ -172,6 +176,50 @@ def clean_series(
                     detail=(
                         f"Removed {stale_dropped} stale price observations on {symbol} "
                         f"(>{cfg.max_stale_run} consecutive identical prints during inactive trading)."
+                    ),
+                )
+            )
+
+    # 2b. Isolated single-bar reversing bad-tick filter on intraday (1h) price feeds
+    # (catches >=10% jump that immediately reverts >=8% back within 3% of the prior bar,
+    # without touching sustained rallies/selloffs or creating gaps on daily series).
+    if (
+        cfg.drop_reversing_spikes
+        and series.field == "price"
+        and series.freq == "1h"
+        and len(ordered) >= 3
+    ):
+        kept_ticks: list[tuple[datetime, float]] = [ordered[0]]
+        dropped_ts: list[str] = []
+        for idx in range(1, len(ordered) - 1):
+            p_prev = ordered[idx - 1][1]
+            dt_curr, p_curr = ordered[idx]
+            p_next = ordered[idx + 1][1]
+            if p_prev > 0.0 and p_curr > 0.0 and p_next > 0.0:
+                r_in = (p_curr / p_prev) - 1.0
+                r_out = (p_next / p_curr) - 1.0
+                r_net = abs((p_next / p_prev) - 1.0)
+                if (
+                    abs(r_in) >= cfg.spike_jump_pct
+                    and abs(r_out) >= cfg.spike_revert_pct
+                    and (r_in * r_out < 0.0)
+                    and r_net <= cfg.spike_neighbor_tol_pct
+                ):
+                    dropped_ts.append(format_iso_utc(dt_curr))
+                    continue
+            kept_ticks.append((dt_curr, p_curr))
+        kept_ticks.append(ordered[-1])
+        if dropped_ts:
+            ordered = kept_ticks
+            sample_ts = ", ".join(dropped_ts[:3])
+            steps.append(
+                CleaningStep(
+                    kind="outlier_cap",
+                    count=len(dropped_ts),
+                    detail=(
+                        f"Removed {len(dropped_ts)} isolated single-bar reversing bad tick(s) on "
+                        f"{symbol} (>={int(cfg.spike_jump_pct * 100)}% jump reverting "
+                        f">={int(cfg.spike_revert_pct * 100)}% on next bar: {sample_ts})."
                     ),
                 )
             )

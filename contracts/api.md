@@ -142,3 +142,8 @@ If the fee is unknown the backtest returns 422 without a costed result.
 ## Copy as Python (QE-31)
 
 `GET /studies/code/{reproducibilityKey}` (optional `?format=text` for `text/x-python`) returns `{reproducibilityKey, studyId, filename, language, code}` containing a self-contained Python script that reproduces the archived ledger run from public CoinGecko and FRED APIs using the user's own environment variables (`COINGECKO_API_KEY`, `FRED_API_KEY`), with expected output values embedded as comments and zero embedded keys or Lattice data. Returns `404 unknown_reproducibility_key` when no archived run matches.
+
+
+## Study hypothesis notes
+
+`POST /studies/run` (and `POST /studies/run-batch`) accept an optional top-level `"hypothesis"` plain-text field (maximum 500 characters; control characters stripped and HTML special characters escaped; oversized or non-string values return `400 invalid_params`). The note is stored with the run in the research ledger and returned on each entry of `GET /ledger` as `runs[].hypothesis` (`string | null`).

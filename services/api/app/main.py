@@ -25,7 +25,7 @@ from app.provider import ApiError, get_provider, is_fixture_mode, is_snapshot_mo
 from app.auth import router as auth_router
 from app.demo import demo_requests, warm_demo
 from app.hypotheses import router as hypotheses_router
-from app.ledger import record_results, router as ledger_router, workspace_id
+from app.ledger import record_results, router as ledger_router, sanitize_hypothesis, workspace_id
 from app.refresh import refresh_interval_seconds, run_refresh_loop, should_enable_refresh
 from app.reproduce_python import generate_reproduction_script
 from app.security import (
@@ -267,8 +267,9 @@ def default_demo_studies():
 @app.post("/studies/run")
 def run_study(body: dict[str, Any]):
     workspace = workspace_id(body.get("workspaceId"))
+    hypothesis = sanitize_hypothesis(body.get("hypothesis"))
     result = _evaluate_study_item(body)
-    record_results(workspace, [(result, body.get("params"))])
+    record_results(workspace, [(result, body.get("params"))], hypothesis=hypothesis)
     return result.model_dump(by_alias=True, mode="json")
 
 
@@ -278,12 +279,13 @@ def run_batch(body: dict[str, Any]):
     if not isinstance(raw_items, list):
         raise ApiError(400, "invalid_params", "Field 'items' must be a list")
     workspace = workspace_id(body.get("workspaceId"))
+    hypothesis = sanitize_hypothesis(body.get("hypothesis"))
     runs = []
     try:
         for item in raw_items:
             runs.append((_evaluate_study_item(item), item.get("params")))
     finally:
-        record_results(workspace, runs)
+        record_results(workspace, runs, hypothesis=hypothesis)
     return [result.model_dump(by_alias=True, mode="json") for result, _ in runs]
 
 
