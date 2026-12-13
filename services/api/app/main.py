@@ -27,6 +27,17 @@ from app.demo import demo_requests, warm_demo
 from app.hypotheses import router as hypotheses_router
 from app.ledger import record_results, router as ledger_router, workspace_id
 from app.refresh import refresh_interval_seconds, run_refresh_loop, should_enable_refresh
+from app.security import (
+    RATE_LIMITER,
+    client_ip,
+    error_response,
+    max_body_bytes,
+    new_request_id,
+    parse_allowed_origins,
+    rate_limit_enabled,
+    rate_limit_rule_for,
+    redact_sensitive,
+)
 from app.source_calls import source_feed
 from app.studies import catalogue_definitions, get_study_evaluator
 
@@ -63,10 +74,21 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Lattice API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-Lattice-Data-Mode", "X-Lattice-Snapshot-At"],
+    allow_origins=parse_allowed_origins(),
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=[
+        "Content-Type",
+        "Authorization",
+        "X-Request-Id",
+        "X-Accept-Action-Version",
+        "X-Accept-Blockchain-Ids",
+    ],
+    expose_headers=[
+        "X-Lattice-Data-Mode",
+        "X-Lattice-Snapshot-At",
+        "X-Request-Id",
+        "Retry-After",
+    ],
 )
 app.include_router(__import__("app.actions", fromlist=["actions_router"]).actions_router(app))
 app.include_router(auth_router)
@@ -75,24 +97,96 @@ app.include_router(ledger_router)
 
 
 @app.exception_handler(ApiError)
-def handle_api_error(_: Request, exc: ApiError) -> JSONResponse:
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"error": {"code": exc.code, "message": exc.message}},
+def handle_api_error(request: Request, exc: ApiError) -> JSONResponse:
+    req_id = new_request_id(request)
+    return error_response(exc.status_code, exc.code, exc.message, request_id=req_id)
+
+
+@app.exception_handler(Exception)
+def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    req_id = new_request_id(request)
+    logging.getLogger(__name__).error(
+        "Unhandled API error request_id=%s path=%s type=%s detail=%s",
+        req_id,
+        request.url.path,
+        type(exc).__name__,
+        redact_sensitive(str(exc)),
+    )
+    return error_response(
+        500,
+        "internal_error",
+        "An unexpected error occurred.",
+        request_id=req_id,
     )
 
 
 @app.middleware("http")
-async def label_snapshot(request: Request, call_next):
-    if not is_snapshot_mode():
-        return await call_next(request)
-    try:
-        tags = get_provider().snapshot_tags()
-    except ApiError as exc:
-        return handle_api_error(request, exc)
+async def security_and_snapshot_middleware(request: Request, call_next):
+    req_id = new_request_id(request)
+    request.state.request_id = req_id
+
+    # 1. Request body size limit on all POST routes
+    if request.method == "POST":
+        limit = max_body_bytes()
+        content_len = (request.headers.get("content-length") or "").strip()
+        if content_len:
+            try:
+                if int(content_len) > limit:
+                    return error_response(
+                        413,
+                        "payload_too_large",
+                        f"Request body exceeds maximum allowed size of {limit} bytes.",
+                        request_id=req_id,
+                    )
+            except ValueError:
+                return error_response(
+                    400,
+                    "invalid_request",
+                    "Invalid Content-Length header.",
+                    request_id=req_id,
+                )
+        body_chunks: list[bytes] = []
+        total_bytes = 0
+        async for chunk in request.stream():
+            total_bytes += len(chunk)
+            if total_bytes > limit:
+                return error_response(
+                    413,
+                    "payload_too_large",
+                    f"Request body exceeds maximum allowed size of {limit} bytes.",
+                    request_id=req_id,
+                )
+            body_chunks.append(chunk)
+        request._body = b"".join(body_chunks)
+
+    # 2. In-memory per-IP rate limiting on protected POST routes
+    if rate_limit_enabled():
+        rule = rate_limit_rule_for(request.method, request.url.path)
+        if rule is not None:
+            bucket, cap, window = rule
+            retry_after = RATE_LIMITER.check(bucket, client_ip(request), limit=cap, window_seconds=window)
+            if retry_after is not None:
+                return error_response(
+                    429,
+                    "rate_limited",
+                    "Too many requests. Please retry later.",
+                    request_id=req_id,
+                    headers={"Retry-After": str(retry_after)},
+                )
+
+    # 3. Snapshot mode headers (when enabled)
+    tags: dict[str, str] | None = None
+    if is_snapshot_mode():
+        try:
+            tags = get_provider().snapshot_tags()
+        except ApiError as exc:
+            return handle_api_error(request, exc)
+
     response = await call_next(request)
-    response.headers["X-Lattice-Data-Mode"] = tags["dataMode"]
-    response.headers["X-Lattice-Snapshot-At"] = tags["snapshotAt"]
+    response.headers["X-Request-Id"] = req_id
+    if tags:
+        response.headers["X-Lattice-Data-Mode"] = tags["dataMode"]
+        response.headers["X-Lattice-Snapshot-At"] = tags["snapshotAt"]
     return response
 
 
@@ -238,6 +332,20 @@ def onchain_screen(
                                         "maxTop10Pct": max_t10, "excludeHoneypots": exclude_honeypots,
                                         "quoteTokenPreset": preset})])
     return result.model_dump(by_alias=True, mode="json")
+
+
+@app.get("/derivatives/snapshot")
+def derivatives_snapshot(
+    top_venues: int | None = Query(default=None, ge=0, le=50, alias="topVenues"),
+):
+    """Point-in-time perpetual derivatives snapshot (BTC, ETH, SOL) from CoinGecko /derivatives."""
+    with source_feed("workstation", "Derivatives snapshot"):
+        provider = get_provider()
+        payload = provider.get_derivatives_snapshot(top_venues=top_venues)
+    tags = provider.snapshot_tags()
+    if tags:
+        payload.update(tags)
+    return payload
 
 
 @app.get("/sources")

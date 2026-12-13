@@ -19,8 +19,15 @@ def test_reports_only_reserve_cap_for_unsupported_estimates(monkeypatch, size, i
     assert data["unavailableReason"] == reason
     assert data["rows"][0][3:7] == [None] * 4
     assert (data["smallestTradeUsd"], data["largestTradeUsd"]) == (10, 1000)
-    assert len(result.stats) == 1 and result.stats[0].name == "Full-range reserve scenario cap (%)"
-    assert curve.conservative_rate(size) == pytest.approx(size / (10_000 + size))
+    assert result.stats[-1].name == "Full-range reserve scenario cap (%)"
+    cap = size / (10_000 + size)
+    if reason == "not distinguishable from zero":
+        assert data["boundLabel"] == "at most 40 bp (95%)"
+        assert data["ciUpperBoundBps"] == pytest.approx(40)
+        assert curve.conservative_rate(size) == pytest.approx(min(cap, 0.004))
+    else:
+        assert len(result.stats) == 1 and data["ciUpperBoundBps"] is None
+        assert curve.conservative_rate(size) == pytest.approx(cap)
 
 
 def test_conservative_quote_uses_the_interval_upper_endpoint():

@@ -6,7 +6,7 @@ without touching the network.
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -19,6 +19,89 @@ from lattice_data.wallets import RECORDED_FIXTURE_WALLET, is_valid_solana_addres
 
 FIXTURES_ROOT = Path(__file__).resolve().parents[1] / "fixtures"
 RECORDED_AS_OF = datetime(2026, 12, 11, 14, 31, 0, tzinfo=UTC)
+
+
+def _align_recorded_trades_to_as_of(body: object, as_of: datetime) -> object:
+    """Shift recorded pool trades backward by a constant offset if captured after RECORDED_AS_OF.
+
+    Preserves exact inter-trade intervals, ties, volumes, prices and sides so fixture mode
+    (where market.as_of == RECORDED_AS_OF and sample == True) does not filter out trades
+    recorded on a later day.
+    """
+    if not isinstance(body, dict):
+        return body
+    rows = body.get("data")
+    if not isinstance(rows, list) or not rows:
+        return body
+    parsed: list[tuple[dict[str, object], datetime]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        attrs = row.get("attributes")
+        if not isinstance(attrs, dict):
+            continue
+        raw_ts = attrs.get("block_timestamp")
+        if not isinstance(raw_ts, str):
+            continue
+        try:
+            ts = datetime.fromisoformat(raw_ts.replace("Z", "+00:00")).astimezone(UTC)
+        except ValueError:
+            continue
+        parsed.append((attrs, ts))
+    if not parsed:
+        return body
+    latest = max(ts for _, ts in parsed)
+    if latest <= as_of:
+        return body
+    shift: timedelta = latest - as_of
+    for attrs, ts in parsed:
+        shifted = ts - shift
+        attrs["block_timestamp"] = shifted.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return body
+
+
+def recorded_pool_trade_shift_seconds(
+    pool_address: str,
+    fixtures_dir: Path | None = None,
+) -> int | None:
+    """Return the constant backward shift (in seconds) applied to a recorded pool's trade fixture."""
+    target = (fixtures_dir or FIXTURES_ROOT) / "coingecko" / f"onchain_solana_pool_trades_{pool_address}.json"
+    if not target.is_file():
+        return None
+    body = json.loads(target.read_text(encoding="utf-8"))
+    rows = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(rows, list) or not rows:
+        return None
+    latest: datetime | None = None
+    for row in rows:
+        attrs = row.get("attributes") if isinstance(row, dict) else None
+        raw_ts = attrs.get("block_timestamp") if isinstance(attrs, dict) else None
+        if not isinstance(raw_ts, str):
+            continue
+        try:
+            ts = datetime.fromisoformat(raw_ts.replace("Z", "+00:00")).astimezone(UTC)
+        except ValueError:
+            continue
+        if latest is None or ts > latest:
+            latest = ts
+    if latest is None or latest <= RECORDED_AS_OF:
+        return None
+    return int((latest - RECORDED_AS_OF).total_seconds())
+
+
+def format_shift_offset(seconds: int) -> str:
+    """Format a positive backward shift duration in seconds as e.g. `-1d 01h 54m 44s`."""
+    days, rem = divmod(abs(int(seconds)), 86_400)
+    hours, rem = divmod(rem, 3_600)
+    minutes, secs = divmod(rem, 60)
+    parts: list[str] = []
+    if days:
+        parts.append(f"{days}d")
+    if hours or days:
+        parts.append(f"{hours:02d}h")
+    parts.append(f"{minutes:02d}m")
+    parts.append(f"{secs:02d}s")
+    return "-" + " ".join(parts)
 
 
 def make_recorded_coingecko_transport(
@@ -39,6 +122,11 @@ def make_recorded_coingecko_transport(
                     "current_total_monthly_calls": 12500,
                 },
             )
+
+        if path.endswith("/derivatives"):
+            target = cg_dir / "derivatives_unexpired.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
 
         if path.endswith("/rwas/list"):
             target = cg_dir / "rwas_list.json"
@@ -179,7 +267,8 @@ def make_recorded_coingecko_transport(
                 pool_addr = rest[: -len("/trades")]
                 target = cg_dir / f"onchain_solana_pool_trades_{pool_addr}.json"
                 if target.is_file():
-                    return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+                    body = json.loads(target.read_text(encoding="utf-8"))
+                    return httpx.Response(200, json=_align_recorded_trades_to_as_of(body, RECORDED_AS_OF))
             elif "/" not in rest:
                 target = cg_dir / f"onchain_solana_pool_{rest}.json"
                 if target.is_file():
@@ -282,4 +371,29 @@ def make_recorded_fred_adapter(
         now_fn=lambda: RECORDED_AS_OF,
     )
     return FredAdapter(client, now_fn=lambda: RECORDED_AS_OF)
+
+
+def make_recorded_solana_transport(
+    fixtures_dir: Path | None = None,
+) -> httpx.MockTransport:
+    """Create an httpx.MockTransport backed by services/data/fixtures/solana/."""
+    sol_dir = (fixtures_dir or FIXTURES_ROOT) / "solana"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        try:
+            payload = json.loads(request.content.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return httpx.Response(400, json={"jsonrpc": "2.0", "id": 1, "error": {"code": -32700, "message": "Invalid JSON"}})
+        method = payload.get("method") if isinstance(payload, dict) else None
+        params = payload.get("params") if isinstance(payload, dict) else None
+        req_id = payload.get("id", 1) if isinstance(payload, dict) else 1
+        if method == "getAccountInfo" and isinstance(params, list) and params and isinstance(params[0], str):
+            pubkey = params[0]
+            target = sol_dir / f"account_{pubkey}.json"
+            if target.is_file():
+                return httpx.Response(200, json=json.loads(target.read_text(encoding="utf-8")))
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": req_id, "result": {"context": {"slot": 0}, "value": None}})
+        return httpx.Response(404, json={"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": "Method not recorded"}})
+
+    return httpx.MockTransport(handler)
 

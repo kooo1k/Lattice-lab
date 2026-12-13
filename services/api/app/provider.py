@@ -23,8 +23,11 @@ from lattice_data.recorded_fixtures import (
     RECORDED_AS_OF,
     make_recorded_coingecko_adapter,
     make_recorded_fred_adapter,
+    make_recorded_solana_transport,
 )
+from lattice_data.solana_fees import PoolFeeQuote, SolanaRpcClient, fetch_pool_fee
 from lattice_data.storage import SeriesStore
+from app.security import validate_date_range_bounds
 from app.source_calls import SourceCalls
 
 _VALID_FIELDS: set[str] = set(get_args(FieldName))
@@ -85,11 +88,13 @@ class DataProvider:
         fixture_mode: bool,
         store: SeriesStore | None = None,
         snapshot_at: datetime | None = None,
+        solana_rpc: SolanaRpcClient | None = None,
     ) -> None:
         self._adapters = list(adapters)
         self._fixture_mode = fixture_mode
         self._store = store
         self.snapshot_at = snapshot_at
+        self._solana_rpc = solana_rpc
         self.source_calls = SourceCalls(snapshot_at=snapshot_at)
         self._series_cache_lock = threading.Lock()
         self._series_cache_ttl_seconds = 300.0
@@ -97,6 +102,8 @@ class DataProvider:
             tuple[str, str, str, bool],
             tuple[float, datetime, datetime, Series],
         ] = {}
+        self._pool_fee_cache: dict[str, tuple[float, PoolFeeQuote]] = {}
+        self._derivatives_cache: dict[int | None, tuple[float, dict[str, object]]] = {}
         self._instrument_map: dict[str, tuple[Instrument, Adapter]] = {}
         for adapter in self._adapters:
             if isinstance(adapter, (CoinGeckoAdapter, FredAdapter)):
@@ -292,6 +299,12 @@ class DataProvider:
                 "invalid_params",
                 "Query parameter 'ids' must list at least one instrument id",
             )
+        if len(ids) > 50:
+            raise ApiError(
+                400,
+                "invalid_params",
+                "Query parameter 'ids' cannot request more than 50 instruments at once",
+            )
         if field_raw not in _VALID_FIELDS:
             raise ApiError(
                 400,
@@ -311,12 +324,9 @@ class DataProvider:
         start_dt = parse_query_timestamp(from_raw, is_end=False) or (end_dt - default_lookback)
         start_dt, end_dt = self.snapshot_range(start_dt, end_dt)
 
-        if start_dt > end_dt:
-            raise ApiError(
-                400,
-                "invalid_range",
-                f"Range 'from' ({start_dt.isoformat()}) must be <= 'to' ({end_dt.isoformat()})",
-            )
+        bounds_err = validate_date_range_bounds(start_dt, end_dt, reference_now=self.as_of())
+        if bounds_err is not None:
+            raise ApiError(400, bounds_err[0], bounds_err[1])
 
         if len(ids) == 1:
             return [
@@ -402,6 +412,69 @@ class DataProvider:
                 prov.sample = True
         return portfolio
 
+    def resolve_pool_fee(
+        self,
+        pool_address: str,
+        *,
+        pool_metadata: dict[str, object] | None = None,
+    ) -> PoolFeeQuote:
+        """Resolve a Solana pool's swap fee rate (bps) from metadata or on-chain RPC."""
+        addr = pool_address.strip()
+        if not addr:
+            return PoolFeeQuote(
+                pool_address=addr,
+                fee_bps=None,
+                fee_known=False,
+                reason="Missing Solana pool address.",
+            )
+        now_mono = time.monotonic()
+        with self._series_cache_lock:
+            cached = self._pool_fee_cache.get(addr)
+            if cached is not None and (
+                self._fixture_mode
+                or self.snapshot_at is not None
+                or (now_mono - cached[0]) <= self._series_cache_ttl_seconds
+            ):
+                return cached[1]
+
+        quote = fetch_pool_fee(
+            addr,
+            rpc_client=self._solana_rpc,
+            pool_metadata=pool_metadata,
+            sample=self._fixture_mode,
+            now_fn=self.as_of,
+        )
+        with self._series_cache_lock:
+            self._pool_fee_cache[addr] = (now_mono, quote)
+        return quote
+
+    def get_derivatives_snapshot(self, *, top_venues: int | None = None) -> dict[str, object]:
+        """Return cached point-in-time perpetual derivatives snapshot (BTC, ETH, SOL)."""
+        venues_n = None if top_venues is None else max(0, min(int(top_venues), 50))
+        now_mono = time.monotonic()
+        with self._series_cache_lock:
+            cached = self._derivatives_cache.get(venues_n)
+            if cached is not None and (
+                self._fixture_mode
+                or self.snapshot_at is not None
+                or (now_mono - cached[0]) <= self._series_cache_ttl_seconds
+            ):
+                return dict(cached[1])
+
+        cg = self.coingecko_adapter()
+        try:
+            payload = cg.fetch_derivatives_snapshot(
+                top_venues=venues_n,
+                sample=self._fixture_mode,
+            )
+        except CoinGeckoAPIError as exc:
+            status = 404 if exc.status_code == 404 else 502
+            raise ApiError(status, "upstream_error", str(exc)) from exc
+
+        with self._series_cache_lock:
+            self._derivatives_cache[venues_n] = (now_mono, payload)
+        return dict(payload)
+
 
 _PROVIDERS: dict[bool, DataProvider] = {}
 
@@ -412,12 +485,18 @@ def build_default_provider(*, fixture_mode: bool) -> DataProvider:
             [make_recorded_coingecko_adapter(), make_recorded_fred_adapter()],
             fixture_mode=True,
             store=SeriesStore(prefix="fixture__"),
+            solana_rpc=SolanaRpcClient(
+                rpc_url="https://recorded-fixture.invalid",
+                transport=make_recorded_solana_transport(),
+                now_fn=lambda: RECORDED_AS_OF,
+            ),
         )
     load_dotenv()
     return DataProvider(
         [CoinGeckoAdapter(), FredAdapter()],
         fixture_mode=False,
         store=SeriesStore(),
+        solana_rpc=SolanaRpcClient(),
     )
 
 

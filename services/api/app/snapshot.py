@@ -11,6 +11,7 @@ from lattice_data.adapters.coingecko import CoinGeckoAdapter
 from lattice_data.adapters.fred import FredAdapter
 from lattice_data.coingecko_client import CoinGeckoClient
 from lattice_data.fred_client import FredClient
+from lattice_data.solana_fees import SolanaRpcClient
 
 from app.provider import ApiError, DataProvider, PROJECT_ROOT
 
@@ -28,6 +29,15 @@ def snapshot_path() -> Path:
 
 def request_key(request: httpx.Request) -> str:
     """Use public endpoint selectors without credentials or variable history bounds."""
+    if request.method == "POST":
+        try:
+            body = json.loads(request.content.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            body = None
+        if isinstance(body, dict) and body.get("jsonrpc") == "2.0" and body.get("method") == "getAccountInfo":
+            rpc_params = body.get("params")
+            pubkey = rpc_params[0] if isinstance(rpc_params, list) and rpc_params and isinstance(rpc_params[0], str) else ""
+            return json.dumps(["solana_rpc", "getAccountInfo", pubkey], sort_keys=True)
     params = dict(request.url.params)
     for key in ("api_key", "x_cg_pro_api_key", "x_cg_demo_api_key"):
         params.pop(key, None)
@@ -97,5 +107,10 @@ def open_snapshot(path: Path) -> DataProvider:
 
     cg = CoinGeckoClient(api_key="", transport=httpx.MockTransport(replay), now_fn=clock)
     fred = FredClient(api_key="", transport=httpx.MockTransport(replay), now_fn=clock)
+    solana_rpc = SolanaRpcClient(
+        rpc_url="https://snapshot-replay.invalid",
+        transport=httpx.MockTransport(replay),
+        now_fn=clock,
+    )
     return DataProvider([CoinGeckoAdapter(cg, now_fn=clock), FredAdapter(fred, now_fn=clock)],
-                        fixture_mode=False, snapshot_at=captured)
+                        fixture_mode=False, snapshot_at=captured, solana_rpc=solana_rpc)

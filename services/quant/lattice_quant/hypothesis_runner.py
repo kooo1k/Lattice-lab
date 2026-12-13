@@ -10,13 +10,20 @@ from lattice_contracts.models import (
     Assumption, HypothesisResult, HypothesisSpec, LensPayload, MethodInfo, Range, Series,
     StudyResult, TestPayload,
 )
+from pydantic import Field
+from scipy.stats import norm
 
+from lattice_quant.evidence import check, closest_check, evidence_note
 from lattice_quant.helpers import aligned_frame
 from lattice_quant.hypothesis_battery import BatteryTest, choose_battery, claim_type, weekend_component
 from lattice_quant.registry import ModelContext, get, label_result, verdict_from_q
 from lattice_quant.series_units import change_description, change_unit, percent_log_return, series_change
 from lattice_quant.study_helpers import VERSION
 from lattice_quant.verdicts import adjust_fdr
+
+
+class HypothesisEvidenceResult(HypothesisResult):
+    evidence_note: dict | None = Field(default=None, alias="evidenceNote")
 
 
 def _unavailable(ctx: ModelContext, study_id: str, reason: str) -> StudyResult:
@@ -187,6 +194,38 @@ def run_hypothesis(spec: HypothesisSpec, ctx: ModelContext) -> HypothesisResult:
     integration_checked = kind != "cointegration" or ctx.params.get("integration_orders_checked") is True
     overall, passed = combine_battery(spec, plan, tests, direction_ok=direction_ok,
                                       integration_checked=integration_checked)
+    checks = [check(str(test.params.get("label", "Does the claim hold?")), stat.q, spec.alpha,
+                    minimum=item.role == "stability")
+              for item, test in zip(plan, tests, strict=True) if item.role != "diagnostic"
+              for stat in test.stats[:1] if stat.q is not None]
+    if overall == "unstable":
+        checks = [item for item in checks if item["direction"] == "at_least"]
+    n, effect, se = 0, None, None
+    unit, measure = "outcome units per input unit", "The size of the link"
+    expected_sign = 1 if spec.direction == "same" else -1 if spec.direction == "opposite" else None
+    if source is not None and expected_sign is not None:
+        beta = source.stats[0]
+        n, effect, unit, measure = len(pair_ctx.inputs["x"]), beta.value, "beta", "The direction of the weekend link"
+        lo, hi = beta.ci
+        se = (hi - lo) / (2 * norm.isf(.025))
+    elif source is None and preparation_error is None and kind != "cointegration":
+        frame = pd.DataFrame(pair_ctx.inputs)
+        x, y = frame.x.to_numpy(), frame.y.to_numpy()
+        if kind == "prediction":
+            design = np.column_stack([np.ones_like(x[:-1]), x[:-1], y[:-1]])
+            y = y[1:]
+        else:
+            design = np.column_stack([np.ones(len(x)), x])
+        n = len(y)
+        if n > design.shape[1] and np.linalg.matrix_rank(design) == design.shape[1]:
+            fit = sm.OLS(y, design).fit(cov_type="HAC", cov_kwds={"maxlags": min(3, n - 1), "use_correction": True})
+            effect, se = float(fit.params[-1]), float(fit.bse[-1])
+            units = pair_ctx.series_metadata
+            unit = f"{units.get('y', {}).get('unit', 'outcome units')} per {units.get('x', {}).get('unit', 'input unit')}"
+    if source is not None and expected_sign is None:
+        note = {**source.payload.data["evidenceNote"], "closestCheck": closest_check(checks)}
+    else:
+        note = evidence_note(effect, se, n, unit, measure, checks, expected_sign=expected_sign)
     changes = []
     for item, test in zip(plan, tests, strict=True):
         if not test.stats and item.role != "diagnostic":
@@ -204,5 +243,5 @@ def run_hypothesis(spec: HypothesisSpec, ctx: ModelContext) -> HypothesisResult:
         changes.append("New held-out evidence, loss of the requested direction, or detected instability would change this verdict.")
     digest = hashlib.sha256((spec.model_dump_json(by_alias=True) + json.dumps(
         [test.model_dump(mode="json", by_alias=True) for test in tests], sort_keys=True)).encode()).hexdigest()[:16]
-    return HypothesisResult(id=f"hyp_{digest}", spec=spec, tests=tests, overall=overall,
-                            passed=int(passed), total=len(plan), would_change=changes)
+    return HypothesisEvidenceResult(id=f"hyp_{digest}", spec=spec, tests=tests, overall=overall,
+                                    passed=int(passed), total=len(plan), would_change=changes, evidenceNote=note)

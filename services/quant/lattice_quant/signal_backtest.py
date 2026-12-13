@@ -11,6 +11,7 @@ from statsmodels.stats.proportion import proportion_confint
 
 from lattice_quant.amm import finite
 from lattice_quant.bootstrap import stationary_interval
+from lattice_quant.evidence import check, evidence_note
 from lattice_quant.execution_cost import fit_execution_cost
 from lattice_quant.helpers import positive_integer
 from lattice_quant.registry import Model, ModelContext, register
@@ -84,6 +85,44 @@ def _sharpe(values: np.ndarray) -> float:
     return mean / spread if spread > 0 else 0. if mean == 0 else float("nan")
 
 
+def _return_pct(returns: np.ndarray) -> float:
+    return float(100 * (np.prod(1 + returns) - 1))
+
+
+def _sharpe_ci(returns: np.ndarray, block: int, annual: float) -> tuple[float, float] | None:
+    if returns.std(ddof=1) > 0:
+        try:
+            ci = stationary_interval(returns, _sharpe, block_size=block, reps=399).ci
+            return tuple(float(annual * bound) for bound in ci)
+        except ValueError:
+            pass  # A degenerate resample leaves the interval unavailable.
+    return None
+
+
+def _split_results(forecasts: list[Forecast], trades: list[dict], returns: np.ndarray, break_at: pd.Timestamp,
+                   p: float, annual: float, block: int) -> dict:
+    before = np.array([item.exit < break_at for item in forecasts])
+    before_trades = [trade for trade in trades if pd.Timestamp(trade["exit"]) < break_at]
+    groups = {"before": (returns[before], before_trades),
+              "after": (returns[~before], [trade for trade in trades if pd.Timestamp(trade["exit"]) >= break_at])}
+    sufficient = all(len(part_trades) >= 10 for _, part_trades in groups.values())
+    result = {"date": break_at.isoformat(), "p": p, "sufficient": sufficient,
+              "text": ("Compare the same strategy before and after the break."
+                       if sufficient else "The split is too small to judge.")}
+    for name, (values, part_trades) in groups.items():
+        part = {"observations": len(values), "trades": len(part_trades)}
+        if sufficient:
+            wins = sum(trade["pnlUsd"] > 0 for trade in part_trades)
+            sr = _sharpe(values)
+            part.update(totalReturnPct=_return_pct(values),
+                        totalReturnCi=stationary_interval(values, _return_pct, block_size=block, reps=399).ci,
+                        sharpe=float(annual * sr) if np.isfinite(sr) else None, sharpeCi=_sharpe_ci(values, block, annual),
+                        hitRate=wins / len(part_trades),
+                        hitRateCi=tuple(float(x) for x in proportion_confint(wins, len(part_trades), method="wilson")))
+        result[name] = part
+    return result
+
+
 def weekly_monte_carlo(returns: np.ndarray, dates: Sequence[str], capital: float) -> dict:
     """Bootstrap net weekly strategy returns, including weeks spent in cash."""
     if len(returns) < 3 or len(dates) != len(returns) + 1:
@@ -122,21 +161,57 @@ def deflated_sharpe(sharpe: float, n: int, skewness: float, excess_kurtosis: flo
     return float(norm.cdf((sharpe - hurdle) * np.sqrt((n - 1) / variance)))
 
 
+MIN_HELD_OUT = 30
+MIN_ROUND_TRIPS = 20
+
+
+def _verdict(gross: tuple[float, float], net: tuple[float, float], sharpe: tuple[float, float] | None,
+             *, held_out: int, round_trips: int) -> tuple[str, str | None, str]:
+    if held_out < MIN_HELD_OUT or round_trips < MIN_ROUND_TRIPS:
+        return "conditional", None, f"too few held-out periods for a firm verdict (n = {held_out})"
+    if gross[0] > 0 and net[1] < 0:
+        return "conditional", None, "edge before costs; significantly loses after costs"
+    if net[0] <= 0 <= net[1] or (sharpe is not None and sharpe[0] <= 0 <= sharpe[1]):
+        if gross[0] > 0:
+            return "conditional", None, "edge before costs; not distinguishable from zero after costs"
+        return "not_significant", None, "The results after costs do not show a clear gain or loss."
+    if sharpe is not None and sharpe[0] > 0 and net[0] > 0:
+        return "significant", "positive", "the strategy makes money"
+    if sharpe is not None and sharpe[1] < 0 and net[1] < 0 and gross[1] >= 0:
+        return "significant", "negative", "the strategy loses money"
+    return "not_significant", None, "The results after costs do not show a clear gain or loss."
+
+
 def apply_deflation(result: StudyResult, variants: int) -> None:
     data = result.payload.data
     moments = data["sharpeMoments"]
     probability = deflated_sharpe(**moments, variants=variants) if moments is not None else None
-    data.update(deflatedSharpe=probability, variantCount=variants)
-    result.stats = [stat for stat in result.stats if stat.name != "Deflated Sharpe probability"]
+    data.update(deflatedSharpe=probability, variantCount=variants, deflationApplied=variants > 1 and probability is not None,
+                deflationNote="1 variant tested, no deflation applied" if variants == 1 else None)
+    names = ("Deflated Sharpe probability", "Probabilistic Sharpe probability")
+    result.stats = [stat for stat in result.stats if stat.name not in names]
     if probability is not None:
-        result.stats.append(Stat(name="Deflated Sharpe probability", value=probability, p=1 - probability))
-    adequate = (data["heldOut"] >= 30 and len(data["trades"]) >= 12 and data["sharpeCi"] is not None
-                and probability is not None and data["costCoverage"])
-    supported = adequate and probability >= 0.95 and data["sharpeCi"][0] > 0 and data["sensitivity"][2]["totalReturnPct"] > 0
-    result.verdict = "significant" if supported else "not_significant" if adequate else "conditional"
-    phrase = ("passes the deflated Sharpe and cost checks" if supported else
-              "does not clear the evidence and cost checks" if adequate else "has limited held-out or cost evidence")
-    data["finding"] = f"The strategy returned {data['totalReturnPct']:.2f}% after costs and {phrase}."
+        result.stats.append(Stat(name=names[0 if variants > 1 else 1], value=probability, p=1 - probability))
+    net_ci = data["totalReturnCi"]
+    gross_ci = data["sensitivity"][0]["totalReturnCi"]
+    sharpe_ci = data["sharpeCi"]
+    held_out, round_trips = data["heldOut"], len(data["trades"])
+    result.verdict, data["direction"], data["finding"] = _verdict(
+        gross_ci, net_ci, sharpe_ci, held_out=held_out, round_trips=round_trips)
+    negative = data["direction"] == "negative" or (gross_ci[0] > 0 and net_ci[1] < 0)
+    checks = [check("Return before costs, low end of the range", gross_ci[0], 0, minimum=True,
+                    scale=max(gross_ci[1] - gross_ci[0], 1e-12))] if result.verdict != "significant" else []
+    for label, interval in (("Return after costs", net_ci), ("Return relative to ups and downs", sharpe_ci)):
+        if interval is not None:
+            checks.append(check(f"{label}, {'high' if negative else 'low'} end of the range",
+                                interval[int(negative)], 0, minimum=not negative,
+                                scale=max(interval[1] - interval[0], 1e-12)))
+    if held_out < MIN_HELD_OUT or round_trips < MIN_ROUND_TRIPS:
+        checks = [check("Held-out periods", held_out, MIN_HELD_OUT, minimum=True, scale=MIN_HELD_OUT),
+                  check("Completed round trips", round_trips, MIN_ROUND_TRIPS, minimum=True, scale=MIN_ROUND_TRIPS)]
+    se = ((sharpe_ci[1] - sharpe_ci[0]) / (2 * norm.isf(.025))) if sharpe_ci else None
+    data["evidenceNote"] = evidence_note(data["sharpe"], se, held_out, "annualized Sharpe",
+                                         "Return relative to ups and downs", checks, expected_sign=1)
 
 
 def run(ctx: ModelContext) -> StudyResult:
@@ -179,7 +254,9 @@ def run(ctx: ModelContext) -> StudyResult:
             return fixed_bps / 10_000
     else:
         cost_rate = curve.conservative_rate
-        cost_basis = "Upper end of the 95% cost interval, or the full-range reserve scenario cap when unavailable."
+        cost_basis = ("Exact execution cost from the recorded pool reserves and fee." if curve.slope is None else
+                      "The smaller of the 95% trade-based cost bound and the full-range reserve bound. "
+                      "Outside the recorded trade sizes, use the reserve bound.")
     capital = finite(ctx.params.get("capitalUsd", 10000), "capitalUsd", positive=True)
     fraction = finite(ctx.params.get("positionFraction", 1), "positionFraction", positive=True)
     if fraction > 1:
@@ -189,8 +266,7 @@ def run(ctx: ModelContext) -> StudyResult:
     path, trades, returns, turnover = simulations[1]
     total_return = 100 * (path[-1]["equity"] / capital - 1)
     block_size = 3 if weekly else 5
-    return_ci = stationary_interval(returns, lambda r: 100 * (np.prod(1 + r) - 1),
-                                    block_size=block_size, reps=399).ci
+    return_ci = stationary_interval(returns, _return_pct, block_size=block_size, reps=399).ci
     stats = [Stat(name="Total return after costs (%)", value=total_return, ci=return_ci),
              Stat(name="Maximum drawdown (%)", value=-min(row["drawdownPct"] for row in path)),
              Stat(name="Turnover (times equity)", value=turnover)]
@@ -199,18 +275,16 @@ def run(ctx: ModelContext) -> StudyResult:
     if trades and returns.std(ddof=1) > 0:
         moments = {"sharpe": sharpe, "n": len(returns), "skewness": float(skew(returns)),
                    "excess_kurtosis": float(kurtosis(returns))}
-        try:
-            ci = stationary_interval(returns, _sharpe, block_size=block_size, reps=399).ci
-            sharpe_ci = tuple(float(annual * bound) for bound in ci)
-        except ValueError:
-            pass  # A degenerate resample leaves the interval unavailable.
+        sharpe_ci = _sharpe_ci(returns, block_size, annual)
         stats.append(Stat(name="Annualized Sharpe", value=annual * sharpe, ci=sharpe_ci))
     if trades:
         wins = sum(trade["pnlUsd"] > 0 for trade in trades)
         hit_rate = wins / len(trades)
         hit_ci = tuple(float(x) for x in proportion_confint(wins, len(trades), method="wilson"))
         stats.append(Stat(name="Profitable trade rate", value=hit_rate, ci=hit_ci))
-    sensitivity = [{"costMultiplier": i, "totalReturnPct": 100 * (scenario[0][-1]["equity"] / capital - 1)}
+    sensitivity = [{"costMultiplier": i, "totalReturnPct": 100 * (scenario[0][-1]["equity"] / capital - 1),
+                    "totalReturnCi": return_ci if i == 1 else stationary_interval(
+                        scenario[2], _return_pct, block_size=block_size, reps=399).ci}
                    for i, scenario in enumerate(simulations)]
     cost_coverage = curve is not None and all(curve.unavailable_reason(trade[key]) is None
                         for trade in trades for key in ("notionalUsd", "exitNotionalUsd"))
@@ -240,6 +314,10 @@ def run(ctx: ModelContext) -> StudyResult:
     )
     if weekly:
         result.payload.data["monteCarlo"] = weekly_monte_carlo(returns, [row["date"] for row in path], capital)
+    detected = ctx.params.get("weekendBreak")
+    result.payload.data["breakSplit"] = _split_results(
+        forecasts, trades, returns, pd.Timestamp(detected["date"]), detected["p"], annual, block_size,
+    ) if detected else None
     apply_deflation(result, 1)
     return result
 

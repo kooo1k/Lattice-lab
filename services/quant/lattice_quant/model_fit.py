@@ -13,6 +13,7 @@ from lattice_contracts.models import (
     StudyDef, StudyInput, StudyResult,
 )
 from lattice_quant.helpers import aligned_frame, positive_integer
+from lattice_quant.evidence import check, evidence_note
 from lattice_quant.model_fit_diagnostics import expanding_walk, residual_diagnostics, shift_placebo
 from lattice_quant.regimes import STATES, pre_period_regimes
 from lattice_quant.registry import Model, ModelContext, register, verdict_from_q
@@ -280,6 +281,17 @@ def run(ctx: ModelContext) -> StudyResult:
                   else "the slope and placebo checks give limited evidence")
     metadata = {}
     series_metadata = {**ctx.series_metadata, **term_metadata}
+    coefficient = coefficients[1 + int(np.argmin(slope_q))]
+    effect_unit = (f"{series_metadata.get(str(target.name), {}).get('unit', 'outcome units')} per "
+                   f"{series_metadata.get(coefficient.term, {}).get('unit', 'input unit')}")
+    checks = [check("At least one input has a clear link", min(slope_q), .05),
+              check("The fit beats shifted comparisons", placebo.p, .05)]
+    if stability.p is not None:
+        checks.append(check("The link stays steady over time", stability.p, .05, minimum=True))
+    if n < 30 and stability.passed is not False:
+        checks = [check("Enough observations for the fit", n, 30, minimum=True, scale=30)]
+    metadata["evidenceNote"] = json.dumps(evidence_note(coefficient.estimate, coefficient.se, n, effect_unit,
+                                                        coefficient.label, checks), ensure_ascii=False)
     if series_metadata:
         metadata["seriesMetadata"] = encode_series_metadata(series_metadata)
     regime_method = []
