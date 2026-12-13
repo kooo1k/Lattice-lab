@@ -44,7 +44,8 @@ def test_registry_contract_runtime_and_range(context):
     _fit.cache_clear()
     started = perf_counter()
     actual = get("regime_shading").run(ctx)
-    assert perf_counter() - started < 2
+    # Cold statsmodels fits have taken about four seconds on shared Windows runners.
+    assert perf_counter() - started < 5
     assert StudyResult.model_validate_json(actual.model_dump_json(by_alias=True)) == actual
     assert actual.provenance == context.provenance
     assert actual.stats[0].ci is not None
