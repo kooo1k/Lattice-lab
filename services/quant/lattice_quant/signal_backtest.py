@@ -60,15 +60,16 @@ def _simulate(forecasts: list[Forecast], curve: CostCurve, capital: float, fract
         net = 0.
         if item.predicted > 0 and equity > 0:
             amount = equity * fraction
-            entry_cost = amount * min(1., multiple * curve.quote(amount)[0])
+            entry_cost = amount * min(1., multiple * curve.conservative_rate(amount))
             proceeds = (amount - entry_cost) * (1 + item.actual)
-            exit_cost = proceeds * min(1., multiple * curve.quote(proceeds)[0])
+            exit_cost = proceeds * min(1., multiple * curve.conservative_rate(proceeds))
             net = proceeds - exit_cost - amount
             turnover += (amount + proceeds) / equity
             trades.append({"entry": item.entry.isoformat(), "exit": item.exit.isoformat(),
                            "signalAt": item.known.isoformat(), "trainingThrough": item.train_through.isoformat(),
                            "forecastPct": item.predicted * 100, "grossReturnPct": item.actual * 100,
-                           "notionalUsd": amount, "entryCostUsd": entry_cost, "exitCostUsd": exit_cost, "pnlUsd": net})
+                           "notionalUsd": amount, "exitNotionalUsd": proceeds, "entryCostUsd": entry_cost,
+                           "exitCostUsd": exit_cost, "pnlUsd": net})
         returns.append(net / equity if equity > 0 else 0.)
         equity = max(0., equity + net)
         peak = max(peak, equity)
@@ -157,8 +158,8 @@ def run(ctx: ModelContext) -> StudyResult:
         stats.append(Stat(name="Profitable trade rate", value=hit_rate, ci=hit_ci))
     sensitivity = [{"costMultiplier": i, "totalReturnPct": 100 * (scenario[0][-1]["equity"] / capital - 1)}
                    for i, scenario in enumerate(simulations)]
-    cost_coverage = (curve.slope is None or (curve.slope_ci[0] > 0 and all(
-        trade["notionalUsd"] * max(1., 1 + trade["grossReturnPct"] / 100) <= curve.largest_trade for trade in trades)))
+    cost_coverage = all(curve.unavailable_reason(trade[key]) is None
+                        for trade in trades for key in ("notionalUsd", "exitNotionalUsd"))
     result = StudyResult(
         study_id="signal_backtest", params={"trainSize": train, "capitalUsd": capital, "positionFraction": fraction},
         range=Range(from_=ctx.range_from, to=ctx.range_to), stats=stats, provenance=ctx.provenance,
@@ -169,6 +170,7 @@ def run(ctx: ModelContext) -> StudyResult:
             "sharpeMoments": moments, "hitRate": hit_rate, "hitRateCi": hit_ci, "turnover": turnover, "sensitivity": sensitivity,
             "heldOut": len(forecasts), "costCoverage": cost_coverage, "pool": raw["pool"], "costAsOf": raw["asOf"],
             "costMethod": curve.method,
+            "costBasis": "Upper end of the 95% cost interval, or the full-range reserve scenario cap when unavailable.",
         }),
         method=MethodInfo(model="Expanding one-signal regression and dated pool costs", version=VERSION, assumptions=[
             Assumption(name="Point-in-time execution", ok=True, detail="Train only on exits strictly before entry. "
