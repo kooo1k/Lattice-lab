@@ -9,6 +9,7 @@ from lattice_contracts.models import (
 )
 from scipy.stats import norm
 
+from lattice_quant.regression_warnings import inspect_fit
 from lattice_quant.bootstrap import stationary_interval
 from lattice_quant.evidence import check, evidence_note, minimum_detectable_effect
 from lattice_quant.helpers import ObservationShortfall, aligned_frame, positive_integer
@@ -179,6 +180,9 @@ def run(ctx: ModelContext) -> StudyResult:
     values = percent_log_return([(w.weekend_return, w.monday_gap) for w in windows]).reshape(-1, 2)
     train = positive_integer(ctx.params.get("train_size", 8), "train_size", 8)
     evidence = weekend_evidence(values, train)
+    x, y = values.T
+    inspect_fit({"weekend move": x, "Monday gap": y}, y - (evidence.intercept + evidence.beta * x), 2,
+                "Weekend-move regression")
     dates = [window.monday_open_at for window in windows]
     x, y = values.T
     design = sm.add_constant(x, has_constant="add")

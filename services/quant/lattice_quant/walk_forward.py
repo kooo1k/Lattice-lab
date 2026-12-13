@@ -6,6 +6,7 @@ import statsmodels.api as sm
 from lattice_contracts.models import Assumption, Stat, StudyInput, StudyResult
 from scipy.stats import norm
 
+from lattice_quant.regression_warnings import inspect_fit
 from lattice_quant.helpers import positive_integer
 from lattice_quant.registry import ModelContext
 from lattice_quant.study_helpers import pair
@@ -43,6 +44,7 @@ def expanding_forecasts(values: np.ndarray, train_size: int = 120) -> ForecastRe
             forecasts.append(float(design[origin] @ coefficients))
     base, full = np.asarray(base), np.asarray(full)
     actual = target[train_size:]
+    inspect_fit({"x": x[-len(actual):], "y": actual}, actual - full, 3, "Held-out forecast errors")
     raw = (actual - base) ** 2 - (actual - full) ** 2
     adjusted = raw + (base - full) ** 2
     lags = int(np.floor(4 * (len(adjusted) / 100) ** (2 / 9)))

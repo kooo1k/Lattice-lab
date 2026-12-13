@@ -183,8 +183,11 @@ def run_hypothesis(spec: HypothesisSpec, ctx: ModelContext) -> HypothesisResult:
             continue
         try:
             if kind == "weekend" and test.study_id.startswith("weekend_"):
+                from lattice_quant.regression_warnings import run_with_warnings
+
                 values = np.column_stack([pair_ctx.inputs["x"], pair_ctx.inputs["y"]])
-                computed = label_result(weekend_component(raw_ctx, test.study_id, source, values))
+                computed = label_result(run_with_warnings(
+                    lambda selected: weekend_component(selected, test.study_id, source, values), raw_ctx))
             else:
                 computed = get(test.study_id).run(pair_ctx)
             tests.append(computed)

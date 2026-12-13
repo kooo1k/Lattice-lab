@@ -15,6 +15,7 @@ from lattice_contracts.models import (
 from numpy.typing import ArrayLike
 from scipy.stats import norm
 
+from lattice_quant.regression_warnings import inspect_fit
 from lattice_quant.helpers import positive_integer
 from lattice_quant.registry import Model, ModelContext, register
 from lattice_quant.study_helpers import VERSION, pair, study_result, window_slices
@@ -107,6 +108,9 @@ def run(ctx: ModelContext) -> StudyResult:
     if latest is None or points[-1][0] != frame.index[-1].isoformat():
         raise ValueError("insufficient_data: at least 30 observations in the latest window required")
     start, end = slices[-1]
+    last_x, last_y = values[start:end].T
+    inspect_fit({"x": last_x, "y": last_y}, last_y - latest.intercept - latest.beta * last_x, 2,
+                "Latest rolling window")
     return study_result(
         ctx, "rolling_beta", {"window": window},
         [PaneLine(name="Beta", points=points, band=Band(lo=lows, hi=highs))],

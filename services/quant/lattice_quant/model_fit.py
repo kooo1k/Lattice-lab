@@ -13,6 +13,7 @@ from lattice_contracts.models import (
     StudyDef, StudyInput, StudyResult,
 )
 from lattice_contracts.models import RegimeCounts
+from lattice_quant.regression_warnings import inspect_fit
 from lattice_quant.amm import finite
 from lattice_quant.helpers import ObservationShortfall, aligned_frame, position_exposure, positive_integer
 from lattice_quant.evidence import check, evidence_note
@@ -268,6 +269,7 @@ def run(ctx: ModelContext) -> StudyResult:
     leverage = np.sum(np.linalg.qr(design)[0] ** 2, axis=1)
     sigma = float(np.sqrt(fit.mse_resid))
     residual = fit.resid
+    inspect_fit({str(target.name): y, **{term: terms[term].to_numpy() for term in terms}}, residual, k)
     first = next((i + 1 for i, term in enumerate(definitions) if term.role == "regressor"), 1)
     rolling = _rolling(y, design, first, window, estimator, lags) if window > max(k, lags) else {}
     points = []

@@ -103,11 +103,15 @@ def correlation_placebo(ctx: ModelContext) -> StudyResult:
 def weekend_component(ctx: ModelContext, study_id: str,
                       source: StudyResult | None = None, values: np.ndarray | None = None) -> StudyResult:
     from lattice_quant.weekend_gap import _beta_batch, run
+    from lattice_quant.regression_warnings import inspect_beta
 
+    supplied_source = source is not None
     source = run(ctx) if source is None else source
     if values is None:
         values = np.array([[point["x"], point["y"]] for point in source.payload.data["points"]])
     beta, gain, placebo = source.stats[:3]
+    if supplied_source:
+        inspect_beta(*values.T, beta.value, "Weekend-move regression")
     if study_id == "weekend_sensitivity":
         stat = Stat(name="Incremental beta (beta-1)", value=beta.value - 1,
                     ci=(beta.ci[0] - 1, beta.ci[1] - 1), p=beta.p)

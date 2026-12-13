@@ -9,6 +9,7 @@ from lattice_contracts.models import Assumption, LensPayload, MethodInfo, Range,
 from scipy.stats import kurtosis, norm, skew
 from statsmodels.stats.proportion import proportion_confint
 
+from lattice_quant.regression_warnings import inspect_fit
 from lattice_quant.amm import finite
 from lattice_quant.bootstrap import stationary_interval
 from lattice_quant.evidence import check, evidence_note
@@ -279,6 +280,8 @@ def run(ctx: ModelContext) -> StudyResult:
     frame = pd.DataFrame({name: ctx.inputs[name] for name in needed}).sort_index()
     train = positive_integer(ctx.params.get("trainSize", 30), "trainSize", 3)
     forecasts = walk_forward(frame, train)
+    inspect_fit({"signal": frame["signal"].to_numpy(), "return": frame["gross_return"].to_numpy()},
+                np.array([item.actual - item.predicted for item in forecasts]), 2, "Held-out signal forecasts")
     if len(forecasts) < 6:
         raise ObservationShortfall("Backtest needs at least six out-of-sample observations after training",
                                    len(forecasts), 6)

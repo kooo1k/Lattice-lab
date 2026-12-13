@@ -4,6 +4,7 @@ from lattice_contracts.models import Assumption, LagEffect, Stat, StudyInput, St
 from scipy.stats import norm
 from statsmodels.tsa.api import VAR
 
+from lattice_quant.regression_warnings import inspect_fit
 from lattice_quant.helpers import positive_integer
 from lattice_quant.registry import ModelContext
 from lattice_quant.study_helpers import pair
@@ -26,6 +27,7 @@ def granger_test(values: np.ndarray, maxlags: int = 5) -> tuple[float, float, in
         if lag == 0:
             return 0.0, 1.0, 0
         fitted = model.fit(lag, trend="c")
+        inspect_fit({"x": values[:, 0], "y": values[:, 1]}, fitted.resid[:, 0], 2 * lag + 1, "BIC-selected VAR")
         # Require full-rank lagged regressors and nonsingular innovations.
         if (np.linalg.matrix_rank(fitted.endog_lagged) < fitted.endog_lagged.shape[1]
                 or np.linalg.matrix_rank(fitted.sigma_u) < 2):

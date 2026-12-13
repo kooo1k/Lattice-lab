@@ -352,3 +352,16 @@ Run `event_study` with `asset`, `window` (`auto`, `hourly` or `daily`), and comm
 windows of one type. Read `payload.data.events` for the abnormal and cumulative returns,
 pointwise intervals and the BH-adjusted terminal cumulative tests. A type with fewer than eight
 events has a reason and no estimate. The API returns a structured refusal when no type qualifies.
+## Stationarity and regression warnings
+
+Run `adf` or `kpss` with instrument `y`, optional `transform: "level" | "change"`,
+and `deterministic: "c" | "ct"` for an intercept or an intercept and trend. ADF tests
+a unit-root null and KPSS tests a stationarity null. The result gives the selected lags,
+critical values, p-value, verdict, and evidence note. KPSS p-values are limited to its
+published reference table.
+
+Decode `params.assumptionWarnings` as a JSON array. For lenses the same warning objects
+are in `payload.data.assumptionWarnings`. The codes are `non_stationary_input`,
+`too_few_observations`, and `heavy_residual_autocorrelation`. Every warning has a message
+and identifies the fit. Autocorrelation is assessed on the reported fit or forecast errors.
+Compass and pairwise edges check the strongest latest beta and label that scope explicitly.

@@ -6,6 +6,7 @@ import pandas as pd
 import statsmodels.api as sm
 from lattice_contracts.models import Assumption, LensPayload, MethodInfo, Range, Stat, StudyDef, StudyInput, StudyResult
 
+from lattice_quant.regression_warnings import inspect_fit
 from lattice_quant.helpers import aligned_frame, positive_integer
 from lattice_quant.registry import Model, ModelContext, register, verdict_from_q
 from lattice_quant.study_helpers import VERSION
@@ -46,6 +47,8 @@ def fit_exposure(y: np.ndarray, factors: pd.DataFrame, maxlags: int | None = Non
         raise ValueError("maxlags must be smaller than the sample size")
     fitted = sm.OLS(target, design).fit(cov_type="HAC", cov_kwds={
         "maxlags": lags, "use_correction": True}, use_t=False)
+    inspect_fit({"portfolio": target, **{str(name): factors[name].to_numpy() for name in factors}},
+                fitted.resid, design.shape[1], "Factor regression")
     covariance = np.asarray(fitted.cov_params())
     if not np.isfinite(covariance).all() or np.linalg.matrix_rank(covariance[1:, 1:]) < values.shape[1]:
         raise ValueError("factor slope uncertainty is singular")

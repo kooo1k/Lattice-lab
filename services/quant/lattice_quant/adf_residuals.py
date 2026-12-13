@@ -6,6 +6,7 @@ import statsmodels.api as sm
 from lattice_contracts.models import Assumption, Stat, StudyInput, StudyResult
 from statsmodels.tsa.stattools import adfuller, coint
 
+from lattice_quant.regression_warnings import inspect_fit
 from lattice_quant.helpers import positive_integer
 from lattice_quant.registry import ModelContext
 from lattice_quant.study_helpers import pair
@@ -26,6 +27,7 @@ def residual_adf(values: np.ndarray, maxlags: int = 5) -> tuple[float, float, in
     if np.linalg.matrix_rank(design) < 2:
         raise ValueError("residual regression requires a nonconstant predictor")
     fit = sm.OLS(y, design).fit()
+    inspect_fit({"x": x, "y": y}, fit.resid, 2, "Cointegration regression")
     if fit.rsquared >= 1 - 100 * np.sqrt(np.finfo(float).eps):
         raise ValueError("near-perfect collinearity makes residual ADF inference unreliable")
     options = {"result_object": False} if "result_object" in signature(adfuller).parameters else {}

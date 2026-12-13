@@ -5,6 +5,7 @@ import numpy as np
 import statsmodels.api as sm
 from lattice_contracts.models import Assumption, LensPayload, MethodInfo, Range, Stat, StudyDef, StudyInput, StudyResult
 
+from lattice_quant.regression_warnings import inspect_fit
 from lattice_quant.amm import finite
 from lattice_quant.registry import Model, ModelContext, register
 from lattice_quant.study_helpers import VERSION
@@ -101,6 +102,7 @@ def fit_execution_cost(raw: dict, *, allow_reserve_only: bool = False) -> CostCu
         raise ValueError("pool trades need varying USD sizes")
     moves = side[1:] * (price[1:] / price[:-1] - 1)
     fit = sm.OLS(moves, x).fit(cov_type="HAC", cov_kwds={"maxlags": 3, "use_correction": True}, use_t=False)
+    inspect_fit({"trade size": volume[1:], "trade impact": moves}, fit.resid, 2, "Pool trades")
     lo, hi = fit.conf_int()[1] / 1000
     p = float(fit.pvalues[1])
     if not np.isfinite([fit.params[1], lo, hi, p]).all():

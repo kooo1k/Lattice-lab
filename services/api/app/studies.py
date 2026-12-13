@@ -319,6 +319,8 @@ class StudyEvaluator:
             raise ApiError(400, bounds_err[0], bounds_err[1])
 
         resolved_params = self._resolve_params(model, raw_params or {})
+        if study_id in {"adf", "kpss"} and resolved_params["transform"] not in {"level", "change"}:
+            raise ApiError(400, "invalid_params", "Transform must be level or change")
         compass = study_id == "compass"
         if compass:
             resolved_params = normalize_compass(provider, resolved_params)
@@ -484,14 +486,19 @@ class StudyEvaluator:
     @staticmethod
     def _refusal(model: Model, range_: Range, exc: ObservationShortfall,
                  provenance: list[Provenance] | None = None) -> StudyResult:
+        from lattice_quant.regression_warnings import REGRESSIONS, attach_warnings, short_sample_warning
+
         reason = str(exc).removeprefix("insufficient_data: ")
-        return StudyResult(study_id=model.definition.id, range=range_, verdict="conditional",
+        result = StudyResult(study_id=model.definition.id, range=range_, verdict="conditional",
                            params={"label": model.definition.name, "methodName": model.definition.method},
                            method=MethodInfo(model=model.definition.id, version=model.version), provenance=provenance or [],
                            payload=LensPayload(lens="table", title="Insufficient observations",
                                                data={"columns": ["Reason"], "rows": [[reason]]}),
                            refusal=StudyRefusal(reason=reason, observation_count=exc.count, minimum_required=exc.minimum,
                                                 regime=exc.regime, regime_counts=exc.regime_counts))
+        if model.definition.id in REGRESSIONS:
+            attach_warnings(result, [short_sample_warning(exc.count, exc.minimum, model.definition.name)])
+        return result
 
     @staticmethod
     def _run_model(model: Model, ctx: ModelContext) -> StudyResult:
@@ -802,7 +809,8 @@ class StudyEvaluator:
                                        0 if common_index is None else len(common_index), model.min_obs)
 
         common_index = common_index.sort_values()
-        use_levels = model.definition.id in _LEVEL_REGRESSION_STUDY_IDS
+        stationarity_levels = model.definition.id in {"adf", "kpss"} and params["transform"] == "level"
+        use_levels = model.definition.id in _LEVEL_REGRESSION_STUDY_IDS or stationarity_levels
         transformed: dict[str, pd.Series] = {}
         metadata = {}
         innovation_caps: dict[str, int] = {}
@@ -810,7 +818,7 @@ class StudyEvaluator:
             aligned_levels = pd_series.reindex(common_index)
             field = raw_series.field
             if use_levels:
-                if field == "yield" or (aligned_levels <= 0).any():
+                if stationarity_levels or field == "yield" or (aligned_levels <= 0).any():
                     transformed[inst_id] = aligned_levels
                     description, unit = "level", "%" if field == "yield" else "native"
                 else:

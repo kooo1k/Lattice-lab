@@ -40,7 +40,11 @@ class Model:
 
         @wraps(run)
         def labelled(ctx: ModelContext) -> StudyResult:
-            result = label_result(run(ctx), self.definition)
+            from lattice_quant.regression_warnings import REGRESSIONS, run_with_warnings
+
+            study_id = self.definition.id
+            tested = run_with_warnings(run, ctx) if study_id in REGRESSIONS else run(ctx)
+            result = label_result(tested, self.definition)
             if ctx.series_metadata:
                 result.params.setdefault("seriesMetadata", encode_series_metadata(dict(ctx.series_metadata)))
             return result

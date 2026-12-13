@@ -10,6 +10,7 @@ from scipy.stats import norm
 
 from lattice_quant.helpers import aligned_frame, positive_integer
 from lattice_quant.registry import Model, ModelContext, register, verdict_from_q
+from lattice_quant.regression_warnings import inspect_beta
 from lattice_quant.study_helpers import VERSION
 from lattice_quant.verdicts import grouped_fdr
 
@@ -113,6 +114,11 @@ def run(ctx: ModelContext) -> StudyResult:
     frame, windows = universe(ctx), windows_param(ctx)
     edges = rolling_edges(frame, windows)
     latest = edges.loc[edges.time == frame.index[-1]]
+    betas = latest.loc[latest.kind == "beta"].sort_values("q")
+    if not betas.empty:
+        primary = next(betas.itertuples())
+        x, y = frame[[primary.x, primary.y]].iloc[-primary.window:].to_numpy().T
+        inspect_beta(x, y, primary.value, f"{primary.y} versus {primary.x}, strongest latest beta")
     statistics = [Stat(name=f"{r.kind} {r.y} ~ {r.x} ({r.window})", value=r.value,
                        ci=(r.lo, r.hi), p=r.p, q=r.q) for r in latest.itertuples()]
     columns = ["x", "y", "kind", "window", "value", "lo", "hi", "p", "q"]

@@ -5,6 +5,7 @@ import statsmodels.api as sm
 from scipy.stats import norm
 from lattice_contracts.models import Assumption, LensPayload, Stat, StudyDef, StudyInput, StudyResult
 
+from lattice_quant.regression_warnings import inspect_fit
 from lattice_quant.helpers import aligned_frame
 from lattice_quant.regimes import FILTER_CALIBRATION, STATES, causal_probabilities, fit_regimes
 from lattice_quant.registry import ModelContext
@@ -30,6 +31,7 @@ def conditional_fit(x: np.ndarray, y: np.ndarray, labels: np.ndarray) -> tuple[S
     lags = int(np.floor(4 * (len(y) / 100) ** (2 / 9)))
     fitted = sm.OLS(y, design).fit(cov_type="HAC", cov_kwds={
         "maxlags": lags, "use_correction": True}, use_t=False)
+    inspect_fit({"x": x, "y": y}, fitted.resid, design.shape[1], "Regime regression")
     restriction = np.zeros((2, 6))
     restriction[0, [3, 4]] = [-1, 1]
     restriction[1, [3, 5]] = [-1, 1]
@@ -110,6 +112,7 @@ def compare_pair(frame: pd.DataFrame, metric: str) -> dict:
     """HAC delta-method intervals on a shared calendar, including the cross-state covariance."""
     n = len(frame)
     effects, scores, counts = [], np.zeros((n, len(STATES))), []
+    residuals = np.full(n, np.nan)
     for index, state in enumerate(STATES):
         mask = frame.state.to_numpy() == index
         x, y = frame.loc[mask, ["x", "y"]].to_numpy().T
@@ -121,13 +124,19 @@ def compare_pair(frame: pd.DataFrame, metric: str) -> dict:
         x, y = x - x.mean(), y - y.mean()
         if metric == "beta":
             effect = np.dot(x, y) / np.dot(x, x)
-            score = x * (y - effect * x) / np.mean(x ** 2)
+            residuals[mask] = y - effect * x
+            score = x * residuals[mask] / np.mean(x ** 2)
         else:
             x, y = x / x.std(), y / y.std()
             effect = np.mean(x * y)
             score = x * y - effect * (x ** 2 + y ** 2) / 2
         effects.append(float(effect))
         scores[mask, index] = score * n / count
+    if metric == "beta":
+        complete = np.isfinite(residuals)
+        inspect_fit({name: frame[name].to_numpy()[complete] for name in ("x", "y")},
+                    residuals[complete], 2 * sum(effect is not None for effect in effects),
+                    "Regime-specific beta comparison")
     lags = int(np.floor(4 * (n / 100) ** (2 / 9)))
     # The sample mean covariance of zero-mean influence scores with Bartlett weights.
     covariance = scores.T @ scores

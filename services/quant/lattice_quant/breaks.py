@@ -14,6 +14,7 @@ from lattice_contracts.models import (
 )
 from statsmodels.stats.diagnostic import breaks_cusumolsresid
 
+from lattice_quant.regression_warnings import inspect_fit
 from lattice_quant.helpers import positive_integer
 from lattice_quant.registry import ModelContext
 from lattice_quant.study_helpers import pair
@@ -43,6 +44,7 @@ def regression_breaks(values: np.ndarray, n_breaks: int = 1,
     if np.linalg.matrix_rank(design) < 2:
         raise ValueError("regression requires a nonconstant predictor")
     fit = sm.OLS(y, design).fit()
+    inspect_fit({"x": x, "y": y}, fit.resid, 2, "Pooled break-test fit")
     if fit.ssr <= np.finfo(float).eps * max(1, float(y @ y)):
         raise ValueError("CUSUM requires nonzero residual variance")
     statistic, p, _ = breaks_cusumolsresid(fit.resid, ddof=2)

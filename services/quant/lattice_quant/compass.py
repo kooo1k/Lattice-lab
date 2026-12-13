@@ -8,6 +8,7 @@ from lattice_contracts.models import Assumption, LensPayload, MethodInfo, Range,
 from lattice_quant.edges import _hac, windows_param
 from lattice_quant.helpers import aligned_frame
 from lattice_quant.registry import Model, ModelContext, register, verdict_from_q
+from lattice_quant.regression_warnings import inspect_beta
 from lattice_quant.study_helpers import VERSION
 from lattice_quant.verdicts import adjust_fdr
 
@@ -125,6 +126,11 @@ def run(ctx: ModelContext) -> StudyResult:
                                            ci=(beta.low, beta.high), p=beta.p, q=bq))
     if all(row[5] is None and row[11] is None and row[16] is None for row in rows):
         raise ValueError(f"insufficient_data: compass requires at least {min(windows)} observations in a window")
+    primary = min((row for row in rows if row[2] == 0 and row[9] is not None), key=lambda row: row[9], default=None)
+    if primary is not None:
+        asset, window = primary[:2]
+        x, y = pairs[asset][0].loc[:end].iloc[-window:].to_numpy().T
+        inspect_beta(x, y, primary[5], f"{asset} versus {driver}, strongest latest beta")
     return StudyResult(
         study_id="compass", params={"driver": driver, "btc": btc, "series": ",".join(assets),
                                     "window": ",".join(map(str, windows))},

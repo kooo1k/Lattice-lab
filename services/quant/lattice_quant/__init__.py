@@ -1,5 +1,6 @@
 """Quant engine. Importing the package registers the implemented studies."""
 from lattice_quant import adf_residuals as adf_residuals
+from lattice_quant import stationarity as stationarity
 from lattice_quant import breaks as breaks
 from lattice_quant import correlation as correlation
 from lattice_quant import granger as granger
