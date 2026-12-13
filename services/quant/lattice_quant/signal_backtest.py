@@ -12,7 +12,7 @@ from statsmodels.stats.proportion import proportion_confint
 from lattice_quant.amm import finite
 from lattice_quant.bootstrap import stationary_interval
 from lattice_quant.evidence import check, evidence_note
-from lattice_quant.execution_cost import fit_execution_cost
+from lattice_quant.execution_cost import fee_rate, fit_execution_cost
 from lattice_quant.helpers import positive_integer
 from lattice_quant.registry import Model, ModelContext, register
 from lattice_quant.study_helpers import VERSION
@@ -227,36 +227,51 @@ def run(ctx: ModelContext) -> StudyResult:
         raise ValueError("insufficient_data: backtest needs at least six out-of-sample observations after training")
     weekly = ctx.params.get("cadence") == "weekly"
     raw = ctx.params.get("executionCost") or {}
+    fee = fee_rate(raw)
+    if fee is None:
+        reason = raw.get("feeReason") or "No pool fee was supplied or observed."
+        raise ValueError(f"insufficient_data: pool fee unknown. {reason}")
+    fee_bps = fee * 10_000
     cost_time = pd.Timestamp(raw.get("asOf"))
+    fee_time = pd.Timestamp(raw.get("feeAsOf"))
+    if not pd.isna(fee_time):
+        if fee_time.tz is None:
+            raise ValueError("Pool fee observation time must be timezone-aware")
+        if not pd.isna(cost_time) and cost_time.tz is not None:
+            cost_time = max(cost_time, fee_time)
     dated = not pd.isna(cost_time) and cost_time.tz is not None and cost_time < forecasts[0].entry
     fallback_reason = None
     if not dated and not weekly:
         raise ValueError("Look-ahead: pool costs must be observed before the first held-out trade entry")
-    if not raw.get("feeKnown", True) and not weekly:
-        raise ValueError("Backtest requires a pool calibration with a known fee")
     curve = None
-    if dated and raw.get("feeKnown", True):
+    if dated:
         try:
             curve = fit_execution_cost(raw)
         except ValueError as exc:
             if not weekly or not str(exc).startswith("insufficient_data:"):
                 raise
             fallback_reason = str(exc).removeprefix("insufficient_data: ")
-    fixed_bps = None
+    fixed_bps, allowance_bps = None, None
     if curve is None:
-        fallback_reason = fallback_reason or ("No pool calibration was available before the first held-out entry."
-                                             if not dated else "The earlier pool calibration has no known fee.")
-        fixed_bps = finite(ctx.params.get("fallbackCostBps", 10), "fallbackCostBps", positive=True)
+        fallback_reason = fallback_reason or "No pool calibration was available before the first held-out entry."
+        if "fallbackCostBps" in ctx.params and "fallbackImpactBps" not in ctx.params:
+            total = finite(ctx.params["fallbackCostBps"], "fallbackCostBps")
+            if total < fee_bps:
+                raise ValueError("fallbackCostBps must cover the pool fee")
+            allowance_bps = total - fee_bps
+        else:
+            allowance_bps = finite(ctx.params.get("fallbackImpactBps", 10), "fallbackImpactBps")
+        fixed_bps = fee_bps + allowance_bps
         if fixed_bps >= 10_000:
-            raise ValueError("fallbackCostBps must be below 10000")
-        cost_basis = f"Fixed scenario of {fixed_bps:g} bp per leg. {fallback_reason}"
+            raise ValueError("The fee plus impact allowance must be below 10000 bp")
+        cost_basis = f"fixed scenario: fee {fee_bps:g} bp + impact allowance {allowance_bps:g} bp"
         def cost_rate(_: float) -> float:
             return fixed_bps / 10_000
     else:
         cost_rate = curve.conservative_rate
-        cost_basis = ("Exact execution cost from the recorded pool reserves and fee." if curve.slope is None else
-                      "The smaller of the 95% trade-based cost bound and the full-range reserve bound. "
-                      "Outside the recorded trade sizes, use the reserve bound.")
+        cost_basis = (f"Fee {fee_bps:g} bp plus exact price impact from the recorded pool reserves." if curve.slope is None else
+                      f"Fee {fee_bps:g} bp plus the smaller of the 95% trade-based impact bound and the full-range "
+                      "reserve bound. Outside the recorded trade sizes, use the reserve bound.")
     capital = finite(ctx.params.get("capitalUsd", 10000), "capitalUsd", positive=True)
     fraction = finite(ctx.params.get("positionFraction", 1), "positionFraction", positive=True)
     if fraction > 1:
@@ -298,14 +313,17 @@ def run(ctx: ModelContext) -> StudyResult:
             "sharpe": float(annual * sharpe) if moments else None, "sharpeCi": sharpe_ci,
             "sharpeMoments": moments, "hitRate": hit_rate, "hitRateCi": hit_ci, "turnover": turnover, "sensitivity": sensitivity,
             "heldOut": len(forecasts), "sampleSize": len(frame), "costCoverage": cost_coverage,
-            "pool": raw.get("pool", ctx.params.get("pool")), "costAsOf": raw.get("asOf") if curve else None,
+            "pool": raw.get("pool", ctx.params.get("pool")), "costAsOf": cost_time.isoformat() if curve else None,
             "costMethod": curve.method if curve else "Fixed cost scenario", "costBasis": cost_basis,
-            "fixedCostBps": fixed_bps, "costFallbackReason": fallback_reason,
+            "feeBps": fee_bps, "feeKnown": True, "feeAsOf": raw.get("feeAsOf"),
+            "fixedCostBps": fixed_bps, "impactAllowanceBps": allowance_bps, "costFallbackReason": fallback_reason,
         }),
         method=MethodInfo(model="Expanding one-signal regression and dated pool costs", version=VERSION, assumptions=[
             Assumption(name="Point-in-time execution", ok=True, detail="Train only on exits strictly before entry. "
                        "Enter long for a positive held-out forecast, close at the stated exit and otherwise stay in cash."),
-            Assumption(name="Cost calibration", ok=cost_coverage, detail=cost_basis),
+            Assumption(name="Cost calibration", ok=cost_coverage,
+                       detail=cost_basis if fallback_reason is None else
+                       f"{cost_basis} per leg. {fallback_reason} The known fee is held fixed as a scenario assumption."),
             Assumption(name="Sampling uncertainty", ok=sharpe_ci is not None,
                        detail=f"Return and Sharpe intervals use a stationary bootstrap with block length {block_size}; "
                        "trade hit rate uses a 95% Wilson interval. "

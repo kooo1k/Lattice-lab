@@ -68,14 +68,22 @@ def test_equity_costs_and_uncertainty_match_reference(context):
     future_cost = {**cost, "asOf": "2024-03-01T00:00:00Z"}
     with pytest.raises(ValueError, match="Look-ahead: pool costs"):
         get("signal_backtest").run(replace(ctx, params={**ctx.params, "executionCost": future_cost}))
+    future_fee = {**cost, "feeAsOf": future_cost["asOf"]}
+    with pytest.raises(ValueError, match="Look-ahead: pool costs"):
+        get("signal_backtest").run(replace(ctx, params={**ctx.params, "executionCost": future_fee}))
+    unknown = {**future_cost, "feeKnown": False, "feeReason": "Test fee lookup unavailable"}
+    with pytest.raises(ValueError, match="pool fee unknown. Test fee lookup unavailable"):
+        get("signal_backtest").run(replace(ctx, params={**ctx.params, "cadence": "weekly", "executionCost": unknown}))
 
     scenario = get("signal_backtest").run(replace(ctx, params={**ctx.params, "cadence": "weekly",
                                                                 "executionCost": future_cost}))
     data = scenario.payload.data
-    assert scenario.verdict == "significant" and data["fixedCostBps"] == 10 and data["costAsOf"] is None
-    assert "before the first held-out entry" in data["costBasis"]
+    assert scenario.verdict == "significant" and data["fixedCostBps"] == 15 and data["costAsOf"] is None
+    assert data["feeBps"] == 5 and data["impactAllowanceBps"] == 10
+    assert data["costBasis"] == "fixed scenario: fee 5 bp + impact allowance 10 bp"
+    assert "before the first held-out entry" in data["costFallbackReason"]
     first = data["trades"][0]
-    assert first["entryCostUsd"] == pytest.approx(first["notionalUsd"] * 0.001)
+    assert first["entryCostUsd"] == pytest.approx(first["notionalUsd"] * 0.0015)
     equity = np.array([row["equity"] for row in data["equity"]])
     weekly_returns = equity[1:] / equity[:-1] - 1
     ref = StationaryBootstrap(3, weekly_returns, seed=0).conf_int(

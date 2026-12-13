@@ -2,7 +2,10 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
-from lattice_data.recorded_fixtures import make_recorded_coingecko_adapter, make_recorded_fred_adapter
+from lattice_data.recorded_fixtures import (
+    RECORDED_AS_OF, make_recorded_coingecko_adapter, make_recorded_fred_adapter, make_recorded_solana_transport,
+)
+from lattice_data.solana_fees import SolanaRpcClient
 from scipy.stats import norm
 
 from app import actions, ledger
@@ -13,7 +16,10 @@ from lattice_quant.evidence import DIRECTION_MISMATCH
 
 
 def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch):
-    provider = DataProvider([make_recorded_coingecko_adapter(), make_recorded_fred_adapter()], fixture_mode=True)
+    rpc = SolanaRpcClient(rpc_url="https://recorded-fixture.invalid", transport=make_recorded_solana_transport(),
+                          now_fn=lambda: RECORDED_AS_OF)
+    provider = DataProvider([make_recorded_coingecko_adapter(), make_recorded_fred_adapter()], fixture_mode=True,
+                            solana_rpc=rpc)
     monkeypatch.setattr("app.main.get_provider", lambda: provider)
     monkeypatch.setattr("app.hypotheses.get_provider", lambda: provider)
     monkeypatch.setattr(ledger, "LEDGER_DB", tmp_path / "ledger.sqlite3")
@@ -55,8 +61,12 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
     assert data["sampleSize"] == 75 and original["verdict"] == "not_significant"
     assert data["variantCount"] == 1 and data["deflationApplied"] is False
     assert data["deflationNote"] == "1 variant tested, no deflation applied"
-    assert data["deflatedSharpe"] == pytest.approx(.484225)
-    assert data["evidenceNote"]["minimumDetectableEffect"] == pytest.approx(2.31943643)
+    assert data["fixedCostBps"] == 20 and data["feeBps"] == data["impactAllowanceBps"] == 10
+    assert data["costBasis"] == "fixed scenario: fee 10 bp + impact allowance 10 bp"
+    assert data["totalReturnPct"] == pytest.approx(-11.671720489247361)
+    assert data["totalReturnCi"] == pytest.approx([-26.261577, 3.970028])
+    assert data["deflatedSharpe"] == pytest.approx(.10515552)
+    assert any(source["source"] == "solana" for source in original["provenance"])
     assert data["evidenceNote"]["additionalObservations"] is None
     assert data["evidenceNote"]["directionMismatch"] is True
     assert data["evidenceNote"]["text"] == DIRECTION_MISMATCH
@@ -82,7 +92,7 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
                      "y": "nvdax_monday_gap", "pool": "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6"}})
     short_data = short["payload"]["data"]
     assert short_data["sampleSize"] == 14 and short_data["heldOut"] == 6
-    assert short_data["fixedCostBps"] == 10
-    assert short_data["totalReturnCi"][0] > 0 and short_data["sharpeCi"][0] > 0
+    assert short_data["fixedCostBps"] == 20
+    assert short_data["sensitivity"][0]["totalReturnCi"][0] > 0
     assert short["verdict"] == "conditional"
     assert short_data["finding"] == "too few held-out periods for a firm verdict (n = 6)"

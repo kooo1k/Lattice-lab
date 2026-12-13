@@ -86,14 +86,35 @@ minimum may be `null`. `closestCheck` is `null` or an object with `label`,
 
 ## Execution cost bounds
 
-`execution_cost` supplies `payload.data.ciUpperBoundBps`,
-`reserveBoundBps`, `appliedCostBoundBps`, `boundLabel`, and
-`unavailableReason`. For an in-range quote whose impact is indistinguishable
-from zero, the point and two-sided interval cells are `null` and `boundLabel`
-reads `at most X bp (95%)`. Use the smaller of the trade-based upper endpoint
-and the reserve bound for the default backtest cost. Outside the observed
-size range, `ciUpperBoundBps` and `boundLabel` are `null`, and the reserve
-bound applies. `feeKnown` indicates whether the pool fee was available, and `feeBps` carries the observed swap fee in basis points (read from CoinGecko pool metadata or on-chain Solana pool/config accounts with `solana` provenance in `result.provenance`, plus `feeSource` and `feeFetchedAt`). When the fee cannot be read, `feeKnown` is `false`, `feeBps` is `null`, and `feeReason` states why without guessing or hard-coding a rate.
+`execution_cost` supplies per-leg `payload.data.feeBps`, `impactBoundBps`,
+and `appliedCostBoundBps` (the sum). `costLabel` presents the breakdown. The
+table's `impactPct` and interval cells describe price impact, while `costUsd`
+includes the fee when a point estimate and fee are available. Constant-product
+impact is the exact reserve shortfall attributable to the swap after the fee.
+
+For concentrated pools, `ciUpperBoundBps` is the trade-based 95% upper impact
+endpoint, and `reserveBoundBps` is the full-range reserve impact bound. The
+smaller available value is `impactBoundBps`. Outside the observed size range,
+only the reserve impact bound applies. When in-range impact is indistinguishable
+from zero, the point and two-sided interval cells are `null`, `unavailableReason`
+explains why, and `boundLabel` reports the trade-based upper endpoint.
+
+`feeKnown` indicates whether the pool fee was available. On-chain Solana fee
+quotes include provenance, `feeSource`, and `feeFetchedAt`. When the fee is
+unknown, `feeKnown` is `false`, `feeBps`, `costUsd`, and `appliedCostBoundBps`
+are `null`, and `feeReason` explains why. `costLabel` says `fee unknown` and
+describes the available impact bound.
+
+`signal_backtest` adds the known fee to the price-impact bound for each leg.
+`feeAsOf`, when available, is the observation time of the fee. A calibration
+can only be used after both the fee and the impact inputs were observed.
+When a dated calibration is unavailable before the first held-out entry, the
+weekend strategy uses the known fee as a fixed scenario assumption and adds
+`params.fallbackImpactBps` (default 10 bp). The payload shows `feeBps`,
+`impactAllowanceBps`, `fixedCostBps` (the total per leg), `costBasis`, and
+`costFallbackReason`. The legacy request field `fallbackCostBps` still sets
+the total per leg when `fallbackImpactBps` is absent and must cover the fee.
+If the fee is unknown the backtest returns 422 without a costed result.
 
 ## Derivatives snapshot
 

@@ -137,14 +137,22 @@ Run `signal_backtest` with `params.pool`, price instrument `y`, and driver
 `capitalUsd`, and `positionFraction` are optional. A historical run needs a
 BT-04 calibration recorded before the first held-out entry. Pass that object
 as `historicalCost` and its source array as `costProvenance`. Weekend runs
-use a labelled `fallbackCostBps` scenario (default 10 bp per leg) if a usable
-calibration was unavailable at entry. Dated calibrated runs use the upper
-95% cost endpoint capped by the full-range reserve bound. Outside the observed
-size range, use the reserve bound. For in-range impact that is too small to
-distinguish from zero, render `payload.data.boundLabel` (`at most X bp (95%)`)
-and `unavailableReason`. The quote cells for an estimate and two-sided interval
-are null. Use `ciUpperBoundBps`, `reserveBoundBps`, and `appliedCostBoundBps` for
-the trade interval endpoint, reserve cap, and applied bound in basis points.
+use the known pool fee plus `fallbackImpactBps` (default 10 bp per leg) as a
+fixed scenario if a usable calibration was unavailable at entry. Read
+`feeBps`, `impactAllowanceBps`, `fixedCostBps` (the total), `costBasis`, and
+`costFallbackReason`. `feeAsOf` records when the fee was observed, if known.
+`fallbackCostBps` still sets the total for older callers
+and must cover the fee. Unknown fees prevent a costed backtest.
+
+Dated calibrations add the fee to the impact bound on each leg. On an execution
+quote render `payload.data.costLabel` and read `feeBps`, `impactBoundBps`, and
+`appliedCostBoundBps` (the total). `ciUpperBoundBps` and `reserveBoundBps`
+describe impact only. The trade upper endpoint applies when it is available and
+below the reserve bound. For in-range impact indistinguishable from zero,
+`boundLabel` shows the trade-based upper endpoint and `unavailableReason`
+explains the missing point and two-sided interval cells. With an unknown fee,
+the impact bound is still available, the total and fee are null, and `feeReason`
+explains the missing fee.
 The payload includes the equity path, drawdown, trades, uncertainty, and cost
 sensitivity. Set the top-level `workspaceId` to group variants for deflated
 Sharpe and workspace q-values. `GET /ledger?workspaceId=…` returns the audit log.
