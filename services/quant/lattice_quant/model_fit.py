@@ -279,7 +279,7 @@ def run(ctx: ModelContext) -> StudyResult:
         verdict = verdict_from_q(max(float(min(slope_q)), placebo.p))
         phrase = ("the in-sample association cleared the slope and placebo checks" if verdict == "significant"
                   else "the slope and placebo checks give limited evidence")
-    metadata = {}
+    metadata = {"breakTestUsedForVerdict": "bai_perron"}
     series_metadata = {**ctx.series_metadata, **term_metadata}
     coefficient = coefficients[1 + int(np.argmin(slope_q))]
     effect_unit = (f"{series_metadata.get(str(target.name), {}).get('unit', 'outcome units')} per "

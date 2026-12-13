@@ -1,6 +1,8 @@
 import json
 
+import numpy as np
 import pytest
+import statsmodels.api as sm
 from fastapi.testclient import TestClient
 from lattice_data.recorded_fixtures import (
     RECORDED_AS_OF, make_recorded_coingecko_adapter, make_recorded_fred_adapter, make_recorded_solana_transport,
@@ -35,7 +37,24 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
     demo = client.get("/demo/studies").json()
     weekend = post("/studies/run", demo["weekendGap"])
     gap = weekend["payload"]["data"]
-    assert gap["detectedBreak"] == {"date": "2026-09-14T14:00:00Z", "p": .005}
+    assert gap["detectedBreak"]["date"] == "2026-09-14T14:00:00Z"
+    assert [(test["sample"], test["p"], test["usedForVerdict"]) for test in gap["breakTests"]] == [
+        ("selected_sample", .005, True), ("trailing_52_weeks", .04, False)]
+    assert all(test["methodName"].startswith("Bai–Perron") for test in gap["breakTests"])
+    values = np.array([[point["x"], point["y"]] for point in gap["points"]])
+    x = sm.add_constant(values[:, 0])
+    y = values[:, 1]
+    fits = gap["sensitivityFits"]
+    influence = gap["influence"]
+    assert influence["flaggedDates"] == ["2026-11-23T15:00:00Z"]
+    index = next(i for i, point in enumerate(gap["points"]) if point["date"] in influence["flaggedDates"])
+    keep = np.arange(len(y)) != index
+    reference = sm.OLS(y, x).fit()
+    assert fits[0]["beta"] == pytest.approx(reference.params[1])
+    assert fits[1]["beta"] == pytest.approx(sm.OLS(y[keep], x[keep]).fit().params[1])
+    assert fits[2]["beta"] == pytest.approx(sm.RLM(y, x, M=sm.robust.norms.HuberT()).fit().params[1])
+    assert influence["points"][index]["cooksDistance"] == pytest.approx(reference.get_influence().cooks_distance[0][index])
+    assert abs(influence["points"][index]["deltaBeta"]) > influence["betaStandardError"]
     note = gap["evidenceNote"]
     forecast = weekend["stats"][1]
     assert note["sampleSize"] == 67 and note["unit"] == "squared percentage points"
@@ -58,16 +77,17 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
                     "range": demo["weekendGap"]["range"], "params": {"y": "nvdax_monday_gap",
                     "pool": "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6"}})
     data = original["payload"]["data"]
-    assert data["sampleSize"] == 75 and original["verdict"] == "significant" and data["direction"] == "negative"
+    assert data["sampleSize"] == 75 and original["verdict"] == "not_significant"
     assert data["variantCount"] == 1 and data["deflationApplied"] is False
     assert data["deflationNote"] == "1 variant tested, no deflation applied"
     assert data["fixedCostBps"] is None and data["feeBps"] == 10 and data["impactAllowanceSource"] == "measured"
     assert data["impactMeasurementAsOf"] == "2026-12-11T14:31:00+00:00"
     assert "applied to the whole history because no earlier calibration exists" in data["costBasis"]
-    assert data["trades"][0]["entryImpactBps"] == pytest.approx(83.2763694)
-    assert data["totalReturnPct"] == pytest.approx(-50.359819873782975)
-    assert data["totalReturnCi"] == pytest.approx([-58.991283, -40.619659])
-    assert data["deflatedSharpe"] == pytest.approx(6.23141366e-9)
+    assert data["costRange"]["referenceNotionalUsd"] == 1000
+    assert data["costRange"]["legsAboveRecordedSize"] == 0
+    assert data["totalReturnPct"] == pytest.approx(-7.38383891)
+    assert data["totalReturnCi"] == pytest.approx([-22.8313983, 8.70610931])
+    assert data["deflatedSharpe"] == pytest.approx(.220517751)
     assert any(source["source"] == "solana" for source in original["provenance"])
     assert data["evidenceNote"]["additionalObservations"] is None
     assert data["evidenceNote"]["directionMismatch"] is True
@@ -99,15 +119,23 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
     assert short["verdict"] == "conditional"
     assert short_data["finding"] == "too few held-out periods for a firm verdict (n = 6)"
 
-    # SPYx's recorded prices are available. Its pool has no recorded fee or impact calibration here.
-    spy = post("/studies/run", {"studyId": "signal_backtest", "workspaceId": "spy-weekend-verdict",
-               "range": demo["weekendGap"]["range"], "params": {"y": "spyx_monday_gap",
-                   "pool": "9sRL56L93yiyCJbn3a8WCDQ4dYZxiyzUPoh7uYZbwhQN", "feeBps": 10, "fallbackImpactBps": 10}})
-    spy_data = spy["payload"]["data"]
-    assert spy_data["sampleSize"] == 75 and spy_data["heldOut"] == 67
-    assert spy_data["costBasis"] == "fixed scenario: fee 10 bp + assumed impact allowance 10 bp"
-    assert spy_data["impactAllowanceSource"] == "assumed"
-    assert spy_data["sensitivity"][0]["totalReturnCi"] == pytest.approx([-.45969395, 5.1007219])
-    assert spy_data["totalReturnCi"] == pytest.approx([-22.27623249, -18.01494238])
-    assert spy["verdict"] == "significant" and spy_data["direction"] == "negative"
-    assert spy_data["finding"] == "no edge before costs; the loss comes mainly from trading costs"
+    for asset, pool, lower, upper, expected in (
+        ("tslax", "8aDaBQkTrS6HVMjyc6EZebgdiaXhLYGriDWKWWp1NpFF", -4.49268045, -18.0620441, "not_significant"),
+        ("aaplx", "CKwJZwm7oj3nu4653N1EpDrqXbXAYXoPFiPeEnLouF8y", -23.2967636, -28.2605017, "significant"),
+        ("spyx", "6truu3rZuiB9rKQg4VYC3Dt3QwV7DgwGqXrYUcrvnDDE", -9.52662604, -25.8520618, "significant"),
+    ):
+        other = post("/studies/run", {"studyId": "signal_backtest", "workspaceId": f"{asset}-weekend-range",
+                     "range": demo["weekendGap"]["range"], "params": {"y": f"{asset}_monday_gap", "pool": pool}})
+        paired = other["payload"]["data"]["costRange"]
+        assert paired["referenceNotionalUsd"] < paired["largestRecordedTradeUsd"] < 1000
+        assert paired["legsAboveRecordedSize"] == 0
+        assert paired["lower"]["totalReturnPct"] == pytest.approx(lower)
+        assert paired["upper"]["totalReturnPct"] == pytest.approx(upper)
+        assert other["verdict"] == expected
+        assert paired["direction"] == ("negative" if expected == "significant" else None)
+
+    oversized = post("/studies/run", {"studyId": "signal_backtest", "range": demo["weekendGap"]["range"],
+                     "params": {"y": "nvdax_monday_gap", "pool": "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6",
+                                "notionalUsd": 10_000}})["payload"]["data"]["costRange"]
+    assert oversized["legsAboveRecordedSize"] > 0
+    assert "uses the reserve bound" in oversized["sizeNote"]

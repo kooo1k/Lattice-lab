@@ -31,7 +31,7 @@ def test_signal_backtest_uses_workspace_trial_count(monkeypatch):
     recalculated = run(request)
     assert recalculated["variantCount"] == 2 and recalculated["deflatedSharpe"] < first["deflatedSharpe"]
     assert recalculated["equity"] == first["equity"]
-    assert len(client.get("/ledger?workspaceId=macro").json()["runs"]) == 4
+    assert sorted(row["rerunCount"] for row in client.get("/ledger?workspaceId=macro").json()["runs"]) == [0, 2]
     future = {**request, "params": {**request["params"], "historicalCost": {**cost, "asOf": "2026-12-11T00:00:00Z"}}}
     rejected = client.post("/studies/run", json=future)
     assert rejected.status_code == 400 and "Look-ahead" in rejected.json()["error"]["message"]

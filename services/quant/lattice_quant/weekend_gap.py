@@ -24,6 +24,7 @@ from lattice_quant.series_units import encode_series_metadata, percent_log_retur
 class WeekendEvidence:
     beta: float
     intercept: float
+    beta_se: float
     beta_ci: tuple[float, float]
     beta_percentile_ci: tuple[float, float]
     slope_p: float
@@ -44,18 +45,68 @@ def _beta_batch(a: np.ndarray) -> np.ndarray:
                      out=np.full(len(a), np.nan), where=sxx > 0)
 
 
+def _break_tests(y: np.ndarray, design: np.ndarray, residual: np.ndarray, dates: list[str],
+                 *, used_for_verdict: bool = True) -> list[dict]:
+    if len(y) < 20:
+        return []
+    diagnostic, location = single_break(y, design, residual, dates)
+    return [{"id": "bai_perron", "methodName": "Bai–Perron single-break sup-F (block wild bootstrap)",
+             "date": dates[location] if location is not None else None, "stat": diagnostic.stat,
+             "sample": "selected_sample" if used_for_verdict else "trailing_52_weeks",
+             "n": len(y), "p": diagnostic.p, "usedForVerdict": used_for_verdict}]
+
+
+def _detected_break(tests: list[dict]) -> dict | None:
+    return next(({key: test[key] for key in ("id", "methodName", "date", "p", "usedForVerdict")}
+                 for test in tests if test["usedForVerdict"] and test["p"] is not None and test["p"] < .05), None)
+
+
 def detected_weekend_break(windows) -> dict | None:
     """Use the same pre-open and opening observations as the weekend-gap fit."""
     if len(windows) < 20:
         return None
     x, y = percent_log_return([(window.weekend_return, window.monday_gap) for window in windows]).T
-    design = np.column_stack([np.ones(len(x)), x])
-    residual = y - design @ (np.linalg.lstsq(design, y, rcond=None)[0])
-    dates = [window.monday_open_at for window in windows]
-    diagnostic, location = single_break(y, design, residual, dates)
-    if diagnostic.passed is False and location is not None:
-        return {"date": dates[location], "p": diagnostic.p}
-    return None
+    design = sm.add_constant(x, has_constant="add")
+    if np.linalg.matrix_rank(design) < 2:
+        return None
+    return _detected_break(_break_tests(y, design, sm.OLS(y, design).fit().resid,
+                                        [window.monday_open_at for window in windows]))
+
+
+def influence_diagnostic(x: np.ndarray, y: np.ndarray, dates: list[str], beta_se: float) -> dict:
+    design = sm.add_constant(x, has_constant="add")
+    fitted = sm.OLS(y, design).fit()
+    influence = fitted.get_influence()
+    leverage = influence.hat_matrix_diag
+    supported = leverage < 1 - 1e-12
+    change = np.divide(-fitted.resid * fitted.model.pinv_wexog[1], 1 - leverage,
+                       out=np.full(len(y), np.nan), where=supported)
+    cooks = influence.cooks_distance[0] if supported.all() else np.divide(
+        fitted.resid ** 2 * leverage, 2 * fitted.mse_resid * (1 - leverage) ** 2,
+        out=np.full(len(y), np.nan), where=supported)
+    points = [{"date": date, "cooksDistance": float(cook) if np.isfinite(cook) else None,
+               "betaWithout": float(fitted.params[1] + delta) if valid else None,
+               "deltaBeta": float(delta) if valid else None,
+               "flagged": bool(abs(delta) > beta_se)}
+              for date, cook, delta, valid in zip(dates, cooks, change, supported, strict=True)]
+    return {"id": "cooks_distance", "methodName": "Cook’s distance and leave-one-weekend-out OLS",
+            "betaStandardError": beta_se, "points": points,
+            "flaggedDates": [point["date"] for point in points if point["flagged"]]}
+
+
+def sensitivity_fits(x: np.ndarray, y: np.ndarray, dates: list[str], full: WeekendEvidence) -> list[dict]:
+    fits = [{"methodName": "OLS with Newey–West uncertainty", "n": len(y), "excludedDate": None,
+             "beta": full.beta, "ci": full.beta_ci}]
+    keep = np.array([not date.startswith("2026-11-23") for date in dates])
+    if not keep.all() and np.unique(x[keep]).size >= 2:
+        reduced = ols_hac(x[keep], y[keep])
+        fits.append({"methodName": "OLS with Newey–West uncertainty", "n": int(keep.sum()),
+                     "excludedDate": "2026-11-23", "beta": reduced.beta, "ci": reduced.ci})
+    robust = sm.RLM(y, sm.add_constant(x, has_constant="add"), M=sm.robust.norms.HuberT()).fit()
+    robust_ci = robust.conf_int()[1]
+    fits.append({"methodName": "Huber regression (H1 uncertainty)", "n": len(y), "excludedDate": None,
+                 "beta": float(robust.params[1]), "ci": robust_ci.tolist() if np.isfinite(robust_ci).all() else None})
+    return fits
 
 
 def weekend_evidence(values: np.ndarray, train_size: int = 8) -> WeekendEvidence:
@@ -94,7 +145,7 @@ def weekend_evidence(values: np.ndarray, train_size: int = 8) -> WeekendEvidence
             for shift in range(1, len(x))]
     placebo = float((1 + np.count_nonzero(np.asarray(null) >= observed - 1e-12)) / len(x))
     hit = float(np.mean(np.sign(forecasts - baseline) == np.sign(actual - baseline)))
-    return WeekendEvidence(fitted.beta, fitted.intercept, fitted.ci, interval.ci, incremental.p, placebo,
+    return WeekendEvidence(fitted.beta, fitted.intercept, fitted.se, fitted.ci, interval.ci, incremental.p, placebo,
                            float(gains.mean()), gain_interval.ci, float(inference.bse[0]), p_forecast, forecasts, hit)
 
 
@@ -119,11 +170,24 @@ def run(ctx: ModelContext) -> StudyResult:
     values = percent_log_return([(w.weekend_return, w.monday_gap) for w in windows]).reshape(-1, 2)
     train = positive_integer(ctx.params.get("train_size", 8), "train_size", 8)
     evidence = weekend_evidence(values, train)
+    dates = [window.monday_open_at for window in windows]
+    x, y = values.T
+    design = sm.add_constant(x, has_constant="add")
+    breaks = _break_tests(y, design, y - evidence.intercept - evidence.beta * x, dates)
+    recent = np.asarray(pd.to_datetime(dates, utc=True) >= end - pd.Timedelta(weeks=52))
+    if 20 <= recent.sum() < len(y) and np.linalg.matrix_rank(design[recent]) == 2:
+        trailing_dates = [date for date, keep in zip(dates, recent, strict=True) if keep]
+        trailing = sm.OLS(y[recent], design[recent]).fit()
+        breaks.extend(_break_tests(y[recent], design[recent], trailing.resid, trailing_dates, used_for_verdict=False))
+    detected = _detected_break(breaks)
+    influence = influence_diagnostic(x, y, dates, evidence.beta_se)
     ps = [evidence.slope_p, evidence.forecast_p, evidence.placebo_p]
     adequate = len(windows) >= 30 and len(evidence.predictions) >= 12
     effect = (evidence.gain > 0 and evidence.gain_ci[0] > 0
               and (evidence.beta_ci[0] > 1 or evidence.beta_ci[1] < 1))
     verdict = evidence_verdict(ps, effect_ok=effect, adequate=adequate)
+    if detected and verdict in ("significant", "weak"):
+        verdict = "unstable"
     checks = [check("Beat the pre-open price on later weekends", evidence.forecast_p, 0.05),
               check("Weekend link beyond the pre-open price", evidence.slope_p, 0.05),
               check("Beat shifted weekend comparisons", evidence.placebo_p, 0.05)]
@@ -133,8 +197,7 @@ def run(ctx: ModelContext) -> StudyResult:
     note = evidence_note(evidence.gain, evidence.gain_se, len(evidence.predictions),
                          "squared percentage points", "Reduction in forecast error versus the pre-open price",
                          checks, one_sided=True, expected_sign=1)
-    note["betaMinimumDetectableEffect"] = minimum_detectable_effect(
-        (evidence.beta_ci[1] - evidence.beta_ci[0]) / (2 * norm.isf(.025)))
+    note["betaMinimumDetectableEffect"] = minimum_detectable_effect(evidence.beta_se)
     exact = sum(w.exact_0935 for w in windows)
     stats = [Stat(name="Monday-gap beta", value=evidence.beta, ci=evidence.beta_ci,
                   p=evidence.slope_p, q=evidence.slope_p),
@@ -155,11 +218,18 @@ def run(ctx: ModelContext) -> StudyResult:
         })},
         range=Range(from_=ctx.range_from, to=ctx.range_to), verdict=verdict, stats=stats,
         payload=LensPayload(lens="scatter", title="Weekend tokenized trading → opening-price proxy",
-                            data={"points": [{"x": float(x), "y": float(y), "group": "weekend"}
-                                             for x, y in values],
+                            data={"points": [{"x": float(x), "y": float(y), "group": "weekend", "date": date}
+                                             for (x, y), date in zip(values, dates, strict=True)],
                                   "fits": [{"group": "weekend", "slope": evidence.beta,
                                             "intercept": evidence.intercept, "ci": list(evidence.beta_ci)}],
-                                  "evidenceNote": note, "detectedBreak": detected_weekend_break(windows)}),
+                                  "evidenceNote": note, "detectedBreak": detected, "breakTests": breaks,
+                                  "influence": influence,
+                                  "diagnostics": [{"id": influence["id"], "methodName": influence["methodName"],
+                                                   "pass": not influence["flaggedDates"],
+                                                   "detail": "Flag each weekend whose removal changes beta by more "
+                                                             "than one full-fit Newey–West standard error.",
+                                                   "flaggedDates": influence["flaggedDates"]}],
+                                  "sensitivityFits": sensitivity_fits(x, y, dates, evidence)}),
         method=MethodInfo(model="weekend_gap", version=VERSION,
                           formula="x=100 log(P_pre/P_Fri); y=100 log(P_open/P_Fri); y=a+b*x; incremental null b=1",
                           assumptions=[
@@ -179,6 +249,9 @@ def run(ctx: ModelContext) -> StudyResult:
                                          "separate sensitivity check and can be asymmetric. Forecasts must beat holding "
                                          "the pre-open price. Max of three prespecified p-values "
                                          "gates the conjunction; no cross-study FDR claim."),
+                              Assumption(name="Stable relationship", ok=detected is None,
+                                         detail="The Bai–Perron result for the selected sample blocks a supportive "
+                                         "forecast verdict. The trailing 52-week result is a sensitivity check."),
                               Assumption(name="weak dependence and shift-invariant null", ok=False,
                                          detail="Not established. Paired stationary bootstrap uses "
                                          "399 draws, expected block length 3 and seed 0. Circular "

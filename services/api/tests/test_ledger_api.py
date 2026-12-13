@@ -36,12 +36,14 @@ def test_ledger_logs_repeat_requests_but_corrects_distinct_primary_tests(monkeyp
     assert client.post("/studies/run", json={**items[0], "workspaceId": "research"}).json() == first
     client.post("/studies/run", json={**items[0], "workspaceId": "other"}).raise_for_status()
     rows = client.get("/ledger", params={"workspaceId": "research"}).json()
-    assert len(rows["runs"]) == 4 and rows["testCount"] == 2
-    assert rows["runs"][0]["p"] == 0.01 and rows["runs"][0]["q"] == 0.15
-    assert rows["runs"][0]["workspaceQ"] == pytest.approx(expected[0])
-    assert rows["runs"][0]["codeVersion"] == ledger.code_version()
-    assert rows["runs"][0]["dataHash"] == first["params"]["dataHash"]
-    assert rows["runs"][0]["timestamp"] and rows["runs"][0]["verdict"] == first["verdict"]
+    assert len(rows["runs"]) == 3 and rows["testCount"] == 2
+    repeated = rows["runs"][-1]
+    assert repeated["rerunCount"] == 1
+    assert repeated["p"] == 0.01 and repeated["q"] == 0.15
+    assert repeated["workspaceQ"] == pytest.approx(expected[0])
+    assert repeated["codeVersion"] == ledger.code_version()
+    assert repeated["dataHash"] == first["params"]["dataHash"]
+    assert repeated["timestamp"] and repeated["verdict"] == first["verdict"]
     assert ledger.count_variants("research", "weekend_gap") == 3
     assert client.get("/ledger", params={"workspaceId": "other"}).json()["testCount"] == 1
 

@@ -170,8 +170,17 @@ Sharpe and workspace q-values. `GET /ledger?workspaceId=…` returns the audit l
 Each `sensitivity` row now has `totalReturnCi`. Render `finding` alongside
 `verdict` and use `direction` to distinguish positive and negative significant
 results. The verdict is conditional below 30 held-out periods or 20 round trips.
-If the 0× return interval includes zero and the 1× return interval is fully
-negative, the finding says trading costs mainly explain the loss.
+Use `costRange.lower` for fee only and `costRange.upper` for fee plus the 95%
+trade-based impact bound. When the trade data cannot cover a leg, the upper
+scenario uses the reserve bound. Both levels carry return, Sharpe, and hit-rate
+intervals, a verdict, and a finding. The top-level verdict and finding summarize
+both levels. The legacy 1× charts, trade list, and headline statistics show the
+upper scenario. `referenceCostBps` is the per-leg quote at `referenceNotionalUsd`.
+Actual legs are priced by their own sizes. Weekend runs start from a $1,000
+reference size and reduce it when necessary to fit the recorded trade range.
+An explicit `notionalUsd` overrides the default. `sizeNote` explains a default
+adjustment or reserve-only pricing when the requested size or an exit is larger
+than the recorded trades.
 Use `deflationApplied` to label `deflatedSharpe`. At one variant show
 it as probabilistic Sharpe with `deflationNote`.
 
@@ -192,7 +201,9 @@ Computed API results carry `params.reproducibilityKey`. Send that value as
 with its original numbers and inference settings. The key includes the input
 data hash, source-code version, effective parameters and workspace inference
 state. Replay serves the saved result and increments `runs[].rerunCount` on
-the original ledger entry. Workspace q-values and variant counts are unchanged.
+the original ledger entry. Re-submitting the same study, effective parameters,
+and data in the same workspace also increments the count on that entry.
+Workspace q-values and variant counts use distinct tests and strategies.
 
 ## HL-05 evidence notes
 
@@ -284,8 +295,13 @@ model values, not confidence in future execution. No model fetches tick data.
 disabled. The quant model applies DA-28 to those prices in the requested range.
 DA-28 targets 09:35 ET and reports its first-observation fallback when the
 hourly feed lacks an exact print. The full recorded NVDAx run uses 75 complete
-weekends and reports the HAC interval. `payload.data.detectedBreak` provides
-the date and p-value when the weekend-gap regression flags a structural break.
+weekends and reports the HAC interval. `payload.data.detectedBreak` identifies
+the Bai–Perron break in the selected sample. `breakTests` names the method and
+sample for each p-value. Only the selected sample can block a supportive verdict.
+`sensitivityFits` gives the full and leave-23-Nov-2026-out OLS fits and a Huber fit.
+`diagnostics` flags influential dates and `influence.points` reports Cook's
+distance and the slope change on removing each date. A slope shift greater than
+one full-fit Newey–West standard error triggers the flag.
 
 Universe jobs operate on every series supplied in ModelContext. The generic API
 can bind the default x/y pair; a larger universe requires the API owner to load

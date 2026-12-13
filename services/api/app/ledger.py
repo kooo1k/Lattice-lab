@@ -88,9 +88,11 @@ def _connect() -> sqlite3.Connection:
         );
         CREATE INDEX IF NOT EXISTS runs_workspace ON runs (workspace, id);
         CREATE INDEX IF NOT EXISTS runs_trial ON runs (workspace, trial, id);
+        CREATE INDEX IF NOT EXISTS runs_identity ON runs (workspace, variant, data_hash, id);
         CREATE TABLE IF NOT EXISTS reproducible_results (key TEXT PRIMARY KEY, body TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS run_results (run_id INTEGER PRIMARY KEY, key TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS run_replays (run_id INTEGER PRIMARY KEY, count INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS replay_keys (key TEXT PRIMARY KEY, run_id INTEGER NOT NULL);
     """)
     return conn
 
@@ -100,18 +102,23 @@ def _primary(result: StudyResult) -> Stat | None:
                  if stat.name != "Intercept" and stat.p is not None and isfinite(stat.p) and 0 <= stat.p <= 1), None)
 
 
-def _family(conn: sqlite3.Connection, workspace: str) -> dict[str, float]:
+def _family(conn: sqlite3.Connection, workspace: str) -> dict[tuple[str, str], float]:
     rows = conn.execute("""
-        SELECT trial, p FROM runs WHERE id IN (
-            SELECT MAX(id) FROM runs WHERE workspace=? GROUP BY trial
+        SELECT variant, data_hash, p FROM runs WHERE id IN (
+            SELECT MAX(id) FROM runs WHERE workspace=? GROUP BY variant, data_hash
         ) AND p IS NOT NULL ORDER BY id
     """, (workspace,)).fetchall()
     corrected = adjust_fdr([row["p"] for row in rows])
-    return {row["trial"]: float(q) for row, q in zip(rows, corrected, strict=True)}
+    return {(row["variant"], row["data_hash"]): float(q) for row, q in zip(rows, corrected, strict=True)}
+
+
+def _count_replay(conn: sqlite3.Connection, run_id: int) -> None:
+    conn.execute("""INSERT INTO run_replays (run_id, count) VALUES (?, 1)
+                    ON CONFLICT(run_id) DO UPDATE SET count = count + 1""", (run_id,))
 
 
 def record_results(workspace: str, runs: list[tuple[StudyResult, dict | None]]) -> None:
-    """Record every completed request, then annotate copies with the current family."""
+    """Record each distinct test and count subsequent executions as re-runs."""
     if not runs:
         return
     version = code_version()
@@ -127,26 +134,39 @@ def record_results(workspace: str, runs: list[tuple[StudyResult, dict | None]]) 
             if result.study_id == "signal_backtest":
                 apply_deflation(result, _count_variants(conn, workspace, result.study_id, including=variant))
             primary = _primary(result)
-            written = conn.execute("""
-                INSERT INTO runs (workspace,study,parameters,variant,trial,data_hash,version,timestamp,primary_stat,p,q,verdict)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-            """, (workspace, result.study_id, canonical(params), variant, trial, data_hash, version,
-                  datetime.now(UTC).isoformat(), primary.name if primary else None, primary.p if primary else None,
-                  primary.q if primary else None, result.verdict))
-            trials.append((written.lastrowid, trial))
+            stats = (primary.name if primary else None, primary.p if primary else None,
+                     primary.q if primary else None, result.verdict)
+            existing = conn.execute("""SELECT id FROM runs WHERE workspace=? AND variant=? AND data_hash=?
+                                       ORDER BY id DESC LIMIT 1""", (workspace, variant, data_hash)).fetchone()
+            if existing is None:
+                written = conn.execute("""
+                    INSERT INTO runs (workspace,study,parameters,variant,trial,data_hash,version,timestamp,primary_stat,p,q,verdict)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                """, (workspace, result.study_id, canonical(params), variant, trial, data_hash, version,
+                      datetime.now(UTC).isoformat(), *stats))
+                run_id = written.lastrowid
+            else:
+                run_id = existing["id"]
+                _count_replay(conn, run_id)
+                conn.execute("""UPDATE runs SET trial=?, version=?, primary_stat=?, p=?, q=?, verdict=? WHERE id=?""",
+                             (trial, version, *stats, run_id))
+            trials.append((run_id, trial, (variant, data_hash)))
             result.params.update(dataHash=data_hash, codeVersion=version, workspaceId=workspace)
         family = _family(conn, workspace)
-        for (result, _), (run_id, trial) in zip(runs, trials, strict=True):
+        for (result, _), (run_id, trial, identity) in zip(runs, trials, strict=True):
             params = result.params
             params["workspaceTestCount"] = float(len(family))
-            params["workspaceQ"] = family.get(trial, "unavailable")
+            params["workspaceQ"] = family.get(identity, "unavailable")
             variants = result.payload.data["variantCount"] if result.study_id == "signal_backtest" else None
             # Workspace inference is an effective calculation parameter. Keep earlier results immutable.
             key = digest([trial, workspace, params["workspaceTestCount"], params["workspaceQ"], variants])
             params["reproducibilityKey"] = key
             conn.execute("INSERT OR IGNORE INTO reproducible_results VALUES (?, ?)",
                          (key, result.model_dump_json(by_alias=True)))
-            conn.execute("INSERT INTO run_results VALUES (?, ?)", (run_id, key))
+            conn.execute("INSERT OR IGNORE INTO replay_keys SELECT key, run_id FROM run_results WHERE run_id=?", (run_id,))
+            conn.execute("INSERT OR IGNORE INTO replay_keys VALUES (?, ?)", (key, run_id))
+            conn.execute("""INSERT INTO run_results VALUES (?, ?)
+                            ON CONFLICT(run_id) DO UPDATE SET key=excluded.key""", (run_id, key))
 
 
 def count_variants(workspace: str, study_id: str, *, including: str | None = None) -> int:
@@ -169,17 +189,21 @@ def list_runs(workspaceId: str | None = None, limit: int = Query(100, ge=1, le=1
     with closing(_connect()) as conn, conn:
         conn.execute("BEGIN")
         family = _family(conn, workspace)
-        rows = conn.execute("""SELECT runs.*, run_results.key AS result_key, COALESCE(run_replays.count, 0) AS rerun_count
-                            FROM runs
-                            LEFT JOIN run_results ON run_results.run_id = runs.id
-                            LEFT JOIN run_replays ON run_replays.run_id = runs.id
-                            WHERE workspace=? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?""",
+        rows = conn.execute("""WITH tests AS (
+                                SELECT MAX(runs.id) AS id, COUNT(*) - 1 + SUM(COALESCE(run_replays.count, 0)) AS rerun_count
+                                FROM runs LEFT JOIN run_replays ON run_replays.run_id = runs.id
+                                WHERE workspace=? GROUP BY variant, data_hash
+                            )
+                            SELECT runs.*, run_results.key AS result_key, tests.rerun_count FROM tests
+                            JOIN runs ON runs.id = tests.id
+                            LEFT JOIN run_results ON run_results.run_id = tests.id
+                            WHERE (? IS NULL OR tests.id < ?) ORDER BY tests.id DESC LIMIT ?""",
                             (workspace, before, before, limit)).fetchall()
     return {"workspaceId": workspace, "testCount": len(family), "runs": [
         {"id": row["id"], "studyId": row["study"], "params": json.loads(row["parameters"]),
          "dataHash": row["data_hash"], "codeVersion": row["version"], "timestamp": row["timestamp"],
          "statistic": row["primary_stat"], "p": row["p"], "q": row["q"], "verdict": row["verdict"],
-         "workspaceQ": family.get(row["trial"]), "reproducibilityKey": row["result_key"],
+         "workspaceQ": family.get((row["variant"], row["data_hash"])), "reproducibilityKey": row["result_key"],
          "rerunCount": row["rerun_count"]} for row in rows]}
 
 
@@ -193,7 +217,9 @@ def rerun(body: RerunRequest):
         row = conn.execute("SELECT body FROM reproducible_results WHERE key = ?", (body.reproducibilityKey,)).fetchone()
         if row is None:
             raise ApiError(404, "unknown_reproducibility_key", "No saved run matches that reproducibility key")
-        conn.execute("""INSERT INTO run_replays (run_id, count)
-                        SELECT run_id, 1 FROM run_results WHERE key = ? ORDER BY run_id LIMIT 1
-                        ON CONFLICT(run_id) DO UPDATE SET count = count + 1""", (body.reproducibilityKey,))
+        original = conn.execute("""SELECT run_id FROM replay_keys WHERE key = ?
+                                   UNION ALL SELECT run_id FROM run_results WHERE key = ?
+                                   LIMIT 1""", (body.reproducibilityKey, body.reproducibilityKey)).fetchone()
+        if original is not None:
+            _count_replay(conn, original["run_id"])
     return json.loads(row["body"])
