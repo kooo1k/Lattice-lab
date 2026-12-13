@@ -321,9 +321,6 @@ function VerdictCard({ result }: { result: HypothesisResult }) {
     <section className={`lab-card lab-verdict tone-${v?.tone ?? 'neutral'}`} aria-label="Overall verdict">
       <div className="lab-verdict-k">Overall verdict</div>
       <div className="lab-verdict-v">{v?.label ?? result.overall}</div>
-      <p>
-        {result.passed} of {result.total} tests pass
-      </p>
       <div className="lab-meter-head">
         <span>Evidence strength</span>
         <span className="mono">{e.label}</span>

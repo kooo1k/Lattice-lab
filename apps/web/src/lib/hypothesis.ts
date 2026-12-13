@@ -1,6 +1,6 @@
 // Hypothesis lab (HL-04, HL-06): the parsed spec as editable chips, the lead-lag profile, the verdict and the
 // actions. Pure, for tests. Nothing is computed: the API returns the correlations, band and verdicts.
-import type { Freq, HypothesisResult, HypothesisSpec, LensPayload, StudyResult, Verdict } from '@contracts';
+import type { Freq, HypothesisResult, HypothesisSpec, LensPayload, StudyResult } from '@contracts';
 import { fmtNum } from './format';
 import { pythonWithContext } from './inspector';
 import { formatDay } from './time';
