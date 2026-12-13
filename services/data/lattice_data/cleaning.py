@@ -141,7 +141,7 @@ def clean_series(
         return out
 
     # 2. Stale repeated-price filter on 24/7 crypto/token feeds (skip tokenized RWAs whose
-    # off-session resting hours are needed intact for Friday 16:00 / Monday 09:35 ET extraction).
+    # off-session resting hours are needed intact for Friday 16:00 / Monday 10:00 ET extraction).
     is_rwa = instrument is not None and instrument.asset_class in (
         "tokenized_stock",
         "tokenized_commodity",

@@ -2,8 +2,8 @@
 
 Per docs/ARCHITECTURE.md:
 CoinGecko's tokenized-stock data reflects the on-chain market, not the exchange.
-The Monday open is taken as the tokenized price 5 minutes after the NYSE open
-(09:35 ET); the Friday close as the tokenized price at 16:00 ET.
+On hourly data, the Monday open proxy uses the 10:00 ET hourly bar, 30 minutes
+after the NYSE open (09:30 ET); the Friday close uses the 16:00 ET hourly bar.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ NY_TZ = ZoneInfo("America/New_York")
 MONDAY_OPEN_ASSUMPTION = Assumption(
     name="Monday open proxy",
     ok=True,
-    detail="tokenized price at 09:35 ET; Friday close at 16:00 ET",
+    detail="tokenized price at the 10:00 ET hourly bar (30 minutes after the NYSE open); Friday close at 16:00 ET",
 )
 
 ProxyMetric = Literal[
@@ -177,7 +177,7 @@ def extract_monday_open_windows(
     *,
     respect_nyse_holidays: bool = True,
 ) -> list[MondayOpenWindow]:
-    """Extract Friday 16:00 ET close, pre-open weekend close, and Monday 09:35 ET open proxy."""
+    """Extract Friday 16:00 ET close, pre-open weekend close, and Monday 10:00 ET hourly open proxy (30m after open)."""
     if not series.points:
         return []
 
@@ -297,8 +297,8 @@ def monday_open_proxy_series(
             kind="calendar_align",
             count=len(points),
             detail=(
-                "Aligned 24/7 tokenized prices to Friday 16:00 ET close and "
-                "Monday 09:35 ET open proxy."
+                "Aligned 24/7 tokenized prices to Friday 16:00 ET close and the "
+                "Monday 10:00 ET hourly bar (30 minutes after the NYSE open)."
             ),
         )
     )

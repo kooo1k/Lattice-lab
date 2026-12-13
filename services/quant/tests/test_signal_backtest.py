@@ -121,9 +121,9 @@ def test_deflated_sharpe_penalizes_the_actual_number_of_trials():
     ((-1, 2), (1, 2), (-1, 1), "not_significant", None, "The results after costs do not show a clear gain or loss."),
     ((1, 2), (1, 2), (1, 2), "significant", "positive", "the strategy makes money"),
     ((-1, 1), (-2, -1), (-2, -1), "significant", "negative",
-     "no edge before costs; the loss comes mainly from trading costs"),
+     "no edge before costs; the loss comes from trading costs"),
     ((-1, 1), (-2, -1), (-2, 1), "not_significant", None,
-     "no edge before costs; the loss comes mainly from trading costs"),
+     "no edge before costs; the loss comes from trading costs"),
 ])
 def test_backtest_verdict_rules(gross, net, sharpe, verdict, direction, finding):
     assert _verdict(gross, net, sharpe, held_out=30, round_trips=20) == (verdict, direction, finding)

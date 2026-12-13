@@ -380,6 +380,14 @@ class StudyEvaluator:
                 range_from_iso=range_from_iso, range_to_iso=range_to_iso,
             )
             result = self._run_model(model, ctx)
+            if study_id in _WEEKEND_HOURLY_STUDY_IDS and result.method and result.method.assumptions:
+                for assumption in result.method.assumptions:
+                    if assumption.name == "Monday open proxy":
+                        assumption.detail = (
+                            "DA-28: Friday 16:00 ET close; latest pre-open price before 09:30 ET; "
+                            "Monday open proxy uses the 10:00 ET hourly bar, 30 minutes after the "
+                            "NYSE open. NYSE holidays shift to adjacent sessions; ET DST is respected."
+                        )
             if bt_fee_quote is not None and bt_fee_quote.fee_known and bt_fee_quote.provenance is not None:
                 result.provenance.append(bt_fee_quote.provenance)
             result.params["parameterHash"] = digest(resolved_params)

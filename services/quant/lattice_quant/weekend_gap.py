@@ -91,20 +91,27 @@ def influence_diagnostic(x: np.ndarray, y: np.ndarray, dates: list[str], beta_se
               for date, cook, delta, valid in zip(dates, cooks, change, supported, strict=True)]
     return {"id": "cooks_distance", "methodName": "Cook’s distance and leave-one-weekend-out OLS",
             "betaStandardError": beta_se, "points": points,
+            "flaggedWeekends": [point for point in points if point["flagged"]],
             "flaggedDates": [point["date"] for point in points if point["flagged"]]}
 
 
-def sensitivity_fits(x: np.ndarray, y: np.ndarray, dates: list[str], full: WeekendEvidence) -> list[dict]:
-    fits = [{"methodName": "OLS with Newey–West uncertainty", "n": len(y), "excludedDate": None,
+def sensitivity_fits(x: np.ndarray, y: np.ndarray, dates: list[str], full: WeekendEvidence,
+                     flagged: list[dict]) -> list[dict]:
+    fits = [{"id": "fullFit", "methodName": "OLS with Newey–West uncertainty", "n": len(y), "excludedDate": None,
              "beta": full.beta, "ci": list(full.beta_ci)}]
-    keep = np.array([not date.startswith("2026-11-23") for date in dates])
-    if not keep.all() and np.unique(x[keep]).size >= 2:
-        reduced = ols_hac(x[keep], y[keep])
-        fits.append({"methodName": "OLS with Newey–West uncertainty", "n": int(keep.sum()),
-                     "excludedDate": "2026-11-23", "beta": reduced.beta, "ci": list(reduced.ci)})
+    influential = max(flagged, key=lambda weekend: abs(weekend["deltaBeta"]), default=None)
+    if influential is not None:
+        keep = np.array([date != influential["date"] for date in dates])
+        try:
+            ci = list(ols_hac(x[keep], y[keep]).ci)
+        except ValueError:
+            ci = None  # The deletion slope may be finite even if its HAC uncertainty is undefined.
+        fits.append({"id": "withoutFlaggedWeekend", "methodName": "OLS with Newey–West uncertainty", "n": int(keep.sum()),
+                     "excludedDate": influential["date"][:10], "excludedWeekend": influential,
+                     "beta": influential["betaWithout"], "ci": ci})
     robust = sm.RLM(y, sm.add_constant(x, has_constant="add"), M=sm.robust.norms.HuberT()).fit()
     robust_ci = robust.conf_int()[1]
-    fits.append({"methodName": "Huber regression (H1 uncertainty)", "n": len(y), "excludedDate": None,
+    fits.append({"id": "huberFit", "methodName": "Huber regression (H1 uncertainty)", "n": len(y), "excludedDate": None,
                  "beta": float(robust.params[1]), "ci": robust_ci.tolist() if np.isfinite(robust_ci).all() else None})
     return fits
 
@@ -181,6 +188,9 @@ def run(ctx: ModelContext) -> StudyResult:
         breaks.extend(_break_tests(y[recent], design[recent], trailing.resid, trailing_dates, used_for_verdict=False))
     detected = _detected_break(breaks)
     influence = influence_diagnostic(x, y, dates, evidence.beta_se)
+    fits = sensitivity_fits(x, y, dates, evidence, influence["flaggedWeekends"])
+    sensitivity = {fit["id"]: fit for fit in fits}
+    sensitivity.setdefault("withoutFlaggedWeekend", None)
     ps = [evidence.slope_p, evidence.forecast_p, evidence.placebo_p]
     adequate = len(windows) >= 30 and len(evidence.predictions) >= 12
     effect = (evidence.gain > 0 and evidence.gain_ci[0] > 0
@@ -229,7 +239,7 @@ def run(ctx: ModelContext) -> StudyResult:
                                                    "detail": "Flag each weekend whose removal changes beta by more "
                                                              "than one full-fit Newey–West standard error.",
                                                    "flaggedDates": influence["flaggedDates"]}],
-                                  "sensitivityFits": sensitivity_fits(x, y, dates, evidence)}),
+                                  "sensitivityFits": fits, "sensitivity": sensitivity}),
         method=MethodInfo(model="weekend_gap", version=VERSION,
                           formula="x=100 log(P_pre/P_Fri); y=100 log(P_open/P_Fri); y=a+b*x; incremental null b=1",
                           assumptions=[

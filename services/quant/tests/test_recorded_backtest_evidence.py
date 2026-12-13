@@ -55,6 +55,10 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
     assert fits[2]["beta"] == pytest.approx(sm.RLM(y, x, M=sm.robust.norms.HuberT()).fit().params[1])
     assert influence["points"][index]["cooksDistance"] == pytest.approx(reference.get_influence().cooks_distance[0][index])
     assert abs(influence["points"][index]["deltaBeta"]) > influence["betaStandardError"]
+    assert gap["sensitivity"]["fullFit"] == fits[0]
+    assert gap["sensitivity"]["huberFit"] == fits[2]
+    assert gap["sensitivity"]["withoutFlaggedWeekend"]["excludedWeekend"] == influence["points"][index]
+    assert influence["flaggedWeekends"] == [influence["points"][index]]
     note = gap["evidenceNote"]
     forecast = weekend["stats"][1]
     assert note["sampleSize"] == 67 and note["unit"] == "squared percentage points"
@@ -85,6 +89,15 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
     assert "applied to the whole history because no earlier calibration exists" in data["costBasis"]
     assert data["costRange"]["referenceNotionalUsd"] == 1000
     assert data["equity"][0]["equity"] == 10_000
+    assert data["exposure"] == {"tradeSizeUsd": 1000, "accountSizeUsd": 10_000, "accountSharePct": 10,
+                              "label": "$1,000 per trade, 10% of a $10,000 account"}
+    traded = sum(trade["notionalUsd"] for trade in data["trades"])
+    pnl = sum(trade["pnlUsd"] for trade in data["trades"])
+    assert data["entryNotionalTradedUsd"] == pytest.approx(traded)
+    assert data["pnlPerDollarTraded"] == pytest.approx(pnl / traded)
+    assert data["costRange"]["upper"]["pnlPerDollarTraded"] == data["pnlPerDollarTraded"]
+    assert all(level["exposure"] == data["exposure"] for level in data["sensitivity"])
+    assert data["costDriven"] is False
     assert data["costRange"]["legsAboveRecordedSize"] == 0
     assert data["totalReturnPct"] == pytest.approx(-.758839388)
     assert data["totalReturnCi"] == pytest.approx([-2.56525935, .86211422])
@@ -127,13 +140,25 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
     ):
         other = post("/studies/run", {"studyId": "signal_backtest", "workspaceId": f"{asset}-weekend-range",
                      "range": demo["weekendGap"]["range"], "params": {"y": f"{asset}_monday_gap", "pool": pool}})
-        paired = other["payload"]["data"]["costRange"]
+        other_data = other["payload"]["data"]
+        paired = other_data["costRange"]
         assert paired["referenceNotionalUsd"] < paired["largestRecordedTradeUsd"] < 1000
         assert paired["legsAboveRecordedSize"] == 0
         assert paired["lower"]["totalReturnPct"] == pytest.approx(lower)
         assert paired["upper"]["totalReturnPct"] == pytest.approx(upper)
         assert other["verdict"] == expected
         assert paired["direction"] == ("negative" if expected == "significant" else None)
+        driven = asset in {"aaplx", "spyx"}
+        assert paired["costDriven"] == other_data["costDriven"] == driven
+        for level in (paired["lower"], paired["upper"]):
+            assert level["exposure"]["accountSharePct"] == pytest.approx(paired["referenceNotionalUsd"] / 100)
+            assert level["pnlPerDollarTraded"] == pytest.approx(
+                level["totalReturnPct"] * 100 / level["entryNotionalTradedUsd"])
+            assert level["costDriven"] == driven
+        if driven:
+            charge_finding = "no edge before costs; the loss comes from trading costs"
+            assert other_data["finding"] == paired["finding"] == charge_finding
+            assert paired["lower"]["finding"] == paired["upper"]["finding"] == charge_finding
 
     oversized = post("/studies/run", {"studyId": "signal_backtest", "range": demo["weekendGap"]["range"],
                      "params": {"y": "nvdax_monday_gap", "pool": "49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6",

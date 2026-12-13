@@ -147,3 +147,8 @@ If the fee is unknown the backtest returns 422 without a costed result.
 ## Study hypothesis notes
 
 `POST /studies/run` (and `POST /studies/run-batch`) accept an optional top-level `"hypothesis"` plain-text field (maximum 500 characters; control characters stripped and HTML special characters escaped; oversized or non-string values return `400 invalid_params`). The note is stored with the run in the research ledger and returned on each entry of `GET /ledger` as `runs[].hypothesis` (`string | null`).
+
+
+## Monday-open proxy
+
+Weekend-gap studies (`weekend_gap`, weekend `model_fit`, and weekend `signal_backtest`) measure the Monday open using the **10:00 ET hourly bar, 30 minutes after the NYSE open** (paired with the Friday 16:00 ET close and the latest observed pre-open bar before 09:30 ET; NYSE holidays shift to adjacent sessions and `America/New_York` DST is respected).
