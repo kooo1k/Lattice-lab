@@ -92,7 +92,7 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
 type Share = { status: 'idle' } | { status: 'running' } | { status: 'ok'; result: HypothesisResult } | { status: 'error'; error: string };
 
 /** Workbench: test the current pair as a claim, then show its Blink. */
-export function BlinkShareButton({ claim, disabled }: { claim: string | null; disabled?: boolean }) {
+export function BlinkShareButton({ claim, disabled, quiet = false }: { claim: string | null; disabled?: boolean; quiet?: boolean }) {
   const [open, setOpen] = useState(false);
   const [share, setShare] = useState<Share>({ status: 'idle' });
   const box = useRef<HTMLDivElement>(null);
@@ -131,7 +131,12 @@ export function BlinkShareButton({ claim, disabled }: { claim: string | null; di
   const v = share.status === 'ok' ? VERDICT[share.result.overall] : null;
   return (
     <div className="blink-share" ref={box}>
-      <button type="button" className="action-button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} disabled={disabled || !claim}>
+      <button type="button" className={quiet ? 'quiet-button' : 'action-button'} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} disabled={disabled || !claim}>
+        {quiet && (
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M8 10V2.5M5 5.5l3-3 3 3M3 9v3.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V9" />
+          </svg>
+        )}
         Share as Blink
       </button>
       {open && claim && (

@@ -9,7 +9,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { api, type LedgerRun } from '@/lib/api';
 import { cleaningLog } from '@/lib/bottomTabs';
 import { largestOutliers, marks, placeLabels, textWidth } from '@/lib/density';
-import { fmtNum, fmtP } from '@/lib/format';
+import { fmtNum, fmtP, verdictInfo } from '@/lib/format';
 import { ALPHA, DERIVED_NAMES, fmtQ, paramWords, plainIds } from '@/lib/ledger';
 import { diagnostic, firstRegressor, fmtMove, outsideBand, outsidePI, signed, termLabel, type ModelRow, type Unit } from '@/lib/modelFit';
 import { feedLabel, SOURCE_LABEL } from '@/lib/provenance';
@@ -140,20 +140,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
         </div>
         <h1 className="mw-h1">{props.title}</h1>
         {p && <Formula p={p} unitWord={props.unitWord} />}
-        <label className="mw-hyp">
-          <span className="mw-hyp-k">Hypothesis</span>
-          <input
-            type="text"
-            value={props.hypothesis}
-            placeholder="Write your hypothesis…"
-            maxLength={280}
-            onChange={(e) => props.onHypothesis(e.target.value)}
-            aria-describedby="mw-hyp-note"
-          />
-          <span id="mw-hyp-note" className="mw-hyp-note">
-            saved with the run
-          </span>
-        </label>
+        <Hypothesis value={props.hypothesis} onChange={props.onHypothesis} />
       </header>
 
       {props.banner}
@@ -352,11 +339,47 @@ function benchmarkOf(note: EvidenceNote | null, c: WeekendContrast | null): stri
   return n ? n[1].trim() : null;
 }
 
-const yesNo = (v: boolean | null) => (v == null ? <span className="dim">not tested</span> : <span className={v ? 'mw-yes' : 'mw-no'}>{v ? 'yes' : 'no'}</span>);
+const yesNo = (v: boolean | null) => (v == null ? <span className="mw-pill-nt">not tested</span> : <span className={v ? 'mw-yes' : 'mw-no'}>{v ? 'yes' : 'no'}</span>);
 const ci = (lo: number | null | undefined, hi: number | null | undefined, d = 2) => (lo != null && hi != null ? `[${signed(lo, d)}, ${signed(hi, d)}]` : '');
 
-/** The answer: the verdict, the result lines, the two questions with their numbers, then stability and what would
- * change the verdict. Only the yes/no words and the verdict badge carry colour. */
+/** The verdict's colour on the card: green when significant, amber when conditional or unstable, muted red otherwise. */
+function verdictTone(v: StudyResult['verdict'] | null | undefined): 'pos' | 'warn' | 'neg' {
+  const t = verdictInfo(v)?.tone;
+  return t === 'pos' ? 'pos' : t === 'warn' ? 'warn' : 'neg';
+}
+
+/** A placebo p at its floor, 1/(shifts + 1), is a bound, not an estimate: "≤ 0.013". */
+function placeboP(pv: number | null | undefined, shifts: number): { text: string; tip?: string } {
+  if (pv == null || !Number.isFinite(pv)) return { text: '—' };
+  if (shifts > 0 && Math.abs(pv - 1 / (shifts + 1)) < 1e-9) return { text: `≤ ${fmtP(pv)}`, tip: `smallest possible with ${shifts} shifted timings` };
+  return { text: fmtP(pv) };
+}
+
+/** The evidence note without sentences that point at a check the page does not show. */
+function noteText(note: EvidenceNote, checkShown: boolean): string {
+  if (checkShown) return note.text;
+  return note.text
+    .split(/(?<=\.)\s+/)
+    .filter((x) => !/\bcheck shown\b/i.test(x))
+    .join(' ');
+}
+
+function Stats({ rows }: { rows: [string, ReactNode, string?][] }) {
+  return (
+    <dl className="mw-stats">
+      {rows.map(([k, v, tip]) => (
+        <div key={k} className="mw-stat">
+          <dt>{k}</dt>
+          <dd title={tip}>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** The answer: the verdict as the card's anchor, the result lines, the two questions with their key number large,
+ * then stability and what would change the verdict. Only the verdict, the yes/no pills and the stability icon carry
+ * colour. */
 function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: StudyResult; p: ModelPayload; gap: StudyResult | null; contrast: WeekendContrast | null; outcome: string; unitWord: [string, string] }) {
   const [more, setMore] = useState(false);
   const reg = firstRegressor(p);
@@ -364,18 +387,24 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
   const q = num(result.params?.workspaceQ);
   const tests = num(result.params?.workspaceTestCount);
   const placebo = diagnostic(p, 'placebo');
+  const plc = placeboP(placebo?.p ?? p.placebo.p, p.placebo.shuffled.length);
   const note = evidenceOf(gap) ?? evidenceOf(result);
   const brk = breakOf(gap);
   const verdict = gap?.verdict ?? result.verdict;
+  const vi = verdictInfo(verdict);
   const tracks = c ? c.p < ALPHA && (q == null || q < ALPHA) : null;
-  const bench = benchmarkOf(note, contrast);
+  const bench = benchmarkOf(note, contrast) ?? 'the benchmark';
   const gain = contrast?.gain ?? null;
   const beats = contrast?.edge == null ? null : contrast.edge === 'some';
   const unitTip = note?.unit ? `in ${note.unit}` : undefined;
+  const check = note?.closestCheck ?? null;
+  const short = note ? noteText(note, false) : '';
+  const long = note ? noteText(note, more && !!check) : '';
+  const hasMore = !!note && (!!check || note.additionalObservations != null || note.sampleSize != null || long !== short);
   return (
-    <section className="card mw-answer" aria-label="Answer">
+    <section className={`card mw-answer tone-${verdictTone(verdict)}`} aria-label="Answer">
       <div className="mw-ans-top">
-        <span className="mw-ans-badge">{verdictPill(verdict)}</span>
+        {vi && <p className="mw-verdict">{vi.label}</p>}
         <ul className="mw-ans-lines">
           <li>
             Tracks {outcome}: {yesNo(tracks)}
@@ -389,7 +418,7 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
           </li>
           {gain && (
             <li>
-              Beats {bench ?? 'the benchmark'}: {yesNo(beats)} · p {fmtP(gain.p)}
+              Beats {bench}: {yesNo(beats)} · p {fmtP(gain.p)}
               {contrast?.heldOut != null && (
                 <>
                   {' '}
@@ -404,79 +433,133 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
         <div>
           <h3>Does it track {outcome}?</h3>
           {c ? (
-            <dl className="mw-kvl">
-              <dt>β</dt>
-              <dd>
-                {signed(c.estimate, 3)} <span className="dim">95% interval {ci(c.ciLow, c.ciHigh)}</span>
-              </dd>
-              <dt title="Standard error">SE</dt>
-              <dd>{fmtNum(c.se, 3)}</dd>
-              <dt>p</dt>
-              <dd>{fmtP(c.p)}</dd>
-              <dt title="p corrected for every test in this workspace (Benjamini–Hochberg)">q</dt>
-              <dd>
-                {q != null ? fmtQ(q) : '—'}
-                {tests != null && <span className="dim"> across {tests} tests</span>}
-              </dd>
-              <dt>placebo p</dt>
-              <dd title={`real fit ${fmtNum(p.placebo.observed, 2)} against ${p.placebo.shuffled.length} shifted timings`}>{fmtP(placebo?.p ?? p.placebo.p)}</dd>
-            </dl>
+            <>
+              <p className="mw-key">
+                <span className="mw-key-k">β</span> {signed(c.estimate, 2)}
+              </p>
+              <p className="mw-key-ci">95% interval {ci(c.ciLow, c.ciHigh)}</p>
+              <Stats
+                rows={[
+                  ['SE', fmtNum(c.se, 3), 'standard error'],
+                  ['p', fmtP(c.p)],
+                  ['q', <>{q != null ? fmtQ(q) : '—'}</>, tests != null ? `p corrected for the ${tests} tests in this workspace` : undefined],
+                  ['placebo p', plc.text, plc.tip ?? `real fit ${fmtNum(p.placebo.observed, 2)} against ${p.placebo.shuffled.length} shifted timings`],
+                ]}
+              />
+            </>
           ) : (
             <p className="dim">The fit returned no coefficient for the driver.</p>
           )}
         </div>
         <div>
-          <h3>Does it beat {bench ?? 'the benchmark'}?</h3>
+          <h3>Does it beat {bench}?</h3>
           {gain ? (
-            <dl className="mw-kvl">
-              <dt title={note?.measure ?? undefined}>forecast gain</dt>
-              <dd title={unitTip}>
-                {signed(gain.value, 2)} <span className="dim">95% interval {gain.ci ? ci(gain.ci[0], gain.ci[1]) : '—'}</span>
-              </dd>
-              <dt>p</dt>
-              <dd>{fmtP(gain.p)}</dd>
-              <dt>held-out {unitWord[1]}</dt>
-              <dd>{contrast?.heldOut ?? '—'}</dd>
-            </dl>
+            <>
+              <p className="mw-key" title={[note?.measure, unitTip].filter(Boolean).join(', ') || undefined}>
+                <span className="mw-key-k">forecast gain</span> {signed(gain.value, 2)}
+              </p>
+              <p className="mw-key-ci">95% interval {gain.ci ? ci(gain.ci[0], gain.ci[1]) : '—'}</p>
+              <Stats
+                rows={[
+                  ['p', fmtP(gain.p)],
+                  [`held-out ${unitWord[1]}`, contrast?.heldOut != null ? String(contrast.heldOut) : '—'],
+                ]}
+              />
+            </>
           ) : (
             <p className="dim">{gap ? 'The out-of-sample test returned no forecast gain.' : 'Not tested for this model.'}</p>
           )}
         </div>
       </div>
-      <div className="mw-ans-foot">
-        {brk && (
-          <p className="mw-ans-line">
-            Unstable: the relationship changed on {formatDay(brk.date, false)}
-            {brk.p != null && <> (break test p {fmtP(brk.p)})</>}
-          </p>
-        )}
-        {note && (
-          <div className={`mw-ans-change${more ? ' open' : ''}`}>
-            <span className="mw-k">What would change the verdict</span>
-            <span className="mw-ans-text">{note.text}</span>
-            {more && (
-              <span className="mw-ans-more">
-                {note.closestCheck && (
-                  <span>
-                    {note.closestCheck.label}: {fmtNum(note.closestCheck.value, 3)}, needs {note.closestCheck.direction === 'at_least' ? 'at least' : 'at most'} {fmtNum(note.closestCheck.threshold, 3)}.
-                  </span>
-                )}
-                {note.additionalObservations != null && (
-                  <span>
-                    {' '}
-                    More data needed: {String(note.additionalObservations)} {unitWord[1]}.
-                  </span>
-                )}
-                {note.sampleSize != null && <span> Based on {note.sampleSize} {unitWord[1]}.</span>}
-              </span>
-            )}
-            <button type="button" className="wb-link" aria-expanded={more} onClick={() => setMore((m) => !m)}>
-              {more ? 'Less' : 'More'}
-            </button>
-          </div>
-        )}
-      </div>
+      {(brk || note) && (
+        <div className="mw-ans-foot">
+          {brk && (
+            <p className="mw-ans-line">
+              <svg className="mw-warn-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 1.8 15 14H1L8 1.8Z" fill="currentColor" opacity="0.18" />
+                <path d="M8 1.8 15 14H1L8 1.8Z M8 6v3.6 M8 11.6v.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <b>Unstable:</b> the relationship changed on {formatDay(brk.date, false)}
+              {brk.p != null && <> (break test p {fmtP(brk.p)})</>}
+            </p>
+          )}
+          {note && (
+            <div className={`mw-ans-change${more ? ' open' : ''}`}>
+              <span className="mw-ans-k">What would change the verdict</span>
+              <span className="mw-ans-text">{more ? long : short}</span>
+              {more && (
+                <span className="mw-ans-more">
+                  {check && (
+                    <span>
+                      {check.label}: {fmtNum(check.value, 3)}, needs {check.direction === 'at_least' ? 'at least' : 'at most'} {fmtNum(check.threshold, 3)}.
+                    </span>
+                  )}
+                  {note.additionalObservations != null && <span> More data needed: {String(note.additionalObservations)}.</span>}
+                  {note.sampleSize != null && (
+                    <span>
+                      {' '}
+                      Based on {note.sampleSize} {unitWord[1]}.
+                    </span>
+                  )}
+                </span>
+              )}
+              {hasMore && (
+                <button type="button" className="wb-link" aria-expanded={more} onClick={() => setMore((m) => !m)}>
+                  {more ? 'Less' : 'More'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </section>
+  );
+}
+
+/** "+ Add hypothesis", which opens an input in place; once written, the text in italics with an edit button. */
+function Hypothesis({ value, onChange }: { value: string; onChange: (t: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) input.current?.focus();
+  }, [editing]);
+  if (editing)
+    return (
+      <label className="mw-hyp">
+        <span className="sr-only">Hypothesis</span>
+        <input
+          ref={input}
+          type="text"
+          value={value}
+          placeholder="Write your hypothesis…"
+          maxLength={280}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={() => setEditing(false)}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && setEditing(false)}
+        />
+        <span className="mw-hyp-note">saved with the run</span>
+      </label>
+    );
+  if (!value.trim())
+    return (
+      <div className="mw-hyp">
+        <button type="button" className="quiet-button mw-hyp-add" onClick={() => setEditing(true)}>
+          + Add hypothesis
+        </button>
+      </div>
+    );
+  return (
+    <div className="mw-hyp">
+      <p className="mw-hyp-text">
+        <span className="sr-only">Hypothesis: </span>
+        {value}
+      </p>
+      <button type="button" className="mw-hyp-edit" aria-label="Edit hypothesis" title="Edit hypothesis" onClick={() => setEditing(true)}>
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M10.5 2.5l3 3L6 13H3v-3l7.5-7.5Z" />
+        </svg>
+      </button>
+    </div>
   );
 }
 
