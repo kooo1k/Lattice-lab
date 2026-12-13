@@ -9,7 +9,7 @@ from scipy.stats import binomtest, norm
 from statsmodels.stats.proportion import proportion_confint
 
 from lattice_quant.registry import get
-from lattice_quant.signal_backtest import deflated_sharpe, walk_forward
+from lattice_quant.signal_backtest import _verdict, deflated_sharpe, walk_forward
 
 
 def sample():
@@ -72,7 +72,7 @@ def test_equity_costs_and_uncertainty_match_reference(context):
     scenario = get("signal_backtest").run(replace(ctx, params={**ctx.params, "cadence": "weekly",
                                                                 "executionCost": future_cost}))
     data = scenario.payload.data
-    assert scenario.verdict == "conditional" and data["fixedCostBps"] == 10 and data["costAsOf"] is None
+    assert scenario.verdict == "significant" and data["fixedCostBps"] == 10 and data["costAsOf"] is None
     assert "before the first held-out entry" in data["costBasis"]
     first = data["trades"][0]
     assert first["entryCostUsd"] == pytest.approx(first["notionalUsd"] * 0.001)
@@ -105,3 +105,34 @@ def test_deflated_sharpe_penalizes_the_actual_number_of_trials():
     actual = deflated_sharpe(sr, n, 0, 0, count)
     assert actual == pytest.approx(expected)
     assert actual < deflated_sharpe(sr, n, 0, 0, 1)
+
+
+@pytest.mark.parametrize(("gross", "net", "sharpe", "verdict", "direction", "finding"), [
+    ((1, 2), (-2, -1), (-1, 1), "conditional", None, "edge before costs; significantly loses after costs"),
+    ((1, 2), (-1, 1), (1, 2), "conditional", None, "edge before costs; not distinguishable from zero after costs"),
+    ((-1, 2), (1, 2), (-1, 1), "not_significant", None, "The results after costs do not show a clear gain or loss."),
+    ((1, 2), (1, 2), (1, 2), "significant", "positive", "the strategy makes money"),
+    ((-1, 1), (-2, -1), (-2, -1), "significant", "negative", "the strategy loses money"),
+])
+def test_backtest_verdict_rules(gross, net, sharpe, verdict, direction, finding):
+    assert _verdict(gross, net, sharpe) == (verdict, direction, finding)
+
+
+def test_detected_break_reports_intervals_when_both_sides_have_enough_trades(context):
+    frame = sample()
+    split_date = frame.exit_at.iloc[60]
+    cost = {"kind": "constant_product", "pool": "sample", "reserveUsd": 1_000_000,
+            "fee": 0.0005, "asOf": "2023-12-31T12:00:00Z"}
+    ctx = replace(context, inputs={name: frame[name] for name in frame},
+                  params={"trainSize": 20, "capitalUsd": 1000, "executionCost": cost,
+                          "weekendBreak": {"date": split_date.isoformat(), "p": .01}})
+    data = get("signal_backtest").run(ctx).payload.data
+    split = data["breakSplit"]
+    assert split["sufficient"] and split["date"] == split_date.isoformat()
+    equity = [point["equity"] for point in data["equity"]]
+    for side, expected_return in (("before", equity[40] / equity[0] - 1),
+                                  ("after", equity[-1] / equity[40] - 1)):
+        stats = split[side]
+        assert stats["observations"] == 40 and stats["trades"] >= 10
+        assert stats["totalReturnPct"] == pytest.approx(100 * expected_return)
+        assert all(stats[key][0] <= stats[key][1] for key in ("totalReturnCi", "sharpeCi", "hitRateCi"))

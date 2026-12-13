@@ -10,7 +10,9 @@ from lattice_contracts.models import (
 from scipy.stats import norm
 
 from lattice_quant.bootstrap import stationary_interval
+from lattice_quant.evidence import check, evidence_note
 from lattice_quant.helpers import aligned_frame, positive_integer
+from lattice_quant.model_fit_diagnostics import single_break
 from lattice_quant.registry import Model, ModelContext, register
 from lattice_quant.verdicts import evidence_verdict
 from lattice_quant.rolling_ols import ols_hac
@@ -39,6 +41,20 @@ def _beta_batch(a: np.ndarray) -> np.ndarray:
     sxx = (x * x).sum(axis=1)
     return np.divide((x * y).sum(axis=1), sxx,
                      out=np.full(len(a), np.nan), where=sxx > 0)
+
+
+def detected_weekend_break(windows) -> dict | None:
+    """Use the same pre-open and opening observations as the weekend-gap fit."""
+    if len(windows) < 20:
+        return None
+    x, y = percent_log_return([(window.weekend_return, window.monday_gap) for window in windows]).T
+    design = np.column_stack([np.ones(len(x)), x])
+    residual = y - design @ (np.linalg.lstsq(design, y, rcond=None)[0])
+    dates = [window.monday_open_at for window in windows]
+    diagnostic, location = single_break(y, design, residual, dates)
+    if diagnostic.passed is False and location is not None:
+        return {"date": dates[location], "p": diagnostic.p}
+    return None
 
 
 def weekend_evidence(values: np.ndarray, train_size: int = 8) -> WeekendEvidence:
@@ -107,6 +123,14 @@ def run(ctx: ModelContext) -> StudyResult:
     effect = (evidence.gain > 0 and evidence.gain_ci[0] > 0
               and (evidence.beta_ci[0] > 1 or evidence.beta_ci[1] < 1))
     verdict = evidence_verdict(ps, effect_ok=effect, adequate=adequate)
+    checks = [check("Beat the pre-open price on later weekends", evidence.forecast_p, 0.05),
+              check("Weekend link beyond the pre-open price", evidence.slope_p, 0.05),
+              check("Beat shifted weekend comparisons", evidence.placebo_p, 0.05)]
+    if not adequate:
+        checks = [check("Complete weekends", len(windows), 30, minimum=True, scale=30),
+                  check("Weekends held back for testing", len(evidence.predictions), 12, minimum=True, scale=12)]
+    note = evidence_note(evidence.beta - 1, (evidence.beta_ci[1] - evidence.beta_ci[0]) / (2 * norm.isf(.025)),
+                         len(windows), "beta", "Slope beyond carrying forward the pre-open price", checks)
     exact = sum(w.exact_0935 for w in windows)
     stats = [Stat(name="Monday-gap beta", value=evidence.beta, ci=evidence.beta_ci,
                   p=evidence.slope_p, q=evidence.slope_p),
@@ -130,7 +154,8 @@ def run(ctx: ModelContext) -> StudyResult:
                             data={"points": [{"x": float(x), "y": float(y), "group": "weekend"}
                                              for x, y in values],
                                   "fits": [{"group": "weekend", "slope": evidence.beta,
-                                            "intercept": evidence.intercept, "ci": list(evidence.beta_ci)}]}),
+                                            "intercept": evidence.intercept, "ci": list(evidence.beta_ci)}],
+                                  "evidenceNote": note, "detectedBreak": detected_weekend_break(windows)}),
         method=MethodInfo(model="weekend_gap", version=VERSION,
                           formula="x=100 log(P_pre/P_Fri); y=100 log(P_open/P_Fri); y=a+b*x; incremental null b=1",
                           assumptions=[

@@ -41,6 +41,11 @@ def expanding_walk(y: np.ndarray, design: np.ndarray, dates: list[str]) -> Model
 
 def break_diagnostic(y: np.ndarray, design: np.ndarray, residual: np.ndarray,
                      dates: list[str]) -> ModelDiagnostic:
+    return single_break(y, design, residual, dates)[0]
+
+
+def single_break(y: np.ndarray, design: np.ndarray, residual: np.ndarray,
+                 dates: list[str]) -> tuple[ModelDiagnostic, int | None]:
     """Bai–Perron single-break SSR search with a fixed-design block wild bootstrap."""
     n, k = design.shape
     trim = max(ceil(0.15 * n), k + 3)
@@ -66,14 +71,14 @@ def break_diagnostic(y: np.ndarray, design: np.ndarray, residual: np.ndarray,
         best = np.minimum(best, rss)
     if location is None:
         return ModelDiagnostic(id="bai_perron", label="Bai–Perron", stat=None, p=None, passed=None,
-                               detail="No admissible split with full rank in both trimmed segments.")
+                               detail="No admissible split with full rank in both trimmed segments."), None
     # Use fractional SSR reduction, a monotone transform of the single-break sup-F statistic.
     scores = 1 - best / np.maximum(pooled, np.finfo(float).tiny)
     p = (1 + int(np.count_nonzero(scores[1:] >= scores[0] - 1e-12))) / len(scores)
     return ModelDiagnostic(id="bai_perron", label="Bai–Perron", stat=float(scores[0]), p=p,
                            passed=p >= 0.05,
                            detail=f"Best single break starts {dates[location]}. Statistic is fractional SSR "
-                                  "reduction. Approximate p from 199 fixed-design block wild draws (block 4).")
+                                  "reduction. Approximate p from 199 fixed-design block wild draws (block 4)."), location
 
 
 def residual_diagnostics(y: np.ndarray, design: np.ndarray, residual: np.ndarray,

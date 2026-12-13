@@ -8,6 +8,7 @@ from lattice_contracts.models import CleaningStep, Provenance
 from lattice_data.monday_open import NY_TZ, extract_monday_open_windows
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import ModelContext
+from lattice_quant.weekend_gap import detected_weekend_break
 
 from app.model_inputs import _series, _stamp, daily_changes
 from app.pool_inputs import _mint, execution_inputs
@@ -27,8 +28,11 @@ def _frames(provider: DataProvider, key: str, x: str, start: datetime, end: date
         raise ApiError(400, "invalid_params", "Backtest requires positive prices at unique observed times")
     provenance = [raw.provenance]
     rows = []
+    weekend_break = None
     if weekly:
-        for window in extract_monday_open_windows(raw):
+        windows = extract_monday_open_windows(raw)
+        weekend_break = detected_weekend_break(windows)
+        for window in windows:
             exit_at = pd.Timestamp(window.monday_open_at)
             cutoff = _stamp(exit_at.tz_convert(NY_TZ).date(), time(8))
             after = prices.index.searchsorted(cutoff, side="right")
@@ -56,14 +60,14 @@ def _frames(provider: DataProvider, key: str, x: str, start: datetime, end: date
         "Friday close to Monday 08:00 ET signal, next observed pre-open entry and DA-28 opening exit."
         if weekly else "Each entry uses the latest observed signal strictly before the entry and the next observed exit."
     )))
-    return frame, provenance, instrument, weekly
+    return frame, provenance, instrument, weekly, weekend_break
 
 
 def build_backtest_context(provider: DataProvider, params: dict[str, Any], start: datetime,
                            end: datetime, range_from: str, range_to: str) -> ModelContext:
     if params.get("lookAhead") or params.get("walkForward") is False:
         raise ApiError(400, "invalid_params", "Only walk-forward backtests with inputs known before entry are supported")
-    frame, provenance, asset, weekly = _frames(provider, str(params["y"]), str(params["x"]), start, end)
+    frame, provenance, asset, weekly, weekend_break = _frames(provider, str(params["y"]), str(params["x"]), start, end)
     historical = params.get("historicalCost")
     if historical is None:
         cost, sources = execution_inputs(provider, params, start, end)
@@ -89,6 +93,7 @@ def build_backtest_context(provider: DataProvider, params: dict[str, Any], start
                                   fetched_at=stamp.isoformat(), sample=provider.fixture_mode))
     if asset.ids.solana_mint and cost.get("base") != asset.ids.solana_mint:
         raise ApiError(400, "invalid_params", "Pool costs must match the traded asset's Solana mint")
-    model_params = {**params, "executionCost": cost, "cadence": "weekly" if weekly else "daily"}
+    model_params = {**params, "executionCost": cost, "cadence": "weekly" if weekly else "daily",
+                    "weekendBreak": weekend_break}
     model_params.setdefault("trainSize", 8 if weekly else 30)
     return ModelContext({name: frame[name] for name in frame}, model_params, range_from, range_to, provenance + sources)

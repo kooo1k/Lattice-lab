@@ -35,3 +35,61 @@ Study ids: the catalogue from `GET /studies` is the source of truth.
 New study results carry `params.workspaceQ`, `params.workspaceTestCount`,
 and `params.reproducibilityKey`. The workspace correction uses the primary
 p-value from each distinct computed test. Results retain their own p and q values.
+
+`POST /studies/rerun` returns the stored result at its original precision. It
+increments `GET /ledger` → `runs[].rerunCount` on the first entry for the key.
+`rerunCount` defaults to zero. Replay leaves the number of runs, distinct
+variants, and workspace p-value correction unchanged.
+
+## Evidence notes
+
+| Result | Field |
+| --- | --- |
+| `weekend_gap` and `signal_backtest` | `payload.data.evidenceNote` |
+| `model_fit` | JSON string in `params.evidenceNote` |
+| Hypothesis run and saved hypothesis | Top-level `evidenceNote` |
+
+The object has `text`, `measure`, `unit`, `sampleSize`, `alpha` (0.05),
+`power` (0.8), `observedEffect`, `minimumDetectableEffect`,
+`additionalObservations`, and `closestCheck`. The planning estimate assumes
+similar noise and a comparable sample. `additionalObservations` is an integer,
+`"already detectable"`, or `null` when it cannot be estimated. The effect and
+minimum may be `null`. `closestCheck` is `null` or an object with `label`,
+`value`, `threshold`, and `direction` (`at_least` or `at_most`).
+
+## Weekend and backtest results
+
+- `weekend_gap` returns `payload.data.detectedBreak` as `{date, p}` or `null`.
+- `signal_backtest` returns `payload.data.breakSplit` as `null` or
+  `{date, p, sufficient, text, before, after}`. The split uses the break in
+  the input weekend-gap study. Each side reports `observations` (held-out
+  periods) and `trades`. If both sides have at least 10 trades, each also
+  reports `totalReturnPct`, `totalReturnCi`, `sharpe`, `sharpeCi`, `hitRate`,
+  and `hitRateCi`. Sharpe and its interval can be `null` for flat returns.
+  Intervals are 95% and `hitRate` is a fraction. The `after` sample includes
+  exits at the break timestamp.
+- `payload.data.sensitivity[]` reports `costMultiplier`, `totalReturnPct`,
+  and `totalReturnCi` (95%, in percent) at 0×, 1×, and 2× costs.
+- `payload.data.direction` is `positive`, `negative`, or `null`. A positive
+  0× return interval followed by a negative 1× interval is `conditional`. If
+  either the Sharpe or 1× interval contains zero, the verdict is
+  `not_significant`, except when the 0× interval is positive (`conditional`).
+  Positive Sharpe and 1× intervals give `significant` with positive direction.
+  Negative Sharpe and 1× intervals with a 0× interval that includes zero give
+  `significant` with negative direction.
+- `payload.data.variantCount` is the distinct strategy count for the
+  workspace. `deflationApplied` says whether the probability uses a
+  multiple-variant adjustment. At one variant `deflatedSharpe` carries the
+  probabilistic Sharpe value and `deflationNote` reads
+  `1 variant tested, no deflation applied`.
+
+## Execution cost bounds
+
+`execution_cost` supplies `payload.data.ciUpperBoundBps`,
+`reserveBoundBps`, `appliedCostBoundBps`, `boundLabel`, and
+`unavailableReason`. For an in-range quote whose impact is indistinguishable
+from zero, the point and two-sided interval cells are `null` and `boundLabel`
+reads `at most X bp (95%)`. Use the smaller of the trade-based upper endpoint
+and the reserve bound for the default backtest cost. Outside the observed
+size range, `ciUpperBoundBps` and `boundLabel` are `null`, and the reserve
+bound applies. `feeKnown` indicates whether the pool fee was available.

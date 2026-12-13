@@ -90,6 +90,7 @@ def _connect() -> sqlite3.Connection:
         CREATE INDEX IF NOT EXISTS runs_trial ON runs (workspace, trial, id);
         CREATE TABLE IF NOT EXISTS reproducible_results (key TEXT PRIMARY KEY, body TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS run_results (run_id INTEGER PRIMARY KEY, key TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS run_replays (run_id INTEGER PRIMARY KEY, count INTEGER NOT NULL);
     """)
     return conn
 
@@ -168,15 +169,18 @@ def list_runs(workspaceId: str | None = None, limit: int = Query(100, ge=1, le=1
     with closing(_connect()) as conn, conn:
         conn.execute("BEGIN")
         family = _family(conn, workspace)
-        rows = conn.execute("""SELECT runs.*, run_results.key AS result_key FROM runs
+        rows = conn.execute("""SELECT runs.*, run_results.key AS result_key, COALESCE(run_replays.count, 0) AS rerun_count
+                            FROM runs
                             LEFT JOIN run_results ON run_results.run_id = runs.id
+                            LEFT JOIN run_replays ON run_replays.run_id = runs.id
                             WHERE workspace=? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?""",
                             (workspace, before, before, limit)).fetchall()
     return {"workspaceId": workspace, "testCount": len(family), "runs": [
         {"id": row["id"], "studyId": row["study"], "params": json.loads(row["parameters"]),
          "dataHash": row["data_hash"], "codeVersion": row["version"], "timestamp": row["timestamp"],
          "statistic": row["primary_stat"], "p": row["p"], "q": row["q"], "verdict": row["verdict"],
-         "workspaceQ": family.get(row["trial"]), "reproducibilityKey": row["result_key"]} for row in rows]}
+         "workspaceQ": family.get(row["trial"]), "reproducibilityKey": row["result_key"],
+         "rerunCount": row["rerun_count"]} for row in rows]}
 
 
 class RerunRequest(BaseModel):
@@ -185,8 +189,11 @@ class RerunRequest(BaseModel):
 
 @router.post("/studies/rerun")
 def rerun(body: RerunRequest):
-    with closing(_connect()) as conn:
+    with closing(_connect()) as conn, conn:
         row = conn.execute("SELECT body FROM reproducible_results WHERE key = ?", (body.reproducibilityKey,)).fetchone()
-    if row is None:
-        raise ApiError(404, "unknown_reproducibility_key", "No saved run matches that reproducibility key")
+        if row is None:
+            raise ApiError(404, "unknown_reproducibility_key", "No saved run matches that reproducibility key")
+        conn.execute("""INSERT INTO run_replays (run_id, count)
+                        SELECT run_id, 1 FROM run_results WHERE key = ? ORDER BY run_id LIMIT 1
+                        ON CONFLICT(run_id) DO UPDATE SET count = count + 1""", (body.reproducibilityKey,))
     return json.loads(row["body"])
