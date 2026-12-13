@@ -110,3 +110,8 @@ bound applies. `feeKnown` indicates whether the pool fee was available, and `fee
 ## Event calendar (MO-01)
 
 `GET /events` (optional query params `types` comma-separated from `cpi,fomc,payrolls`, `from`, `to`) returns US macro release events (`cpi`, `fomc`, `payrolls`) for event studies across full data history plus scheduled upcoming dates. Response shape: `asOf`, `types`, `counts`, `total`, `dateRange` (`{from, to}`), `events[]` (`id`, `type`, `name`, `date`, `timestamp` in UTC, `releaseTimeEt`, `scheduled`, `source`), and `provenance[]`. Release minutes follow official schedules with `America/New_York` DST: `08:30 ET` (`13:30Z` EST / `12:30Z` EDT) for CPI and nonfarm payrolls, and `14:00 ET` (`19:00Z` EST / `18:00Z` EDT) for FOMC decisions.
+
+
+## Copy as Python (QE-31)
+
+`GET /studies/code/{reproducibilityKey}` (optional `?format=text` for `text/x-python`) returns `{reproducibilityKey, studyId, filename, language, code}` containing a self-contained Python script that reproduces the archived ledger run from public CoinGecko and FRED APIs using the user's own environment variables (`COINGECKO_API_KEY`, `FRED_API_KEY`), with expected output values embedded as comments and zero embedded keys or Lattice data. Returns `404 unknown_reproducibility_key` when no archived run matches.
