@@ -13,6 +13,7 @@ import { formatClock, formatDay } from '@/lib/time';
 import { NumberView } from './NumberView';
 import { ParamSummary } from './ParamSummary';
 import { State } from './State';
+import { AssumptionWarnings } from './MacroStudies';
 import { VerdictBadge } from './StudyResultView';
 
 import { Terms } from './Term';
@@ -121,6 +122,7 @@ function StudyGlance({ r }: { r: StudyResult }) {
     <div className="insp-glance">
       {q && <p className="insp-question">{q}</p>}
       <HeadlineNumber r={r} />
+      <AssumptionWarnings result={r} />
       <dl className="insp-facts mono small">
         <dt>Range</dt>
         <dd>

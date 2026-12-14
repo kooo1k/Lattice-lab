@@ -4,6 +4,7 @@
 import type { StudyResult } from '@contracts';
 import { formatDay } from '@/lib/time';
 import { useState } from 'react';
+import { AssumptionWarnings } from './MacroStudies';
 import { hasLensView, StudyLensView } from './RiskStudies';
 import { LensPlot } from './LensPlot';
 import { NumberView } from './NumberView';
@@ -105,6 +106,7 @@ function LensResult({ result, selected, onInspect }: { result: StudyResult; sele
       <div className="mono muted small">
         {selected ? 'selected range' : 'full window'} · computed on {formatDay(result.range.from, false)} → {formatDay(result.range.to)}
       </div>
+      <AssumptionWarnings result={result} />
       <div className="seg" role="group" aria-label="View">
         {(['chart', 'numbers'] as const).map((v) => (
           <button key={v} type="button" className="seg-btn" aria-pressed={view === v} onClick={() => setView(v)}>

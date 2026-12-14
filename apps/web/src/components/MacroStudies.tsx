@@ -5,10 +5,14 @@
 // number is the API's; these only place them. The words are written by hand.
 import type { StudyResult } from '@contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { api, describeError } from '@/lib/api';
 import { fmtNum, fmtP } from '@/lib/format';
+import { plainError } from '@/lib/provenance';
+import { rangeEnding } from '@/lib/regimeMap';
 import { EVENT_NAME, type EventType as ReleaseType } from '@/lib/events';
 import { ESTIMATOR_NAME, GARCH_PARAM, readEventStudy, readGarch, readRealizedVol, readStationarity, readWarnings, type AssumptionWarning, type EventType } from '@/lib/macroStudies';
 import { formatDay } from '@/lib/time';
+import { seriesMetadata } from '@/lib/units';
 import { V4 } from '@/lib/theme';
 import { verdictPill } from './ModelPage';
 import { useReportProvenance } from './ProvenanceProvider';
@@ -239,9 +243,15 @@ function warningText(w: AssumptionWarning, nameOf: (id: string) => string): { ti
 }
 
 /** The API's structured warnings about a regression's inputs and errors, one small line each. Nothing when none. */
-export function AssumptionWarnings({ result, nameOf = (id) => id, compact = false }: { result: Pick<StudyResult, 'params' | 'payload'> | null | undefined; nameOf?: (id: string) => string; compact?: boolean }) {
+export function AssumptionWarnings({ result, nameOf: given = (id) => id, compact = false }: { result: Pick<StudyResult, 'params' | 'payload'> | null | undefined; nameOf?: (id: string) => string; compact?: boolean }) {
   const ws = readWarnings(result);
-  if (!ws.length) return null;
+  if (!ws.length || !result) return null;
+  // The warning names a series by the key the study used: an instrument id, or the study's own "x"/"y" input.
+  const meta = seriesMetadata(result);
+  const nameOf = (key: string) => {
+    const id = (key === 'x' || key === 'y') && typeof result.params[key] === 'string' ? (result.params[key] as string) : key;
+    return meta[id]?.label?.split(',')[0] || given(id);
+  };
   if (compact) {
     const text = ws.map((w) => warningText(w, nameOf)).map((t) => `${t.title}: ${t.why}`).join('\n');
     return (
@@ -270,8 +280,6 @@ export function AssumptionWarnings({ result, nameOf = (id) => id, compact = fals
 
 // ---------- stationarity ----------
 
-type Pair = { adf: StudyResult | null; kpss: StudyResult | null };
-
 /** ADF and KPSS on each model series, on its level and on its daily change, read together. */
 export function StationarityTable({ ids, nameOf, workspaceId }: { ids: string[]; nameOf: (id: string) => string; workspaceId: string }) {
   return (
@@ -293,9 +301,9 @@ export function StationarityTable({ ids, nameOf, workspaceId }: { ids: string[];
           </tr>
         </thead>
         <tbody>
-          {ids.flatMap((id) =>
-            (['level', 'change'] as const).map((form) => <StationarityRow key={`${id}-${form}`} id={id} form={form} name={nameOf(id)} workspaceId={workspaceId} first={form === 'level'} />),
-          )}
+          {ids.map((id) => (
+            <StationarityRows key={id} id={id} name={nameOf(id)} workspaceId={workspaceId} />
+          ))}
         </tbody>
       </table>
       <p className="dim small">
@@ -306,48 +314,68 @@ export function StationarityTable({ ids, nameOf, workspaceId }: { ids: string[];
   );
 }
 
-function StationarityRow({ id, form, name, workspaceId, first }: { id: string; form: 'level' | 'change'; name: string; workspaceId: string; first: boolean }) {
-  const params = useMemo(() => ({ y: id, transform: form }), [id, form]);
-  const a = useStudy('adf', params, 365, workspaceId);
-  const k = useStudy('kpss', params, 365, workspaceId);
-  const pair: Pair = { adf: a.status === 'ok' ? a.result : null, kpss: k.status === 'ok' ? k.result : null };
-  useReportProvenance(
-    `stationarity-${id}-${form}`,
-    useMemo(() => (pair.adf ? [{ usedBy: `Stationarity · ${name}`, provenance: pair.adf.provenance }] : []), [pair.adf, name]),
-  );
-  const ra = readStationarity(pair.adf);
-  const rk = readStationarity(pair.kpss);
-  const err = a.status === 'error' ? a.error : k.status === 'error' ? k.error : null;
-  const adfRejects = ra?.p != null ? ra.p < 0.05 : null;
-  const kpssRejects = rk?.p != null ? rk.p < 0.05 : null;
-  const reading =
-    adfRejects == null || kpssRejects == null ? '—' : adfRejects && !kpssRejects ? 'steady' : !adfRejects && kpssRejects ? 'wanders' : adfRejects && kpssRejects ? 'mixed' : 'unclear';
-  const cell = (r: typeof ra, load: typeof a) =>
-    r ? (
-      <span title={Object.entries(r.critical).map(([lvl, v]) => `${lvl} critical value ${fmtNum(v)}`).join('\n') + (r.lags != null ? `\n${r.lags} lags` : '')}>
-        {fmtNum(r.statistic)} · p {fmtP(r.p)}
-      </span>
-    ) : load.status === 'loading' ? (
-      <span className="dim">…</span>
-    ) : (
-      '—'
-    );
+const FORMS = ['level', 'change'] as const;
+type Batch = { status: 'loading' } | { status: 'ok'; results: StudyResult[] } | { status: 'error'; error: string };
+
+/** ADF and KPSS on one series' level and daily change: four runs in one request. */
+function StationarityRows({ id, name, workspaceId }: { id: string; name: string; workspaceId: string }) {
+  const [load, setLoad] = useState<Batch>({ status: 'loading' });
+  useEffect(() => {
+    let live = true;
+    setLoad({ status: 'loading' });
+    const today = new Date();
+    const end = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+    const range = rangeEnding(end, 365);
+    api
+      .runBatch(FORMS.flatMap((transform) => (['adf', 'kpss'] as const).map((studyId) => ({ studyId, params: { y: id, transform }, range, workspaceId, record: false }))))
+      .then((results) => live && setLoad({ status: 'ok', results }))
+      .catch((e: unknown) => live && setLoad({ status: 'error', error: describeError(e) }));
+    return () => {
+      live = false;
+    };
+  }, [id, workspaceId]);
+  const results = load.status === 'ok' ? load.results : null;
+  useReportProvenance(`stationarity-${id}`, useMemo(() => (results?.[0] ? [{ usedBy: `Stationarity · ${name}`, provenance: results[0].provenance }] : []), [results, name]));
   return (
-    <tr className={first ? 'st-first' : undefined}>
-      <th>{first ? name : ''}</th>
-      <td>{form === 'level' ? 'level' : 'daily change'}</td>
-      {err ? (
-        <td colSpan={3} className="dim" title={err}>
-          not run: {err.replace(/^[a-z_]+: /, '')}
-        </td>
-      ) : (
-        <>
-          <td>{cell(ra, a)}</td>
-          <td>{cell(rk, k)}</td>
-          <td className={reading === 'wanders' ? 'st-warn' : undefined}>{reading}</td>
-        </>
-      )}
-    </tr>
+    <>
+      {FORMS.map((form, f) => {
+        const ra = readStationarity(results?.[f * 2]);
+        const rk = readStationarity(results?.[f * 2 + 1]);
+        const adfRejects = ra?.p != null ? ra.p < 0.05 : null;
+        const kpssRejects = rk?.p != null ? rk.p < 0.05 : null;
+        const reading =
+          adfRejects == null || kpssRejects == null ? '—' : adfRejects && !kpssRejects ? 'steady' : !adfRejects && kpssRejects ? 'wanders' : adfRejects && kpssRejects ? 'mixed' : 'unclear';
+        const cell = (r: typeof ra) =>
+          r ? (
+            <span title={Object.entries(r.critical).map(([lvl, v]) => `${lvl} critical value ${fmtNum(v)}`).join('\n') + (r.lags != null ? `\n${r.lags} lags` : '')}>
+              {fmtNum(r.statistic)} · p {r.test === 'kpss' && r.p != null && r.p >= 0.1 ? '≥ 0.10' : r.test === 'kpss' && r.p != null && r.p <= 0.01 ? '≤ 0.01' : fmtP(r.p)}
+            </span>
+          ) : load.status === 'loading' ? (
+            <span className="dim">…</span>
+          ) : (
+            '—'
+          );
+        return (
+          <tr key={form} className={f === 0 ? 'st-first' : undefined}>
+            <th>{f === 0 ? name : ''}</th>
+            <td>{form === 'level' ? 'level' : 'daily change'}</td>
+            {load.status === 'error' ? (
+              f === 0 ? (
+                <td colSpan={3} rowSpan={FORMS.length} className="dim" title={load.error}>
+                  not run: {plainError(load.error)}
+                </td>
+              ) : null
+            ) : (
+              <>
+                <td>{cell(ra)}</td>
+                <td>{cell(rk)}</td>
+                <td className={reading === 'wanders' ? 'st-warn' : undefined}>{reading}</td>
+              </>
+            )}
+          </tr>
+        );
+      })}
+    </>
   );
 }
 

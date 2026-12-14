@@ -18,7 +18,7 @@ describe('event study', () => {
           { type: 'fomc', label: 'FOMC', n: 5, reason: 'Fewer than eight complete events.', path: [], cumulative: null },
         ],
       },
-      { stats: [{ name: 'Any release type, Bonferroni p-value', value: 0.15, ci: null, p: 0.15, q: null }] },
+      { stats: [{ name: 'Any release type, Bonferroni p-value', value: 0.15, p: 0.15 }] },
     );
     const ev = readEventStudy(r)!;
     expect(ev.types.map((t) => t.type)).toEqual(['cpi', 'fomc']);

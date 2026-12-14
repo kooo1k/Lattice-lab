@@ -30,7 +30,7 @@ import type { RegimeFit } from './Companions';
 
 import { CorrHeatmap } from './CorrHeatmap';
 import { Term, Terms } from './Term';
-import { ReleaseStudy } from './MacroStudies';
+import { AssumptionWarnings, ReleaseStudy, StationarityTable } from './MacroStudies';
 import { EventToggles, useEventToggles, useMacroEvents } from './EventMarkers';
 /** The API's evidence note: how far the result is from changing its answer. */
 export interface EvidenceNote {
@@ -184,6 +184,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
           {macro ? (
             <>
               <MacroAnswerCard result={result} p={p} unitWord={props.unitWord} />
+              <AssumptionWarnings result={result} nameOf={props.instrumentName} />
               <div className="mw-evidence mw-evidence-macro">
                 <div className="mw-col">
                   <section className="card" aria-label="Coefficients">
@@ -230,6 +231,8 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
           ) : (
           <>
           <AnswerCard result={result} p={p} gap={gap} contrast={contrast} outcome={props.outcome} unitWord={props.unitWord} />
+          <AssumptionWarnings result={result} nameOf={props.instrumentName} />
+          <AssumptionWarnings result={gap} nameOf={props.instrumentName} />
           <div className="mw-evidence">
             <section className="card mw-scatter" aria-label="Pass-through scatter">
               <div className="mw-card-head">
@@ -270,6 +273,14 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                     <div>
                       <h3>Checks</h3>
                       <DiagnosticsTable p={p} />
+                      {macro && (
+                        <>
+                          <h3>
+                            Do the series hold a level? <span className="dim small">one year of daily data</span>
+                          </h3>
+                          <StationarityTable ids={macro.seriesIds} nameOf={props.instrumentName} workspaceId={props.workspaceId} />
+                        </>
+                      )}
                     </div>
                     <div>
                       <h3>Coefficients</h3>
