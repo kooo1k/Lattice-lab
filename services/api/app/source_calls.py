@@ -7,6 +7,7 @@ from functools import wraps
 from threading import Lock
 
 from lattice_data.coingecko_client import CoinGeckoAPIError
+from lattice_data.adapters.public_macro import PublicMacroError
 from lattice_data.fred_client import FredAPIError
 
 _consumer: ContextVar[tuple[str, str]] = ContextVar("source_consumer", default=("other", "Data provider"))
@@ -37,7 +38,7 @@ class SourceCalls:
             endpoint = template if isinstance(template, str) and "?" not in template else "upstream request"
             try:
                 response = call(path, *args, **kwargs)
-            except (CoinGeckoAPIError, FredAPIError) as exc:
+            except (CoinGeckoAPIError, FredAPIError, PublicMacroError) as exc:
                 self._append(source, endpoint, exc.status_code or "upstream_error")
                 raise
             if not response.from_cache:

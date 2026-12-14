@@ -532,6 +532,13 @@ def sources():
                  "live" if recent["status"] == "ok" and not provider.fixture_mode else "degraded"),
                  "lastSuccess": last, "freshnessSeconds": max(0, (datetime.now(UTC) - datetime.fromisoformat(last)).total_seconds())
                  if last else None, "usagePct": None, "feeds": feeds, "calls": calls})
+    for adapter in provider.adapters:
+        if adapter.source not in {"nyfed", "treasury"}:
+            continue
+        source_health = adapter.health().model_dump(by_alias=True, mode="json")
+        if source_health["status"] == "live" and (provider.fixture_mode or provider.snapshot_at):
+            source_health["status"] = "degraded"
+        rows.append(source_health)
     return rows
 
 

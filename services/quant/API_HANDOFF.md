@@ -377,3 +377,17 @@ daily periods. The lens contains robust parameter intervals, persistence, standa
 residual checks, and analytic volatility forecasts with simulation bands. These bands
 vary future shocks while holding fitted parameters fixed. The return bands use a normal
 approximation.
+## Verified releases, correlation windows, and public funding series
+
+`GET /events` serves BLS first-publication dates and Fed policy-statement dates for
+2024–2027. Its `source` is a display label and `sourceId` retains the upstream identifier.
+The event study consumes this calendar and excludes scheduled future releases.
+`corr_heatmap.payload.data.availableWindows` lists windows supported by the requested series
+on their common calendar. If its selected window is unavailable, the matrix is empty and
+`windowReason` explains why. `corr_surface` also exposes the windows it computed.
+
+The catalogue includes `sofr`, `reverse_repo`, `standing_repo`, and `treasury_cash`.
+Their daily timestamps mark availability. SOFR is a percentage rate and becomes basis points
+in regressions. Repo usage and Treasury cash are billions of US dollars and become percent
+changes. A change from zero repo usage is undefined and omitted. These adapters use the
+released values in the source responses. The Treasury endpoint does not supply historical vintages.

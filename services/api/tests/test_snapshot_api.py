@@ -46,6 +46,11 @@ def test_demo_snapshot_replays_public_market_data_without_network(tmp_path, monk
     assert depth.json()["refusal"]["observationCount"] == 0
     assert "active tick ranges" in depth.json()["refusal"]["reason"]
     assert depth.json()["params"]["snapshotAt"] == captured
+    macro = client.get("/series", params={"ids": "sofr,reverse_repo,standing_repo,treasury_cash",
+                                         "field": "level", "freq": "1d"})
+    assert macro.status_code == 200, macro.text
+    assert {row["provenance"]["source"] for row in macro.json()} == {"nyfed", "treasury"}
+    assert all(len(row["points"]) > 400 and not row["provenance"]["sample"] for row in macro.json())
     assert client.get("/health").json()["fixtures"] is False
     assert client.get("/health").json()["snapshotAt"] == captured
     calls = client.get("/sources/calls").json()

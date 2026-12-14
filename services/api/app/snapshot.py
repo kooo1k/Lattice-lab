@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from lattice_data.adapters.coingecko import CoinGeckoAdapter
 from lattice_data.adapters.fred import FredAdapter
+from lattice_data.adapters.public_macro import REPO, SOFR, TGA, PublicMacroAdapter, PublicMacroClient
 from lattice_data.coingecko_client import CoinGeckoClient
 from lattice_data.fred_client import FredClient
 from lattice_data.solana_fees import SolanaRpcClient
@@ -55,6 +56,12 @@ def request_key(request: httpx.Request) -> str:
         # The capture queries the broad page. The adapter reapplies these filters from raw values.
         for key in ("reserve_in_usd_min", "pool_created_hour_min", "pool_created_hour_max"):
             params.pop(key, None)
+    elif path in {SOFR, REPO}:
+        params.pop("startDate", None)
+        params.pop("endDate", None)
+    elif path == TGA:
+        # This adapter always requests the TGA closing row and filters replayed dates locally.
+        params.pop("filter", None)
     return json.dumps([path, params], sort_keys=True)
 
 
@@ -113,7 +120,9 @@ def open_snapshot(path: Path) -> DataProvider:
         transport=httpx.MockTransport(replay),
         now_fn=clock,
     )
-    provider = DataProvider([CoinGeckoAdapter(cg, now_fn=clock), FredAdapter(fred, now_fn=clock)],
+    nyfed = PublicMacroAdapter(PublicMacroClient("nyfed", transport=httpx.MockTransport(replay), now_fn=clock))
+    treasury = PublicMacroAdapter(PublicMacroClient("treasury", transport=httpx.MockTransport(replay), now_fn=clock))
+    provider = DataProvider([CoinGeckoAdapter(cg, now_fn=clock), FredAdapter(fred, now_fn=clock), nyfed, treasury],
                             fixture_mode=False, snapshot_at=captured, solana_rpc=solana_rpc)
     provider.snapshot_hash = sha256(json.dumps(archive, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     return provider

@@ -18,6 +18,7 @@ from lattice_data.adapters.fred import FredAdapter
 from lattice_data.cleaning import CleaningConfig, clean_series
 from lattice_data.coingecko_client import CoinGeckoAPIError, format_iso_utc, load_dotenv
 from lattice_data.event_calendar import VALID_EVENT_TYPES, build_event_calendar
+from lattice_data.adapters.public_macro import PublicMacroAdapter, PublicMacroClient, PublicMacroError, make_recorded_public_macro_transport
 from lattice_data.fred_client import FredAPIError
 from lattice_data.monday_open import extract_monday_open_windows
 from lattice_data.onchain import build_onchain_screen_study
@@ -114,6 +115,8 @@ class DataProvider:
             if isinstance(adapter, (CoinGeckoAdapter, FredAdapter)):
                 source = "coingecko" if isinstance(adapter, CoinGeckoAdapter) else "fred"
                 self.source_calls.bind(adapter.client, source)
+            elif isinstance(adapter, PublicMacroAdapter):
+                self.source_calls.bind(adapter.client, adapter.source)
             for inst in adapter.instruments():
                 if inst.id not in self._instrument_map:
                     self._instrument_map[inst.id] = (inst, adapter)
@@ -226,6 +229,7 @@ class DataProvider:
     ) -> Series:
         """Load cleaned storage or fetch exact adapter observations for a point-in-time study."""
         inst, adapter = self.resolve_instrument(instrument_id)
+        published = isinstance(adapter, PublicMacroAdapter)
         if not observed_only and not force_refresh:
             mem_hit = self._get_cached_series(inst.id, field, freq, start, end, fill_gaps)
             if mem_hit is not None:
@@ -237,7 +241,7 @@ class DataProvider:
             drop_stale_prices=False,
         )
 
-        if (not observed_only and not force_refresh and self._store is not None
+        if (not observed_only and not published and not force_refresh and self._store is not None
                 and self._store.covers_range(inst.id, field, freq, start, end)):
             stored = self._store.load_series(inst.id, field, freq, start, end)
             if stored is not None:
@@ -255,7 +259,7 @@ class DataProvider:
             )
         except ValueError as exc:
             raise ApiError(400, "invalid_params", str(exc)) from exc
-        except (CoinGeckoAPIError, FredAPIError) as exc:
+        except (CoinGeckoAPIError, FredAPIError, PublicMacroError) as exc:
             status = 404 if exc.status_code == 404 else 502
             raise ApiError(status, "upstream_error", str(exc)) from exc
 
@@ -264,6 +268,12 @@ class DataProvider:
             if self._fixture_mode:
                 raw_series = raw_series.model_copy(deep=True)
                 raw_series.provenance.sample = True
+            return raw_series
+
+        if published:
+            # Jumps in official rates and published zero repo usage are observations.
+            self._put_cached_series(raw_series, start=start, end=end, fill_gaps=fill_gaps,
+                                    force_replace=force_refresh)
             return raw_series
 
         cleaned = clean_series(
@@ -670,8 +680,14 @@ _PROVIDERS: dict[bool, DataProvider] = {}
 
 def build_default_provider(*, fixture_mode: bool) -> DataProvider:
     if fixture_mode:
+        def clock() -> datetime:
+            return RECORDED_AS_OF
+
         return DataProvider(
-            [make_recorded_coingecko_adapter(), make_recorded_fred_adapter()],
+            [make_recorded_coingecko_adapter(), make_recorded_fred_adapter(), *[
+                PublicMacroAdapter(PublicMacroClient(source, transport=make_recorded_public_macro_transport(),
+                                                      now_fn=clock), sample=True) for source in ("nyfed", "treasury")
+            ]],
             fixture_mode=True,
             store=SeriesStore(prefix="fixture__"),
             solana_rpc=SolanaRpcClient(
@@ -682,7 +698,8 @@ def build_default_provider(*, fixture_mode: bool) -> DataProvider:
         )
     load_dotenv()
     return DataProvider(
-        [CoinGeckoAdapter(), FredAdapter()],
+        [CoinGeckoAdapter(), FredAdapter(), PublicMacroAdapter(PublicMacroClient("nyfed")),
+         PublicMacroAdapter(PublicMacroClient("treasury"))],
         fixture_mode=False,
         store=SeriesStore(),
         solana_rpc=SolanaRpcClient(),

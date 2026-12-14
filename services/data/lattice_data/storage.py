@@ -68,6 +68,10 @@ class BackfillReport:
 
 def default_field_for_instrument(instrument: Instrument) -> FieldName:
     """Choose the canonical primary field when backfilling an instrument."""
+    from lattice_data.adapters.public_macro import PUBLIC_MACRO_FIELDS
+
+    if instrument.id in PUBLIC_MACRO_FIELDS:
+        return PUBLIC_MACRO_FIELDS[instrument.id]
     if instrument.asset_class == "rate" and instrument.ids.fred in ("DFII10", "DGS10", "DGS2"):
         return "yield"
     if instrument.ids.fred:

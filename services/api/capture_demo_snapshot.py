@@ -9,6 +9,7 @@ from tempfile import NamedTemporaryFile
 import httpx
 from lattice_data.adapters.coingecko import XSTOCKS_LAUNCH_START, CoinGeckoAdapter
 from lattice_data.adapters.fred import FredAdapter
+from lattice_data.adapters.public_macro import PublicMacroAdapter, PublicMacroClient, make_recorded_public_macro_transport
 from lattice_data.coingecko_client import CoinGeckoClient, load_dotenv
 from lattice_data.fred_client import FredClient
 from lattice_data.recorded_fixtures import (
@@ -29,6 +30,8 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
     coin_tape = SnapshotRecorder(make_recorded_coingecko_transport() if recorded else httpx.HTTPTransport())
     fred_tape = SnapshotRecorder(make_recorded_fred_transport() if recorded else httpx.HTTPTransport())
     solana_tape = SnapshotRecorder(make_recorded_solana_transport() if recorded else httpx.HTTPTransport())
+    nyfed_tape = SnapshotRecorder(make_recorded_public_macro_transport() if recorded else httpx.HTTPTransport())
+    treasury_tape = SnapshotRecorder(make_recorded_public_macro_transport() if recorded else httpx.HTTPTransport())
 
     def clock() -> datetime:
         return captured
@@ -36,17 +39,20 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
     if not recorded:
         load_dotenv()
     no_key = "" if recorded else None
+    nyfed = PublicMacroClient("nyfed", transport=nyfed_tape, now_fn=clock)
+    treasury = PublicMacroClient("treasury", transport=treasury_tape, now_fn=clock)
     with CoinGeckoClient(api_key=no_key, transport=coin_tape, now_fn=clock) as cg, FredClient(
         api_key=no_key, transport=fred_tape, now_fn=clock,
     ) as fred, SolanaRpcClient(
         rpc_url="https://recorded-fixture.invalid" if recorded else None,
         transport=solana_tape,
         now_fn=clock,
-    ) as solana_rpc:
+    ) as solana_rpc, nyfed.http, treasury.http:
         if not recorded and not (cg.has_api_key and fred.has_api_key):
             raise ValueError("Set COINGECKO_API_KEY and FRED_API_KEY before capturing live data")
         provider = DataProvider(
-            [CoinGeckoAdapter(cg, now_fn=clock), FredAdapter(fred, now_fn=clock)],
+            [CoinGeckoAdapter(cg, now_fn=clock), FredAdapter(fred, now_fn=clock),
+             PublicMacroAdapter(nyfed), PublicMacroAdapter(treasury)],
             fixture_mode=False,
             solana_rpc=solana_rpc,
         )
@@ -112,7 +118,8 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
     archive = {
         "version": 1,
         "capturedAt": captured.isoformat(),
-        "responses": coin_tape.responses | fred_tape.responses | solana_tape.responses,
+        "responses": coin_tape.responses | fred_tape.responses | solana_tape.responses |
+        nyfed_tape.responses | treasury_tape.responses,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
