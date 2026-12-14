@@ -128,7 +128,7 @@ function LiveStatus() {
     return (
       <span className="live" title={`The API serves a recorded snapshot of CoinGecko and FRED data captured ${formatDay(snapshotAt, false)} ${formatClock(snapshotAt)}. No live requests are made.`}>
         <span className="dot dot-idle" aria-hidden="true" />
-        Snapshot · {formatDay(snapshotAt, false)}
+        <span className="live-text">Snapshot · {formatDay(snapshotAt, false)}</span>
       </span>
     );
   const s = summarizeSources(sources);
@@ -137,7 +137,7 @@ function LiveStatus() {
   return (
     <span className="live" title={detail}>
       <span className={`dot dot-${s.tone}`} aria-hidden="true" />
-      {label}
+      <span className="live-text">{label}</span>
     </span>
   );
 }

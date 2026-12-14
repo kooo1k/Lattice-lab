@@ -130,6 +130,7 @@ export function RegimeRelations({ asOf, instruments }: { asOf: number | null; in
       </div>
       {load.status === 'error' && <p className="dim">Not run: <span title={load.error}>{plainError(load.error)}</span></p>}
       {refusal && <p className="dim">Not run: {refusal}</p>}
+      <div className="rm-rel-wrap">
       <table className="rm-rel">
         <thead>
           <tr>
@@ -203,6 +204,7 @@ export function RegimeRelations({ asOf, instruments }: { asOf: number | null; in
           })}
         </tbody>
       </table>
+      </div>
       <form
         className="rm-add"
         onSubmit={(e) => {
