@@ -249,6 +249,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const nameOf = useCallback(
     (i: ItemRef) => {
       if (i.source === 'series') return `${symbol(i.instrumentId)} ${i.field}`;
+      // A custom series goes by the name it was given.
+      if (i.studyId === 'formula_series' && typeof i.params.name === 'string' && i.params.name) return i.params.name;
       // Not in the catalogue: the result's own title reads better than a name made from the id.
       if (!reg?.byId.has(i.studyId)) {
         const run = runs[i.key];
@@ -629,6 +631,17 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
         share={pageMode ? undefined : <BlinkShareButton workspaceId={workspaceId} claim={preset ? (assetSymbol ? weekendClaim(assetSymbol) : null) : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />}
         fixedModel={
           preset ? { y: WEEKEND_MODEL.yLabel, terms: WEEKEND_MODEL.terms.map((t) => t.label ?? t.id), onLeave: () => dispatch({ type: 'clearModel' }) } : undefined
+        }
+        custom={
+          r.byId.has('formula_series')
+            ? {
+                check: (expression, name) => {
+                  const ref = refFromDef(r.byId.get('formula_series')!, { expression, name });
+                  return api.runStudy({ studyId: 'formula_series', params: ref.params, range: itemRange(ref, doc.selection), workspaceId, record: false });
+                },
+                onChart: (expression, name) => dispatch({ type: 'add', ref: refFromDef(r.byId.get('formula_series')!, { expression, name }) }),
+              }
+            : undefined
         }
         ranIn={ranIn}
         onRun={() => {
