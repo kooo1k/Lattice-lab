@@ -1001,7 +1001,7 @@ th { color: var(--dim); font-weight: 400; }
 .lp-line { width: 14px; height: 2px; background: var(--accent); display: inline-block; }
 .lp-band { width: 14px; height: 8px; background: color-mix(in srgb, var(--accent-text) 25%, transparent); display: inline-block; border-radius: 2px; }
 .lp-example figcaption { margin-top: 12px; color: var(--text-2); font-size: 12px; line-height: 1.5; }
-.lp-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 72px; }
+.lp-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 72px; }
 .lp-feature { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 22px; }
 .lp-feature h3 { margin: 14px 0 8px; font-size: 16px; font-weight: 600; }
 .lp-feature p { margin: 0; color: var(--text-2); font-size: 13.5px; line-height: 1.6; }
@@ -1950,7 +1950,7 @@ input[type="date"]:focus, input[type="date"]:focus-within { outline: 2px solid v
 .lp-group h3 { margin: 0 0 10px; font-size: 13.5px; font-weight: 600; }
 .lp-group ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .lp-group li { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; min-width: 0; }
-.lp-group code { font: 11.5px var(--mono); color: var(--text); overflow-wrap: anywhere; min-width: 0; }
+.lp-group code { font: 11.5px var(--mono); color: var(--text); min-width: 0; }
 .lp-group li .dim { flex: none; white-space: nowrap; }
 .lp-sol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
 .lp-sol article { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
@@ -1978,3 +1978,4 @@ input[type="date"]:focus, input[type="date"]:focus-within { outline: 2px solid v
 .ph-grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 .ph-title { width: 30%; margin-bottom: 14px; }
 .ph-chart { height: 220px; }
+.lp-sec + .lp-strip { margin-top: 40px; }

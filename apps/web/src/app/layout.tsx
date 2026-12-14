@@ -11,7 +11,7 @@ const mono = Geist_Mono({ subsets: ['latin'], variable: '--font-mono', display: 
 
 export const metadata: Metadata = {
   title: 'Lattice',
-  description: 'Messy long-tail market data in, tested answers out.',
+  description: 'Research workstation for crypto, tokenized stocks and Solana pools, on CoinGecko and FRED data.',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
