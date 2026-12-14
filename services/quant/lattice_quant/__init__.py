@@ -23,3 +23,4 @@ from lattice_quant import model_fit as model_fit
 from lattice_quant import compass as compass
 from lattice_quant import execution_cost as execution_cost
 from lattice_quant import signal_backtest as signal_backtest
+from lattice_quant import var_es as var_es
