@@ -92,11 +92,15 @@ class DataProvider:
         store: SeriesStore | None = None,
         snapshot_at: datetime | None = None,
         solana_rpc: SolanaRpcClient | None = None,
+        snapshot_endpoint_counts: dict[tuple[str, str], int] | None = None,
+        snapshot_count_basis: str | None = None,
     ) -> None:
         self._adapters = list(adapters)
         self._fixture_mode = fixture_mode
         self._store = store
         self.snapshot_at = snapshot_at
+        self.snapshot_endpoint_counts = snapshot_endpoint_counts or {}
+        self.snapshot_count_basis = snapshot_count_basis
         self._solana_rpc = solana_rpc
         self.source_calls = SourceCalls(snapshot_at=snapshot_at)
         if solana_rpc is not None:

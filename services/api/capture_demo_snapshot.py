@@ -130,6 +130,8 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
         "capturedAt": captured.isoformat(),
         "responses": coin_tape.responses | fred_tape.responses | solana_tape.responses |
         nyfed_tape.responses | treasury_tape.responses,
+        "recordedCallCounts": dict(coin_tape.call_counts + fred_tape.call_counts + solana_tape.call_counts
+                                   + nyfed_tape.call_counts + treasury_tape.call_counts),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, delete=False) as stream:

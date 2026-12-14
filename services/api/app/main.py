@@ -46,6 +46,7 @@ from app.security import (
     redact_sensitive,
 )
 from app.source_calls import source_feed
+from app.source_catalogue import catalogue_rows
 from app.studies import catalogue_definitions, get_study_evaluator
 
 FIX = Path(__file__).resolve().parents[3] / "contracts" / "fixtures"
@@ -560,6 +561,17 @@ def sources():
 @app.get("/sources/calls")
 def source_calls(screen: str | None = None):
     return get_provider().source_calls.recent(screen)
+
+
+@app.get("/sources/catalogue")
+def source_catalogue():
+    provider = get_provider()
+    if provider.snapshot_at is not None:
+        return {"countBasis": provider.snapshot_count_basis or "archive_responses",
+                "snapshotAt": provider.snapshot_at.isoformat(),
+                "groups": catalogue_rows(provider.snapshot_endpoint_counts)}
+    counts = {(row["source"], row["endpoint"]): row["count"] for row in provider.source_calls.recent(None)}
+    return {"countBasis": "recent_calls", "snapshotAt": None, "groups": catalogue_rows(counts)}
 
 
 __all__ = ["HTTPException", "app"]

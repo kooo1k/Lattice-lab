@@ -206,6 +206,7 @@ export const api = {
     return request<Series[]>('/series?' + p.toString());
   },
   sources: () => request<SourceHealth[]>('/sources'),
+  sourceCatalogue: () => request<SourceCatalogue>('/sources/catalogue'),
   portfolio: (wallet: string) => request<Portfolio>(`/portfolio/${encodeURIComponent(wallet)}`),
   /** US macro release dates (CPI, FOMC, payrolls), past and scheduled, with their release time in New York. */
   events: (from?: string) => request<MacroEvents>(`/events${from ? `?from=${encodeURIComponent(from)}` : ''}`),
@@ -250,6 +251,16 @@ export interface LedgerRun {
   rerunCount?: number;
   /** The research question this run answers, as the API keys it: a JSON tuple of outcome, driver and study. */
   question: string | null;
+}
+
+export interface SourceCatalogue {
+  countBasis: 'capture_calls' | 'archive_responses' | 'recent_calls';
+  snapshotAt: Iso | null;
+  groups: {
+    source: string;
+    group: string;
+    endpoints: { endpoint: string; purpose: string; count: number }[];
+  }[];
 }
 
 export interface LedgerResponse {

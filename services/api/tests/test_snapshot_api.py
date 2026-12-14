@@ -1,4 +1,5 @@
 import json
+import gzip
 from hashlib import sha256
 
 import httpx
@@ -28,6 +29,19 @@ def test_demo_snapshot_replays_public_market_data_without_network(tmp_path, monk
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", deny_network)
     client = TestClient(app)
     captured = RECORDED_AS_OF.isoformat()
+    assert client.get("/sources/calls").json() == []
+    catalogue = client.get("/sources/catalogue").json()
+    assert catalogue["snapshotAt"] == captured
+    assert catalogue["countBasis"] == "capture_calls"
+    counts = {(group["source"], row["endpoint"]): row["count"]
+              for group in catalogue["groups"] for row in group["endpoints"]}
+    assert counts["coingecko", "/coins/{id}/market_chart/range"] > 0
+    assert counts["fred", "/fred/series/observations"] > 0
+    assert counts["solana", "solana:getAccountInfo"] > 0
+    assert counts["coingecko", "/onchain/wallets/{address}/pnl"] == 0
+    with gzip.open(path, "rt", encoding="utf-8") as saved:
+        archive = json.load(saved)
+    assert sum(counts.values()) == sum(archive["recordedCallCounts"].values())
     series = client.get("/series", params={"ids": "nvdax", "freq": "1h"})
     assert series.status_code == 200, series.text
     assert series.headers["X-Lattice-Data-Mode"] == "snapshot"
@@ -68,6 +82,7 @@ def test_demo_snapshot_replays_public_market_data_without_network(tmp_path, monk
     assert any(row["status"] == "snapshot" for row in calls)
     assert all(row["status"] in ("snapshot", 404) and row["lastAt"] == captured for row in calls)
     assert path.read_bytes() == original
+    assert client.get("/sources/catalogue").json() == catalogue
 
 
 def test_missing_snapshot_reports_unavailability(tmp_path, monkeypatch):

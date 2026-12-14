@@ -1,4 +1,5 @@
 """Read-only replay of public market responses captured for the demo."""
+from collections import Counter
 from datetime import datetime
 import gzip
 from hashlib import sha256
@@ -16,6 +17,7 @@ from lattice_data.fred_client import FredClient
 from lattice_data.solana_fees import SolanaRpcClient
 
 from app.provider import ApiError, DataProvider, PROJECT_ROOT
+from app.source_catalogue import snapshot_endpoint_counts
 
 SNAPSHOT_PATH = PROJECT_ROOT / "data" / "demo-snapshot.json.gz"
 
@@ -69,12 +71,14 @@ class SnapshotRecorder(httpx.BaseTransport):
     def __init__(self, transport: httpx.BaseTransport) -> None:
         self.transport = transport
         self.responses: dict[str, Any] = {}
+        self.call_counts: Counter[str] = Counter()
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         response = self.transport.handle_request(request)
         response.read()
         if response.is_success:
             key = request_key(request)
+            self.call_counts[key] += 1
             payload = response.json()
             previous = self.responses.get(key)
             if previous and request.url.path.endswith("/market_chart/range"):
@@ -97,6 +101,10 @@ def open_snapshot(path: Path) -> DataProvider:
         responses = archive["responses"]
         if archive["version"] != 1 or captured.utcoffset() is None or not isinstance(responses, dict) or not responses:
             raise ValueError("Invalid snapshot metadata")
+        call_counts = archive.get("recordedCallCounts")
+        if call_counts is not None and not isinstance(call_counts, dict):
+            raise ValueError("Invalid snapshot call counts")
+        endpoint_counts = snapshot_endpoint_counts(responses, call_counts)
     except (OSError, EOFError, ValueError, TypeError, KeyError) as exc:
         raise ApiError(503, "snapshot_unavailable", "The demo snapshot is missing or invalid") from exc
 
@@ -123,6 +131,8 @@ def open_snapshot(path: Path) -> DataProvider:
     nyfed = PublicMacroAdapter(PublicMacroClient("nyfed", transport=httpx.MockTransport(replay), now_fn=clock))
     treasury = PublicMacroAdapter(PublicMacroClient("treasury", transport=httpx.MockTransport(replay), now_fn=clock))
     provider = DataProvider([CoinGeckoAdapter(cg, now_fn=clock), FredAdapter(fred, now_fn=clock), nyfed, treasury],
-                            fixture_mode=False, snapshot_at=captured, solana_rpc=solana_rpc)
+                            fixture_mode=False, snapshot_at=captured, solana_rpc=solana_rpc,
+                            snapshot_endpoint_counts=endpoint_counts,
+                            snapshot_count_basis="capture_calls" if call_counts is not None else "archive_responses")
     provider.snapshot_hash = sha256(json.dumps(archive, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     return provider

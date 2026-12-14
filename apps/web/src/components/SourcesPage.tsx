@@ -5,7 +5,7 @@
 // the provenance of GET /series; nothing is computed here beyond grouping and counting what the API logged.
 import type { Instrument, Series, SourceHealth } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
-import { api, describeError } from '@/lib/api';
+import { api, describeError, type SourceCatalogue } from '@/lib/api';
 import type { LoggedCall } from '@/lib/apiCalls';
 import { SOURCE_LABEL, plainError } from '@/lib/provenance';
 import { WEEKEND_MODEL } from '@/lib/modelFit';
@@ -74,6 +74,7 @@ export function SourcesPage() {
   const [seq, setSeq] = useState(0);
   const health = useLoad(() => api.health(), seq);
   const sources = useLoad<SourceHealth[]>(() => api.sources(), seq);
+  const catalogue = useLoad(() => api.sourceCatalogue(), seq);
   const calls = useLoad<LoggedCall[]>(() => api.allSourceCalls(), seq);
   const insts = useLoad<Instrument[]>(() => api.instruments(), seq);
   // Hourly history only for the tokenized stocks the API lists as having it; the others show the API's reason.
@@ -143,7 +144,7 @@ export function SourcesPage() {
                 <th className="n">Freshness</th>
                 <th>Feeds</th>
                 <th className="n">Endpoints</th>
-                <th className="n">Calls</th>
+                <th className="n">Recent calls</th>
                 <th className="n">Failures</th>
               </tr>
             </thead>
@@ -169,8 +170,10 @@ export function SourcesPage() {
         </section>
       )}
 
-      <section className="card src-card" aria-label="Endpoints called">
-        <h2>Endpoints called</h2>
+      <EndpointCatalogue load={catalogue} retry={() => setSeq((n) => n + 1)} />
+
+      <section className="card src-card" aria-label="Recent upstream requests">
+        <h2>Recent upstream requests</h2>
         {calls.status === 'loading' && <p className="dim">Reading the call log…</p>}
         {calls.status === 'error' && <p className="dim">The call log did not load: <span title={calls.error}>{plainError(calls.error)}</span></p>}
         {calls.status === 'ok' &&
@@ -270,5 +273,53 @@ export function SourcesPage() {
         )}
       </section>
     </div>
+  );
+}
+
+const COUNT_LABEL = {
+  capture_calls: 'Recorded calls',
+  archive_responses: 'Archived responses',
+  recent_calls: 'Recent calls',
+} satisfies Record<SourceCatalogue['countBasis'], string>;
+
+const COUNT_DETAIL = {
+  capture_calls: 'Counts include successful requests saved during the snapshot capture.',
+  archive_responses: 'This snapshot stores distinct responses. Each response counts once.',
+  recent_calls: 'Counts come from the current API process’s recent request log.',
+} satisfies Record<SourceCatalogue['countBasis'], string>;
+
+function EndpointCatalogue({ load, retry }: { load: Load<SourceCatalogue>; retry: () => void }) {
+  return (
+    <section className="card src-card" aria-label="Endpoint catalogue">
+      <h2>Endpoint catalogue</h2>
+      {load.status === 'loading' && <State kind="loading" title="Reading endpoints…" compact />}
+      {load.status === 'error' && <State kind="error" title="The endpoint catalogue did not load" error={load.error}
+        action={{ label: 'Retry', onClick: retry }} compact />}
+      {load.status === 'ok' && (
+        <>
+          <p className="dim small">{COUNT_DETAIL[load.value.countBasis]}
+            {load.value.snapshotAt && <> Captured {when(load.value.snapshotAt)}.</>}
+          </p>
+          <table className="table-v4">
+            <thead><tr><th>Endpoint</th><th>Used for</th>
+              <th className="n">{COUNT_LABEL[load.value.countBasis]}</th></tr></thead>
+            {load.value.groups.map(({ source, group, endpoints }) => (
+              <tbody key={`${source}:${group}`}>
+                <tr><th colSpan={3} scope="rowgroup">
+                  {sourceName(source) === group ? group : `${sourceName(source)} · ${group}`}
+                </th></tr>
+                {endpoints.map((row) => (
+                  <tr key={row.endpoint}>
+                    <td className="mono src-ep">{row.endpoint}</td>
+                    <td>{row.purpose}</td>
+                    <td className="n mono">{row.count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+          </table>
+        </>
+      )}
+    </section>
   );
 }
