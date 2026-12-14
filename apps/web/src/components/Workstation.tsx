@@ -38,6 +38,7 @@ import { AnalysisCatalogue } from './AnalysisCatalogue';
 import { AppShell } from './AppShell';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 import { CommandBar } from './CommandBar';
+import { ResultPlaceholder } from './ResultPlaceholder';
 import { RetryButton, State } from './State';
 import { Inspector, type InspectTarget, type Layer } from './Inspector';
 import { StudyTree, Watchlist, type TreeRow } from './Sidebar';
@@ -473,7 +474,12 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     </AppShell>
   );
 
-  if (registry.status === 'loading') return shell(<State kind="loading" title="Loading the study catalogue…" />);
+  if (registry.status === 'loading')
+    return shell(
+      <div className="ph-page">
+        <ResultPlaceholder status="Loading the study catalogue…" />
+      </div>,
+    );
   if (registry.status === 'error')
     return shell(
       <State
@@ -663,7 +669,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
                     Use the model field above: the outcome on the left of ~, the driver on the right.
                   </State>
                 ) : fit.run.status === 'loading' ? (
-                  <State kind="loading" title="Fitting the model…" />
+                  <ResultPlaceholder status="Fitting the model…" />
                 ) : fit.run.status === 'error' && !offline ? (
                   <State kind="error" title="The model could not be fitted" error={fit.run.error} action={{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }} />
                 ) : null
@@ -800,7 +806,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
                 Open Model settings: the outcome on the left of ~, the driver on the right.
               </State>
             ) : fit.run.status === 'loading' ? (
-              <State kind="loading" title="Fitting the model…" />
+              <ResultPlaceholder status="Fitting the model…" />
             ) : fit.run.status === 'error' && !offline ? (
               <State kind="error" title="The model could not be fitted" error={fit.run.error} action={{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }} />
             ) : undefined

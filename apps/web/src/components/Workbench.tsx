@@ -17,7 +17,12 @@ function usePopover() {
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Focus goes back to the button that opened the popover, not to the page.
+      if (ref.current?.contains(document.activeElement)) ref.current.querySelector<HTMLButtonElement>('button')?.focus();
+      setOpen(false);
+    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => {
@@ -25,7 +30,12 @@ function usePopover() {
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
-  return { open, setOpen, ref };
+  /** Close from inside the popover (Esc in its search field) and give focus back to its opening button. */
+  const closeToOpener = () => {
+    ref.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    setOpen(false);
+  };
+  return { open, setOpen, ref, closeToOpener };
 }
 
 const Chevron = () => (
@@ -69,7 +79,7 @@ function Term({
   onChange?: (id: string) => void;
   onRemove?: () => void;
 }) {
-  const { open, setOpen, ref } = usePopover();
+  const { open, setOpen, ref, closeToOpener } = usePopover();
   const inst = instruments.find((i) => i.id === id);
   const name = displaySymbol(inst?.symbol ?? id);
   return (
@@ -100,7 +110,7 @@ function Term({
               onChange(i.id);
               setOpen(false);
             }}
-            onClose={() => setOpen(false)}
+            onClose={closeToOpener}
           />
         </div>
       )}
@@ -112,7 +122,7 @@ function Term({
 const MACRO_CLASSES = new Set(['rate', 'liquidity', 'fx']);
 
 function AddTerm({ instruments, exclude, onAdd }: { instruments: readonly Instrument[]; exclude: readonly string[]; onAdd: (inst: Instrument) => void }) {
-  const { open, setOpen, ref } = usePopover();
+  const { open, setOpen, ref, closeToOpener } = usePopover();
   const macroTerms = instruments.filter((i) => MACRO_CLASSES.has(i.assetClass) && !exclude.includes(i.id));
   return (
     <span className="wb-add-wrap" ref={ref}>
@@ -149,7 +159,7 @@ function AddTerm({ instruments, exclude, onAdd }: { instruments: readonly Instru
               onAdd(i);
               setOpen(false);
             }}
-            onClose={() => setOpen(false)}
+            onClose={closeToOpener}
           />
         </div>
       )}

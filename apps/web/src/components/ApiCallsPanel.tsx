@@ -82,10 +82,15 @@ function ApiCallsPanel({ onClose, log, inline = false }: { onClose?: () => void;
 
   useEffect(() => {
     if (inline || !onClose) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     ref.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      // Focus goes back to the control that opened the panel.
+      if (opener?.isConnected) opener.focus();
+    };
   }, [onClose, inline]);
 
   const calls = log.status === 'ok' ? log.calls : null;

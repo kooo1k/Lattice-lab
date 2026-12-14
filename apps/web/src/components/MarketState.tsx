@@ -135,7 +135,25 @@ export function MarketState({ asOf, outcome, outcomeName }: { asOf: number | nul
           Chance of staying {now} next day: <b>{fmtPct(sum.stayingProbability)}</b>
         </p>
       )}
-      {regime.status === 'loading' && <p className="dim">Reading the volatility regime…</p>}
+      {regime.status === 'loading' && (
+        <div className="rm-ph" aria-busy="true">
+          <p className="sr-only" role="status">
+            Reading the volatility regime
+          </p>
+          <div className="ph-block rm-ph-chart" aria-hidden="true" />
+          <div className="rm-states" aria-hidden="true">
+            {[0, 1, 2].map((k) => (
+              <div key={k} className="rm-state">
+                <div className="ph-lines">
+                  <span className="ph" />
+                  <span className="ph" />
+                  <span className="ph" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {regime.status === 'error' && <p className="dim">The volatility regime did not load: <span title={regime.error}>{plainError(regime.error)}</span></p>}
       {smoothed.length > 0 && (
         <>

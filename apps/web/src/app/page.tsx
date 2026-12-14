@@ -5,6 +5,7 @@ import type { ModelPayload } from '@contracts';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { fmtNum, fmtP, verdictInfo } from '@/lib/format';
+import { LandingDataUsed } from '@/components/LandingDataUsed';
 import { RECORDED_ON, weekendExample } from '@/lib/landingExample';
 import { ALPHA } from '@/lib/ledger';
 import { firstRegressor, fmtMove, signed, termLabel } from '@/lib/modelFit';
@@ -15,9 +16,9 @@ import { breakTests, influenceOf } from '@/lib/weekendDiag';
 export const revalidate = 3600;
 
 export const metadata = {
-  title: 'Lattice · tested answers from long-tail market data',
+  title: 'Lattice · research workstation for crypto, tokenized stocks and Solana pools',
   description:
-    'Lattice turns messy long-tail market data into tested answers: Bitcoin, tokenized stocks and Solana tokens, cleaned, aligned and analysed with institutional statistics, without writing code.',
+    'A research workstation for Bitcoin, tokenized stocks and Solana pools: CoinGecko and FRED data, cleaned and aligned, tested with stated intervals and checks.',
 };
 
 export default async function Landing() {
@@ -60,9 +61,10 @@ export default async function Landing() {
         <section className="lp-hero">
           <div className="lp-pitch">
             <p className="lp-kicker">Research workstation for crypto, tokenized stocks and Solana</p>
-            <h1>Lattice turns messy long-tail market data into tested answers.</h1>
+            <h1>Test claims about crypto, tokenized stocks and Solana pools on cleaned data.</h1>
             <p className="lp-lead">
-              Bitcoin, tokenized stocks and Solana tokens, cleaned, aligned and analysed with institutional statistics, without writing code.
+              Prices, yields and on-chain pool data, aligned across trading calendars. Every estimate comes with its interval, the checks it passed
+              or failed, and the source of each number.
             </p>
             <div className="lp-actions">
               <Link href="/app" className="wb-run lp-cta">
@@ -137,7 +139,7 @@ export default async function Landing() {
 
         <section className="lp-features" aria-label="What Lattice does">
           <Feature
-            title="Cleaning you don’t have to do"
+            title="Cleaning, listed"
             icon={
               <path d="M4 6h16M7 12h10M10 18h4" />
             }
@@ -146,7 +148,7 @@ export default async function Landing() {
             differenced. Every step is counted and listed in a cleaning log next to the number it changed.
           </Feature>
           <Feature
-            title="Statistics with honest uncertainty"
+            title="Estimates with their uncertainty"
             icon={
               <>
                 <path d="M4 18c3-8 5-12 8-12s5 4 8 12" />
@@ -157,18 +159,49 @@ export default async function Landing() {
             Intervals on every estimate, errors robust to autocorrelation, corrections for running many tests, placebo and walk-forward checks.
             A result that does not hold up says so, and the method, assumptions and Python behind it are one click away.
           </Feature>
-          <Feature
-            title="Built on CoinGecko and Solana"
-            icon={
-              <>
-                <circle cx="12" cy="12" r="8" />
-                <path d="M8 12h8M12 8v8" />
-              </>
-            }
-          >
-            Tokenized-stock and gold prices from CoinGecko&rsquo;s RWA endpoints, Solana pools, candles and liquidity from its onchain endpoints.
-            Sign in by signing a message with a Solana wallet; sharing a tested result as a Blink is next.
-          </Feature>
+        </section>
+
+        <LandingDataUsed />
+
+        <section className="lp-sec" aria-labelledby="lp-sol">
+          <div className="lp-sec-head">
+            <h2 id="lp-sol">On Solana</h2>
+          </div>
+          <div className="lp-sol">
+            <article>
+              <h3>Wallet sign-in</h3>
+              <p>
+                Connect a Solana wallet from the header, then sign in by signing a message with a one-time nonce that the API checks. Nothing is
+                sent on chain and nothing is paid; the wallet address is the identity.
+              </p>
+            </article>
+            <article>
+              <h3>Blinks for a tested result</h3>
+              <p>
+                Share as Blink tests the claim, saves the result to the ledger and returns a Blink: a Solana Action link that Blink clients show
+                with the verdict and an Open in Lattice button. The action sends no transaction.
+              </p>
+            </article>
+            <article>
+              <h3>On-chain pool costs</h3>
+              <p>
+                Trade cost comes from a Solana pool&rsquo;s recorded trades: the pool fee plus price impact at the trade size. The{' '}
+                <Link href="/backtest">backtest</Link> charges it on every trade; pool depth and exit liquidity are measured on the{' '}
+                <Link href="/app/onchain">On-chain</Link> workspace.
+              </p>
+            </article>
+          </div>
+          <div className="lp-links">
+            <Link href="/app" className="wb-run lp-cta">
+              Open the workstation
+            </Link>
+            <Link href="/ledger" className="wb-ctl lp-cta-2">
+              Research ledger
+            </Link>
+            <Link href="/sources" className="wb-ctl lp-cta-2">
+              Sources
+            </Link>
+          </div>
         </section>
 
         <section className="lp-strip" aria-label="Where to start">
