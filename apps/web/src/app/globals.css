@@ -1927,3 +1927,54 @@ b.rt-calm { color: var(--chart-1); } b.rt-stressed { color: var(--warning); } b.
 .vsearch:focus-within { box-shadow: 0 0 0 3px var(--accent-soft); }
 .ev-mark:focus-visible .ev-line { stroke: var(--blue); stroke-width: 2; }
 input[type="date"]:focus, input[type="date"]:focus-within { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+/* Quiet placeholders: a part of the page still waiting on the API keeps its place with flat grey bars (a slow fade,
+   none when the reader asks for reduced motion), so what is ready reads first and nothing looks frozen. */
+.ph { display: block; height: 10px; border-radius: 4px; background: var(--hover); }
+.ph-lines { display: grid; gap: 8px; padding: 4px 0; }
+.ph-lines .ph:nth-child(2) { width: 72%; }
+.ph-lines .ph:nth-child(3) { width: 48%; }
+.ph-block { border-radius: 6px; background: var(--hover); }
+@media (prefers-reduced-motion: no-preference) {
+  .ph, .ph-block { animation: ph-fade 1.6s ease-in-out infinite alternate; }
+}
+@keyframes ph-fade { from { opacity: 1; } to { opacity: 0.45; } }
+
+/* Landing: Data used and On Solana */
+.lp-sec { margin-top: 56px; }
+.lp-sec-head h2 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+.lp-sec-head p { margin: 0; color: var(--text-2); font-size: 13.5px; line-height: 1.6; max-width: 760px; }
+.lp-sec-head a, .lp-sol a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+.lp-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.lp-group { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.lp-group h3 { margin: 0 0 10px; font-size: 13.5px; font-weight: 600; }
+.lp-group ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.lp-group li { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; min-width: 0; }
+.lp-group code { font: 11.5px var(--mono); color: var(--text); overflow-wrap: anywhere; min-width: 0; }
+.lp-group li .dim { flex: none; white-space: nowrap; }
+.lp-sol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.lp-sol article { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.lp-sol h3 { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; }
+.lp-sol p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.55; }
+.lp-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+@media (max-width: 1100px) { .lp-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Regime map placeholders, sized like what replaces them so the page does not jump. */
+.rm-ph-chart { height: 236px; margin-top: 12px; }
+.rm-ph-name { display: inline-block; width: 150px; vertical-align: middle; }
+.rm-ph-cell { width: 70%; margin-left: auto; }
+.rm-rel td:nth-child(4) .rm-ph-cell { margin: 0; }
+.rm-ph-num { display: inline-block; width: 44px; vertical-align: middle; }
+.rm-ph-row td { padding-top: 12px; padding-bottom: 12px; }
+.rm-ph-hm { padding: 18px 20px; }
+.rm-ph-plot { display: grid; gap: 12px; padding: 18px 16px; }
+.rm-ph-plot-row { display: grid; grid-template-columns: 60px minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: center; }
+.rm-ph-plot-row .ph:not(.rm-ph-label) { width: 40%; justify-self: center; }
+/* Result-shaped placeholder (ResultPlaceholder). */
+.ph-page { padding: 16px 32px; }
+.ph-result { display: grid; gap: 14px; padding: 8px 0 16px; }
+.ph-status { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 13px; }
+.ph-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+.ph-grid { display: grid; gap: 14px; }
+.ph-grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.ph-title { width: 30%; margin-bottom: 14px; }
+.ph-chart { height: 220px; }
