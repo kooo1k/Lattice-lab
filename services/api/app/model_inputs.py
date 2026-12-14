@@ -186,6 +186,20 @@ def _align(source: InputSeries, dates: pd.DatetimeIndex, cutoffs: pd.DatetimeInd
     return pd.Series(output, index=dates)
 
 
+def _align_release_changes(source: InputSeries, dates: pd.DatetimeIndex, cutoffs: pd.DatetimeIndex,
+                           prior_cutoff: pd.Timestamp | None) -> pd.Series:
+    history = source.values
+    positions = history.index.searchsorted(cutoffs, side="right")
+    cumulative = np.r_[0.0, history.to_numpy().cumsum()]
+    first = history.index.searchsorted(prior_cutoff, side="right") if prior_cutoff is not None else 0
+    previous = np.r_[first, positions[:-1]] if len(positions) else positions
+    values = cumulative[positions] - cumulative[previous]
+    values[positions == 0] = np.nan
+    if len(values) and (prior_cutoff is None or first == 0):
+        values[0] = np.nan
+    return pd.Series(values, index=dates)
+
+
 def build_model_context(provider: DataProvider, params: dict[str, Any], start: datetime,
                         end: datetime, range_from: str, range_to: str) -> ModelContext:
     y_name = params["y"]
@@ -240,10 +254,14 @@ def build_model_context(provider: DataProvider, params: dict[str, Any], start: d
     outcome = load(y_key)
     y = outcome.values.loc[pd.Timestamp(start):pd.Timestamp(end)]
     dates = y.index
+    prior = outcome.values.index[outcome.values.index < dates[0]] if len(dates) else dates
+    prior_cutoff = prior[-1] if len(prior) else None
     if y_key.endswith("_monday_gap"):
         asset = y_key.removesuffix("_monday_gap")
         windows = {pd.Timestamp(w.monday_open_at): w for w in windows_by_asset[asset]}
         cutoffs = pd.DatetimeIndex([_stamp(t.tz_convert(NY_TZ).date(), time(9, 30)) for t in dates], tz="UTC")
+        if prior_cutoff is not None:
+            prior_cutoff = pd.Timestamp(_stamp(prior_cutoff.tz_convert(NY_TZ).date(), time(9, 30)))
         starts = [pd.Timestamp(windows[t].friday_close_at) for t in dates]
     else:
         cutoffs = dates
@@ -255,7 +273,8 @@ def build_model_context(provider: DataProvider, params: dict[str, Any], start: d
         if key == y_key:
             raise ApiError(400, "invalid_params", "A term cannot use the outcome as its source")
         source = load(key)
-        frame[name] = _align(source, dates, cutoffs)
+        frame[name] = (_align_release_changes(source, dates, cutoffs, prior_cutoff) if key == "sofr"
+                       else _align(source, dates, cutoffs))
         loaded[name] = source
     frame = frame.dropna()
     if len(frame) < 12:
@@ -263,8 +282,11 @@ def build_model_context(provider: DataProvider, params: dict[str, Any], start: d
     provenance = []
     for name, source in loaded.items():
         prov = source.provenance.model_copy(deep=True)
+        release_detail = (" A published rate change enters once, at the first eligible outcome cutoff."
+                          if name != y_name and _canonical(name) == "sofr" else "")
         detail = (f"{source.description}. Aligned {name} to {len(frame)} outcome dates using only "
-                  f"observations known by the cutoff. Excluded {len(y) - len(frame)} incomplete outcome dates.")
+                  f"observations known by the cutoff. Excluded {len(y) - len(frame)} incomplete outcome dates."
+                  f"{release_detail}")
         prov.cleaning.append(CleaningStep(kind="calendar_align", count=len(frame), detail=detail))
         provenance.append(prov)
     inputs = {name: frame[name] for name in frame}

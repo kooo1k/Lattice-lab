@@ -40,4 +40,16 @@ def test_recorded_public_macro_can_be_a_regression_input(monkeypatch, asset, fie
     fitted = sm.OLS(y, sm.add_constant(x)).fit(cov_type="HAC", cov_kwds={"maxlags": 3, "use_correction": True}, use_t=False)
     assert payload["coefficients"][1]["estimate"] == pytest.approx(fitted.params[1])
     assert [payload["coefficients"][1][k] for k in ("ciLow", "ciHigh")] == pytest.approx(fitted.conf_int()[1])
+    if asset == "sofr":
+        check = json.loads(study["params"]["regressorRobustness"])
+        changed = np.abs(x) > 1e-9
+        sensitivity = check["sofr"][0]
+        assert sensitivity["changedDays"] == changed.sum()
+        assert sensitivity["unchangedDays"] == (~changed).sum()
+        assert sensitivity["withoutChangeDays"]["excludedTerms"] == ["sofr"]
+        assert check["qByTerm"]["sofr"] == pytest.approx(fitted.pvalues[1])
+        assert check["evidenceNotes"][0]["term"] == "sofr"
+        if "coefficients" in sensitivity["changeDaysOnly"]:
+            subset = sm.OLS(y[changed], sm.add_constant(x[changed])).fit()
+            assert sensitivity["changeDaysOnly"]["coefficients"][1]["estimate"] == pytest.approx(subset.params[1])
     assert client.get("/ledger").json()["testCount"] == 0

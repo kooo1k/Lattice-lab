@@ -195,6 +195,62 @@ def _fit(y: np.ndarray, design: np.ndarray, estimator: str, lags: int):
     }, use_t=False)
 
 
+def _subset_fit(y: np.ndarray, design: np.ndarray, terms: list[ModelTerm],
+                keep: np.ndarray, estimator: str, lags: int) -> dict:
+    n = int(keep.sum())
+    sample = design[keep]
+    varies = np.ptp(sample[:, 1:], axis=0) > 1e-9 if n else np.zeros(len(terms), dtype=bool)
+    columns = ["intercept", *(term.id for term, use in zip(terms, varies, strict=True) if use)]
+    selected = sample[:, np.r_[True, varies]]
+    result = {"n": n, "excludedTerms": [term.id for term, use in zip(terms, varies, strict=True) if not use]}
+    if n < max(MIN_OBS, len(columns) + 5, lags + 1) or np.linalg.matrix_rank(selected) < len(columns):
+        return {**result, "reason": "Too few independent observations for this fit."}
+    fitted = _fit(y[keep], selected, estimator, lags)
+    interval = fitted.conf_int()
+    if not np.isfinite(interval).all() or not np.isfinite(fitted.pvalues).all():
+        return {**result, "reason": "This sample does not support coefficient uncertainty."}
+    q = adjust_fdr(fitted.pvalues[1:]) if len(columns) > 1 else []
+    return {**result, "r2": float(fitted.rsquared) if len(columns) > 1 else 0.0, "coefficients": [
+        {"term": term, "estimate": float(fitted.params[i]), "p": float(fitted.pvalues[i]),
+         "q": float(q[i - 1]) if i else None, "ciLow": float(interval[i, 0]), "ciHigh": float(interval[i, 1])}
+        for i, term in enumerate(columns)
+    ]}
+
+
+def _regressor_robustness(ctx: ModelContext, terms: list[ModelTerm], dates: list[str], y: np.ndarray,
+                          design: np.ndarray, estimator: str, lags: int, slope_q: np.ndarray) -> dict:
+    raw_terms = ctx.params["terms"]
+    if isinstance(raw_terms, str):
+        raw_terms = json.loads(raw_terms)
+    concentration, robustness = [], []
+    for i, (raw, term) in enumerate(zip(raw_terms, terms, strict=True), 1):
+        if term.role != "regressor":
+            continue
+        x = design[:, i]
+        influence = (x - np.median(x)) ** 2
+        top = np.argsort(-influence, kind="stable")[:5]
+        share = float(influence[top].sum() / influence.sum()) if influence.sum() else 0.0
+        if share >= .5:
+            concentration.append({"term": term.id, "count": int(np.count_nonzero(influence[top])),
+                                  "share": share, "dates": [dates[j] for j in top if influence[j] > 0],
+                                  "text": f"A few large changes in {term.label} account for most of its variation."})
+        source = raw if isinstance(raw, str) else raw.get("source", term.id)
+        if source != "sofr":
+            continue
+        changed = np.abs(x) > 1e-9
+        without_largest = np.ones(len(y), dtype=bool)
+        without_largest[top[influence[top] > 0]] = False
+        robustness.append({"term": term.id, "n": len(y), "changedDays": int(changed.sum()),
+                           "unchangedDays": int((~changed).sum()),
+                           "changeDaysOnly": _subset_fit(y, design, terms, changed, estimator, lags),
+                           "withoutChangeDays": _subset_fit(y, design, terms, ~changed, estimator, lags),
+                           "withoutLargestChanges": _subset_fit(y, design, terms, without_largest, estimator, lags),
+                           "detail": "Counts use the aligned design. A constant term is omitted in a subset. "
+                                     "HAC lags count retained rows."})
+    return {"qByTerm": {term.id: float(q) for term, q in zip(terms, slope_q, strict=True)},
+            "sofr": robustness, "evidenceNotes": concentration}
+
+
 def _rolling(y: np.ndarray, design: np.ndarray, first: int, window: int,
              estimator: str, lags: int) -> dict[int, tuple[float, float, float]]:
     results = {}
@@ -298,7 +354,11 @@ def run(ctx: ModelContext) -> StudyResult:
         verdict = verdict_from_q(max(float(min(slope_q)), placebo.p))
         phrase = ("the in-sample association cleared the slope and placebo checks" if verdict == "significant"
                   else "the slope and placebo checks give limited evidence")
-    metadata = {"breakTestUsedForVerdict": "bai_perron"}
+    metadata = {
+        "breakTestUsedForVerdict": "bai_perron",
+        "regressorRobustness": json.dumps(_regressor_robustness(ctx, definitions, dates, y, design, estimator,
+                                                               lags, slope_q), ensure_ascii=False),
+    }
     series_metadata = {**ctx.series_metadata, **term_metadata}
     coefficient = coefficients[1 + int(np.argmin(slope_q))]
     effect_unit = (f"{series_metadata.get(str(target.name), {}).get('unit', 'outcome units')} per "

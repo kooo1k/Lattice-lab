@@ -391,3 +391,7 @@ Their daily timestamps mark availability. SOFR is a percentage rate and becomes 
 in regressions. Repo usage and Treasury cash are billions of US dollars and become percent
 changes. A change from zero repo usage is undefined and omitted. These adapters use the
 released values in the source responses. The Treasury endpoint does not supply historical vintages.
+# Model fit regressor robustness
+
+`params.regressorRobustness` is JSON with `qByTerm` (BH across all non-intercept terms), `sofr` (aligned change-day counts and fits with only change days, without change days, and without the largest changes), and `evidenceNotes` (terms whose five largest deviations from the median account for at least half of the squared deviations). A subset reports its count and any constant terms that were excluded. It returns a reason if there are too few independent observations. A published SOFR change enters at the first eligible outcome cutoff.
+
