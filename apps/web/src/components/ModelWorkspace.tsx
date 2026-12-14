@@ -9,6 +9,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { api, type LedgerRun } from '@/lib/api';
 import { cleaningLog } from '@/lib/bottomTabs';
 import { largestOutliers, marks, placeLabels, textWidth } from '@/lib/density';
+import { modelSourceSeries } from '@/lib/macroStudies';
 import { fmtNum, fmtP, verdictInfo } from '@/lib/format';
 import { ALPHA, DERIVED_NAMES, fmtQ, plainIds } from '@/lib/ledger';
 import { paramSummary, paramText } from '@/lib/params';
@@ -132,6 +133,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
   const [evOn, evToggle] = useEventToggles(!!props.macro);
   const tabsRef = useRef<HTMLElement>(null);
   const macro = props.macro;
+  const weekendSeries = useMemo(() => modelSourceSeries(result), [result]);
   const mb = macro && p && result ? modelBreak(result, p) : null;
   const brk = macro ? (mb?.date ? { date: mb.date, p: mb.p } : null) : breakOf(gap);
   const reg = p ? firstRegressor(p) : null;
@@ -279,6 +281,19 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                             Do the series hold a level? <span className="dim small">one year of daily data</span>
                           </h3>
                           <StationarityTable ids={macro.seriesIds} nameOf={props.instrumentName} workspaceId={props.workspaceId} />
+                        </>
+                      )}
+                      {!macro && weekendSeries.length > 0 && result && (
+                        <>
+                          <h3>
+                            Do the series hold a level? <span className="dim small">every weekend in the model</span>
+                          </h3>
+                          <StationarityTable
+                            ids={weekendSeries.map((x) => x.id)}
+                            nameOf={(id) => weekendSeries.find((x) => x.id === id)?.label ?? id}
+                            workspaceId={props.workspaceId}
+                            weekly={result.range}
+                          />
                         </>
                       )}
                     </div>

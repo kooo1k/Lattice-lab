@@ -1,6 +1,6 @@
 import type { StudyResult } from '@contracts';
 import { describe, expect, it } from 'vitest';
-import { readEventStudy, readGarch, readRealizedVol, readStationarity, readWarnings } from './macroStudies';
+import { modelSourceSeries, readEventStudy, readGarch, readRealizedVol, readStationarity, readWarnings } from './macroStudies';
 
 const lens = (studyId: string, data: Record<string, unknown>, extra: Partial<StudyResult> = {}) =>
   ({ studyId, params: {}, stats: [], verdict: 'conditional', provenance: [], payload: { kind: 'lens', lens: 'table', title: '', data }, ...extra }) as unknown as StudyResult;
@@ -77,5 +77,28 @@ describe('volatility', () => {
     expect(g.parameters[0]).toEqual({ name: 'gamma[1]', estimate: 0.12, low: 0.01, high: 0.23, p: 0.03 });
     expect(g.forecast[0]).toMatchObject({ period: 1, volatility: 5.7, returnLow: -11.2 });
     expect(g.persistence).toBe(0.94);
+  });
+});
+
+describe('modelSourceSeries', () => {
+  it('lists the outcome first and the term sources, with the API labels', () => {
+    const r = {
+      params: {
+        y: 'nvdax_monday_gap',
+        seriesMetadata: JSON.stringify({
+          nvdax_monday_gap: { label: 'NVDAx Monday gap', unit: '%' },
+          nvdax_weekend_move: { label: 'NVDAx weekend move', unit: '%' },
+          weekend: { label: 'NVDAx weekend move', unit: '%' },
+        }),
+      },
+      payload: { kind: 'model', spec: { y: 'nvdax_monday_gap', terms: [{ id: 'weekend' }] } },
+    } as unknown as StudyResult;
+    expect(modelSourceSeries(r)).toEqual([
+      { id: 'nvdax_monday_gap', label: 'NVDAx Monday gap' },
+      { id: 'nvdax_weekend_move', label: 'NVDAx weekend move' },
+    ]);
+  });
+  it('is empty without metadata', () => {
+    expect(modelSourceSeries(null)).toEqual([]);
   });
 });

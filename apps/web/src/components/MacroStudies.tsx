@@ -281,7 +281,18 @@ export function AssumptionWarnings({ result, nameOf: given = (id) => id, compact
 // ---------- stationarity ----------
 
 /** ADF and KPSS on each model series, on its level and on its daily change, read together. */
-export function StationarityTable({ ids, nameOf, workspaceId }: { ids: string[]; nameOf: (id: string) => string; workspaceId: string }) {
+export function StationarityTable({
+  ids,
+  nameOf,
+  workspaceId,
+  weekly,
+}: {
+  ids: string[];
+  nameOf: (id: string) => string;
+  workspaceId: string;
+  /** Weekend series: one value a week, tested over the model's own range. */
+  weekly?: { from: string; to: string };
+}) {
   return (
     <div className="st-wrap">
       <table className="mw-kv small st-table">
@@ -302,13 +313,15 @@ export function StationarityTable({ ids, nameOf, workspaceId }: { ids: string[];
         </thead>
         <tbody>
           {ids.map((id) => (
-            <StationarityRows key={id} id={id} name={nameOf(id)} workspaceId={workspaceId} />
+            <StationarityRows key={id} id={id} name={nameOf(id)} workspaceId={workspaceId} weekly={weekly} />
           ))}
         </tbody>
       </table>
       <p className="dim small">
         ADF starts from &ldquo;the series wanders&rdquo; (a unit root) and KPSS from &ldquo;the series is steady&rdquo;; reading both together: steady when ADF rejects and KPSS does not, wandering
-        when KPSS rejects and ADF does not. The model regresses daily changes. KPSS p-values are bounded by its published table (0.01 to 0.10).
+        when KPSS rejects and ADF does not.{' '}
+        {weekly ? 'Each weekend series is already a move over the weekend; "week to week" is its difference from the weekend before.' : 'The model regresses daily changes.'}{' '}
+        KPSS p-values are bounded by its published table (0.01 to 0.10).
       </p>
     </div>
   );
@@ -318,14 +331,16 @@ const FORMS = ['level', 'change'] as const;
 type Batch = { status: 'loading' } | { status: 'ok'; results: StudyResult[] } | { status: 'error'; error: string };
 
 /** ADF and KPSS on one series' level and daily change: four runs in one request. */
-function StationarityRows({ id, name, workspaceId }: { id: string; name: string; workspaceId: string }) {
+function StationarityRows({ id, name, workspaceId, weekly }: { id: string; name: string; workspaceId: string; weekly?: { from: string; to: string } }) {
+  const wFrom = weekly?.from;
+  const wTo = weekly?.to;
   const [load, setLoad] = useState<Batch>({ status: 'loading' });
   useEffect(() => {
     let live = true;
     setLoad({ status: 'loading' });
     const today = new Date();
     const end = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
-    const range = rangeEnding(end, 365);
+    const range = wFrom && wTo ? { from: wFrom, to: wTo } : rangeEnding(end, 365);
     api
       .runBatch(FORMS.flatMap((transform) => (['adf', 'kpss'] as const).map((studyId) => ({ studyId, params: { y: id, transform }, range, workspaceId, record: false }))))
       .then((results) => live && setLoad({ status: 'ok', results }))
@@ -333,7 +348,7 @@ function StationarityRows({ id, name, workspaceId }: { id: string; name: string;
     return () => {
       live = false;
     };
-  }, [id, workspaceId]);
+  }, [id, workspaceId, wFrom, wTo]);
   const results = load.status === 'ok' ? load.results : null;
   useReportProvenance(`stationarity-${id}`, useMemo(() => (results?.[0] ? [{ usedBy: `Stationarity · ${name}`, provenance: results[0].provenance }] : []), [results, name]));
   return (
@@ -358,7 +373,7 @@ function StationarityRows({ id, name, workspaceId }: { id: string; name: string;
         return (
           <tr key={form} className={f === 0 ? 'st-first' : undefined}>
             <th>{f === 0 ? name : ''}</th>
-            <td>{form === 'level' ? 'level' : 'daily change'}</td>
+            <td>{form === 'level' ? (weekly ? 'weekly' : 'level') : weekly ? 'week to week' : 'daily change'}</td>
             {load.status === 'error' ? (
               f === 0 ? (
                 <td colSpan={3} rowSpan={FORMS.length} className="dim" title={load.error}>

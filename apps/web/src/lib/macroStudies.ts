@@ -269,3 +269,24 @@ export const GARCH_PARAM: Record<string, string> = {
   'gamma[1]': 'Extra reaction to a fall (γ)',
   'beta[1]': 'Carry-over of variance (β)',
 };
+
+/**
+ * The source series of a fitted model with the API's labels, outcome first: the keys of params.seriesMetadata that are
+ * not term ids (the API lists each term under its id and under its source).
+ */
+export function modelSourceSeries(r: StudyResult | null): { id: string; label: string }[] {
+  const raw = r?.params.seriesMetadata;
+  if (typeof raw !== 'string') return [];
+  let meta: Record<string, { label?: string }>;
+  try {
+    meta = JSON.parse(raw) as Record<string, { label?: string }>;
+  } catch {
+    return [];
+  }
+  const payload = r?.payload as { kind?: string; spec?: { y?: string; terms?: { id: string }[] } };
+  const termIds = new Set((payload.spec?.terms ?? []).map((t) => t.id));
+  const y = typeof r?.params.y === 'string' ? r.params.y : null;
+  const ids = Object.keys(meta).filter((k) => !termIds.has(k) || k === y);
+  ids.sort((a, b) => (a === y ? -1 : b === y ? 1 : 0));
+  return ids.map((id) => ({ id, label: meta[id]?.label ?? id }));
+}
