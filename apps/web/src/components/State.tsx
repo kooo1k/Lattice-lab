@@ -28,6 +28,9 @@ export function State({
 }) {
   const actions = action ? (Array.isArray(action) ? action : [action]) : [];
   const hint = kind === 'error' && error ? stateHint(error) : null;
+  const detail = error ? plainError(error) : null;
+  // The hint often restates the plain reason; show the reason only when it adds something.
+  const showDetail = detail != null && !(hint && hint.startsWith(detail));
   return (
     <div
       className={`st st-${kind}${compact ? ' st-compact' : ''}`}
@@ -45,9 +48,9 @@ export function State({
       </div>
       {children && <div className="st-body">{children}</div>}
       {hint && <div className="st-body">{hint}</div>}
-      {error && (
+      {showDetail && (
         <div className="st-detail" title={error}>
-          {plainError(error)}
+          {detail}
         </div>
       )}
       {actions.length > 0 && (

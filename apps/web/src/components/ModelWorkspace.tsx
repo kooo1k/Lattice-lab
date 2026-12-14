@@ -14,7 +14,7 @@ import { ALPHA, DERIVED_NAMES, fmtQ, plainIds } from '@/lib/ledger';
 import { paramSummary, paramText } from '@/lib/params';
 import { ParamSummary } from './ParamSummary';
 import { diagnostic, firstRegressor, fmtMove, outsideBand, outsidePI, signed, termLabel, type ModelRow, type Unit } from '@/lib/modelFit';
-import { feedLabel, SOURCE_LABEL } from '@/lib/provenance';
+import { feedLabel, SOURCE_LABEL, plainError } from '@/lib/provenance';
 import { formatClock, formatDay } from '@/lib/time';
 import { V4 } from '@/lib/theme';
 import { modelUnits } from '@/lib/units';
@@ -1045,7 +1045,7 @@ function Experiments({ workspaceId, studyName, instrumentName: inst }: { workspa
     };
   }, [workspaceId]);
   if (state.status === 'loading') return <p className="dim">Loading the run history…</p>;
-  if (state.status === 'error') return <p className="dim">The run history did not load: {state.error}</p>;
+  if (state.status === 'error') return <p className="dim">The run history did not load: <span title={state.error}>{plainError(state.error)}</span></p>;
   if (!state.runs.length) return <p className="dim">No runs are recorded for this workspace yet.</p>;
   const shown = all ? state.runs : state.runs.slice(0, 12);
   const pair = sel.map((id) => state.runs.find((r) => r.id === id)).filter((r): r is LedgerRun => !!r);

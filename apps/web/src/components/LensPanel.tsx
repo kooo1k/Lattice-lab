@@ -4,6 +4,7 @@
 import type { StudyResult } from '@contracts';
 import { formatDay } from '@/lib/time';
 import { useState } from 'react';
+import { hasLensView, StudyLensView } from './RiskStudies';
 import { LensPlot } from './LensPlot';
 import { NumberView } from './NumberView';
 import { State } from './State';
@@ -113,7 +114,7 @@ function LensResult({ result, selected, onInspect }: { result: StudyResult; sele
       </div>
       {view === 'chart' ? (
         <>
-          <LensPlot payload={p} height={p.lens === 'surface3d' ? 340 : 330} />
+          {hasLensView(result) ? <StudyLensView result={result} /> : <LensPlot payload={p} height={p.lens === 'surface3d' ? 340 : 330} />}
           <StatList stats={result.stats} provenance={result.provenance} />
         </>
       ) : (

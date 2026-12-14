@@ -92,3 +92,61 @@ Return to live mode after upstream service recovers.
 fly secrets unset --app $flyApp LATTICE_SNAPSHOT
 Invoke-RestMethod "https://$flyApp.fly.dev/health"
 ```
+
+## Deploying the web app
+
+The web app is a Next.js 15 app in `apps/web`. It is a single pnpm package with its own `pnpm-lock.yaml`. It also reads two things from outside its folder, the shared types in `contracts/ts` and one recorded result in `contracts/fixtures`, so the build needs the whole repository, not only `apps/web`.
+
+### Environment variables
+
+The web app reads exactly these. Nothing else (no key, no secret) is read by the browser or the server.
+
+| Variable | Where | Value |
+|---|---|---|
+| `NEXT_PUBLIC_API_URL` | Vercel, Production and Preview | The API's public HTTPS origin, no trailing slash, e.g. `https://<fly-app>.fly.dev`. Required. It is inlined into the JavaScript at build time, so after changing it, redeploy. |
+| `NEXT_DIST_DIR` | local only, optional | Build folder; set to `.next-build` to run a test build beside `pnpm dev`. Leave unset on Vercel. |
+
+`apps/web/.env.development` sets `NEXT_PUBLIC_API_URL=http://localhost:8000` and is read only by `next dev`; `next build` ignores it. If the variable is not set at build time, every page says the deployment has no API address, and the landing page shows its recorded example.
+
+### What must point at the public addresses
+
+- **API calls**: every request goes to `NEXT_PUBLIC_API_URL`; nothing in the web app names localhost.
+- **Browser origin on the API**: set the API's `CORS_ORIGINS` (Fly secret, see above) to the Vercel production origin, e.g. `https://<project>.vercel.app`, comma-separated if you add a custom domain. Without it the browser blocks every call.
+- **Share as Blink / Solana Action links**: the API builds them from the address the request reached, so they carry the API's public host. Check after deploying (below) that the link inside starts with `https://`, not `http://` or `localhost`.
+- **Copy as Python**: the scripts name the upstream providers (CoinGecko, FRED) directly, never the Lattice API or a local address.
+- **Lab share link and wallet sign-in**: built from the page's own address (`window.location`), so they follow whichever domain serves the app.
+- **Open Graph images**: the app sets a title and description only, no `og:image`, so there is no image address to configure.
+
+### Vercel dashboard settings
+
+New Project → import the GitHub repository, then:
+
+| Setting | Value |
+|---|---|
+| Root Directory | `apps/web` |
+| Include files outside the root directory in the Build Step | Enabled (the default; needed for `contracts/`) |
+| Framework Preset | Next.js |
+| Install Command | `pnpm install --frozen-lockfile` |
+| Build Command | `pnpm build` |
+| Output Directory | default (leave empty) |
+| Node.js Version | 22.x |
+| Environment Variables | `NEXT_PUBLIC_API_URL` = `https://<fly-app>.fly.dev` (Production and Preview) |
+
+No `vercel.json` is needed: the redirects live in `next.config.ts`, and every page except `/app/[ws]` is static. The landing page re-reads its example from the API at most once an hour and falls back to the recorded example if the API does not answer.
+
+### Check the deployment
+
+```powershell
+$web = Read-Host 'Vercel production origin, e.g. https://lattice.vercel.app'
+Invoke-WebRequest "$web/" -UseBasicParsing | Select-Object StatusCode
+Invoke-RestMethod "https://$flyApp.fly.dev/health"
+```
+
+Then open the site: the status bar shows the data mode (Snapshot or live), the Weekend gap model fits, and Share as Blink returns a `https://dial.to/?action=solana-action%3Ahttps%3A%2F%2F…` link. The demo path runs end to end against the deployment, writing only to the `qa` research ledger:
+
+```powershell
+cd apps/web
+$env:E2E_BASE_URL = $web
+pnpm e2e e2e/demo-path.spec.ts
+Remove-Item Env:E2E_BASE_URL
+```

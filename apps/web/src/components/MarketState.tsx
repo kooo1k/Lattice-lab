@@ -5,6 +5,7 @@
 // to each date), the current state from the real-time (filtered) probabilities, the chance of staying in it next
 // period, and each state's volatility, mean return and expected duration. Every figure is the API's
 // (GET /series and the regime_shading study's regimeSummary and probability lines).
+import { plainError } from '@/lib/provenance';
 import type { Series, StudyResult } from '@contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError } from '@/lib/api';
@@ -135,7 +136,7 @@ export function MarketState({ asOf, outcome, outcomeName }: { asOf: number | nul
         </p>
       )}
       {regime.status === 'loading' && <p className="dim">Reading the volatility regime…</p>}
-      {regime.status === 'error' && <p className="dim">The volatility regime did not load: {regime.error}</p>}
+      {regime.status === 'error' && <p className="dim">The volatility regime did not load: <span title={regime.error}>{plainError(regime.error)}</span></p>}
       {smoothed.length > 0 && (
         <>
           <EventToggles on={evOn} toggle={evToggle} />
@@ -292,7 +293,7 @@ function PriceWithRegimes({
           {stateAt(realtime, Date.parse(hp[0]))?.state ?? 'not yet estimated'}
         </div>
       )}
-      {!series && priceError && <p className="dim small">The price did not load: {priceError}</p>}
+      {!series && priceError && <p className="dim small">The price did not load: <span title={priceError}>{plainError(priceError)}</span></p>}
       <div className="rt-legend dim small">
         {STATES.map((s) => (
           <span key={s}>

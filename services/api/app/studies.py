@@ -76,6 +76,8 @@ _DEFAULT_UNIVERSE_MEMBERS: tuple[str, ...] = (
 _LEVEL_REGRESSION_STUDY_IDS: frozenset[str] = frozenset(
     {"adf_residuals", "cointegration"}
 )
+# Tail-risk studies measure the extreme days, so their returns are not winsorized.
+_RAW_RETURN_STUDY_IDS: frozenset[str] = frozenset({"var_es", "stress_replay"})
 _FACTOR_EXPOSURE_STUDY_IDS: frozenset[str] = frozenset(
     {"portfolio_exposure", "move_decomposition"}
 )
@@ -837,7 +839,10 @@ class StudyEvaluator:
                 innovation_caps[inst_id] = 0
             else:
                 change = series_change(aligned_levels, field)
-                transformed[inst_id], innovation_caps[inst_id] = winsorize_innovations(change)
+                if model.definition.id in _RAW_RETURN_STUDY_IDS:
+                    transformed[inst_id], innovation_caps[inst_id] = change, 0
+                else:
+                    transformed[inst_id], innovation_caps[inst_id] = winsorize_innovations(change)
                 description, unit = change_description(field), change_unit(field)
             metadata[inst_id] = {"label": f"{inst.name}, {description}", "unit": unit}
 

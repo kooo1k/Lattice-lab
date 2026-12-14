@@ -34,6 +34,7 @@ import { DEFAULT_WEEKEND_ASSET } from '@/lib/workspaces';
 import { verdictPill } from './ModelPage';
 import { useReportProvenance } from './ProvenanceProvider';
 import { ReproKey } from './ReproKey';
+import { StressCard, VarEsCard } from './RiskStudies';
 import { State } from './State';
 
 import { Term, Terms } from './Term';
@@ -122,7 +123,7 @@ export function BacktestPage() {
               onChange={(e) => choose(e.target.value)}
               title={assetsError ? `The asset list did not load: ${assetsError}` : undefined}
             >
-              {!assets && <option value="">Loading assets…</option>}
+              {!assets && <option value="">{assetsError ? 'Assets unavailable' : 'Loading assets…'}</option>}
               {assets?.assets.map((a) => (
                 <option key={a.asset} value={a.asset} disabled={!a.eligible}>
                   {a.symbol} · {a.weekendCount} weekends{a.eligible ? '' : ` · ${a.ineligibleReason ?? 'not eligible'}`}
@@ -147,7 +148,7 @@ export function BacktestPage() {
             {req && run.status === 'loading' ? 'Running…' : 'Run backtest'}
           </button>
         </div>
-        <h1 className="mw-h1">Signal check · {spec ? `${spec.yLabel} ~ ${spec.xLabel}` : '…'}</h1>
+        <h1 className="mw-h1">Signal check{spec ? ` · ${spec.yLabel} ~ ${spec.xLabel}` : assetsError ? '' : ' · …'}</h1>
         <p className="mw-formula-line">
           {result && <span>{result.method.model}</span>}
           {data && (
@@ -165,7 +166,7 @@ export function BacktestPage() {
       </header>
 
       {!assets && !assetsError && <State kind="loading" title="Loading the tokenized stocks…" />}
-      {assetsError && <State kind="error" title="The asset list did not load" error={assetsError} />}
+      {assetsError && <State kind="error" title="The asset list did not load" error={assetsError} action={{ label: 'Retry', onClick: () => window.location.reload() }} />}
       {spec && !spec.pool && (
         <section className="card bt-refused" role="status" aria-label="No pool to trade">
           <span className="eyebrow">Backtest unavailable for {spec.symbol}</span>
@@ -178,6 +179,13 @@ export function BacktestPage() {
       {data && result && <Results data={data} result={result} />}
 
       {spec?.pool && <PoolCosts pool={spec.pool} label={spec.poolLabel ?? spec.pool} />}
+
+      {assetId && spec && (
+        <div className="bt-pair bt-risk">
+          <VarEsCard asset={assetId} symbol={spec.symbol} />
+          <StressCard asset={assetId} symbol={spec.symbol} />
+        </div>
+      )}
 
       <p className="bt-foot dim small">
         Past held-out performance under the stated costs, not a forecast or a trade recommendation. Every number on this page comes from the API&rsquo;s backtest and

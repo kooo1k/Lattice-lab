@@ -5,6 +5,7 @@
 // across the matrix are filled with their value; the rest are faded with the value muted. The window is chosen from
 // the correlation surface's own windows. Hover or focus a cell for both series, the correlation with its 95%
 // interval, p and q.
+import { plainError } from '@/lib/provenance';
 import type { StudyDef, StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { api, describeError } from '@/lib/api';
@@ -108,7 +109,7 @@ export function CorrHeatmap({
       </div>
       {ids.length < 2 && <p className="dim small">Pick at least two series for a correlation matrix.</p>}
       {load.status === 'loading' && <p className="dim small">Computing the correlation matrix…</p>}
-      {load.status === 'error' && <p className="dim small">The correlation matrix did not load: {load.error}</p>}
+      {load.status === 'error' && <p className="dim small">The correlation matrix did not load: <span title={load.error}>{plainError(load.error)}</span></p>}
       {m && (
         <>
           <div className="hm-scroll">
