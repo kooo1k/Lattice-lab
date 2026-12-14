@@ -15,6 +15,7 @@ REGRESSIONS = frozenset({
     "regime_conditional", "regime_scatter", "regime_comparison", "portfolio_exposure", "exposure_xray",
     "move_decomposition", "walk_forward", "weekend_gap", "weekend_sensitivity", "weekend_walk_forward",
     "weekend_placebo", "weekend_bootstrap", "execution_cost", "signal_backtest", "compass", "pairwise_edges",
+    "edge_change",
 })
 
 
