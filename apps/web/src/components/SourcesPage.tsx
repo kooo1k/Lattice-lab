@@ -5,7 +5,8 @@
 // the provenance of GET /series; nothing is computed here beyond grouping and counting what the API logged.
 import type { Instrument, Series, SourceHealth } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
-import { api, describeError } from '@/lib/api';
+import { api, describeError, type SourceCatalogue } from '@/lib/api';
+import { countBasisWords } from '@/lib/landingSources';
 import type { LoggedCall } from '@/lib/apiCalls';
 import { SOURCE_LABEL, plainError } from '@/lib/provenance';
 import { WEEKEND_MODEL } from '@/lib/modelFit';
@@ -75,6 +76,7 @@ export function SourcesPage() {
   const health = useLoad(() => api.health(), seq);
   const sources = useLoad<SourceHealth[]>(() => api.sources(), seq);
   const calls = useLoad<LoggedCall[]>(() => api.allSourceCalls(), seq);
+  const catalogue = useLoad<SourceCatalogue>(() => api.sourceCatalogue(), seq);
   const insts = useLoad<Instrument[]>(() => api.instruments(), seq);
   // Hourly history only for the tokenized stocks the API lists as having it; the others show the API's reason.
   const assets = useLoad(() => api.weekendAssets(), seq);
@@ -97,6 +99,7 @@ export function SourcesPage() {
   const noHourly = assets.status === 'ok' ? assets.value.assets.filter((a) => !a.eligible) : [];
   const nameOf = (id: string) => (insts.status === 'ok' ? insts.value.find((i) => i.id === id)?.name : null) ?? id;
   const eps = useMemo(() => (calls.status === 'ok' ? endpointRows(calls.value) : []), [calls]);
+  const failed = eps.filter((e) => e.failures > 0);
   const rows = useMemo(() => (sources.status === 'ok' ? sourceRows(sources.value, eps) : []), [sources, eps]);
   const rules = useMemo(() => (clean.status === 'ok' ? cleaningRows(clean.value.series, nameOf) : []), [clean]); // eslint-disable-line react-hooks/exhaustive-deps
   const h = health.status === 'ok' ? health.value : null;
@@ -169,48 +172,55 @@ export function SourcesPage() {
         </section>
       )}
 
-      <section className="card src-card" aria-label="Endpoints called">
-        <h2>Endpoints called</h2>
-        {calls.status === 'loading' && <p className="dim">Reading the call log…</p>}
-        {calls.status === 'error' && <p className="dim">The call log did not load: <span title={calls.error}>{plainError(calls.error)}</span></p>}
-        {calls.status === 'ok' &&
-          (eps.length ? (
-            <table className="table-v4">
+      <section className="card src-card" aria-label="Endpoints">
+        <h2>Endpoints</h2>
+        {catalogue.status === 'loading' && <p className="dim">Reading the endpoint list…</p>}
+        {catalogue.status === 'error' && <p className="dim">The endpoint list did not load: <span title={catalogue.error}>{plainError(catalogue.error)}</span></p>}
+        {catalogue.status === 'ok' && (
+          <>
+            <p className="dim small">
+              Every upstream endpoint the API can use, by provider and purpose. {countBasisWords(catalogue.value).note}
+              {catalogue.value.snapshotAt ? ` Snapshot captured ${when(catalogue.value.snapshotAt)}.` : ''}
+            </p>
+            <table className="table-v4 src-cat">
               <thead>
                 <tr>
-                  <th>Source</th>
                   <th>Endpoint</th>
                   <th>Used for</th>
-                  <th className="n">Calls</th>
-                  <th className="n">Failures</th>
-                  <th>Last call</th>
+                  <th className="n">{catalogue.value.countBasis === 'archive_responses' ? 'Recorded' : 'Calls'}</th>
                 </tr>
               </thead>
-              <tbody>
-                {eps.map((e) => (
-                  <tr key={`${e.source} ${e.endpoint}`}>
-                    <td>{sourceName(e.source)}</td>
-                    <td className="mono src-ep">{e.endpoint}</td>
-                    <td className="src-feeds" title={e.feeds.length > 4 ? e.feeds.join(' · ') : undefined}>
-                      {e.feeds.slice(0, 4).join(' · ') || '—'}
-                      {e.feeds.length > 4 && <span className="dim"> · {e.feeds.length - 4} more</span>}
-                    </td>
-                    <td className="n mono">
-                      {e.calls}
-                      {e.replayed && <span className="dim"> · replayed</span>}
-                    </td>
-                    <td className={`n mono${e.failures ? ' src-fail' : ''}`} title={e.lastFailure ? `last failure: ${e.lastFailure}` : undefined}>
-                      {e.failures}
-                      {e.lastFailure && <span className="dim"> · {e.lastFailure}</span>}
-                    </td>
-                    <td className="mono nowrap">{when(e.lastAt)}</td>
+              {catalogue.value.groups.map((g) => (
+                <tbody key={`${g.source} ${g.group}`}>
+                  <tr className="src-cat-group">
+                    <th colSpan={3} scope="colgroup">
+                      {sourceName(g.source)} <span className="dim">· {g.group}</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
+                  {g.endpoints.map((e) => (
+                    <tr key={e.endpoint}>
+                      <td className="mono src-ep">{e.endpoint}</td>
+                      <td>{e.purpose}</td>
+                      <td className={`n mono${e.count ? '' : ' dim'}`}>{e.count}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
             </table>
-          ) : (
-            <p className="dim">No upstream call is logged yet.</p>
-          ))}
+          </>
+        )}
+        {calls.status === 'ok' && failed.length > 0 && (
+          <p className="dim small">
+            Failed since the API started:{' '}
+            {failed.map((e, i) => (
+              <span key={`${e.source} ${e.endpoint}`}>
+                {i ? '; ' : ''}
+                <span className="mono">{e.endpoint}</span> {e.failures}×{e.lastFailure ? ` (last: ${e.lastFailure})` : ''}
+              </span>
+            ))}
+            .
+          </p>
+        )}
       </section>
 
       <section className="card src-card" aria-label="Cleaning rules applied">

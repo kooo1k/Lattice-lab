@@ -1,40 +1,31 @@
-// Landing page "Data used": the CoinGecko endpoints in the API's call log, grouped by what they supply.
-// Grouping is by the endpoint's path only; counts are the log's own.
-import type { EndpointRow } from './sources';
+// The API's endpoint catalogue (/sources/catalogue), read for the landing page and Sources: every upstream endpoint
+// the API can use, by provider and purpose, with the count the API recorded. Counts and words for them only.
+import type { SourceCatalogue } from './api';
 
-export type EndpointGroupKey = 'prices' | 'tokenized' | 'onchain' | 'derivatives';
-
-export const ENDPOINT_GROUPS: readonly { key: EndpointGroupKey; title: string }[] = [
-  { key: 'prices', title: 'Prices and history' },
-  { key: 'tokenized', title: 'Tokenized assets' },
-  { key: 'onchain', title: 'On-chain pools and trades' },
-  { key: 'derivatives', title: 'Derivatives' },
-];
-
-export function endpointGroup(endpoint: string): EndpointGroupKey {
-  const p = endpoint.split('?')[0];
-  if (p.startsWith('/rwas')) return 'tokenized';
-  if (p.startsWith('/onchain')) return 'onchain';
-  if (p.startsWith('/derivatives')) return 'derivatives';
-  return 'prices';
+/** What a count means, by the API's count basis. */
+export function countBasisWords(c: Pick<SourceCatalogue, 'countBasis'>): { note: string } {
+  switch (c.countBasis) {
+    case 'archive_responses':
+      return { note: 'Counts are the responses recorded in the data snapshot.' };
+    case 'capture_calls':
+      return { note: 'Counts are the calls made while the data snapshot was captured.' };
+    case 'recent_calls':
+      return { note: 'Counts are the calls made since the API started.' };
+    default:
+      return { note: '' };
+  }
 }
 
-export interface GroupedEndpoint {
-  endpoint: string;
-  calls: number;
+/** A count in the catalogue's own terms: snapshot responses are "recorded", calls are calls. */
+export function countWords(n: number, basis?: SourceCatalogue['countBasis']): string {
+  if (basis === 'archive_responses') return n === 0 ? 'none recorded' : `${n} recorded`;
+  if (n === 0) return 'not called';
+  return n === 1 ? '1 call' : `${n} calls`;
 }
 
-/** CoinGecko rows only, by group, most-called first; every group is present, empty when nothing in it was called. */
-export function groupCoinGecko(rows: readonly EndpointRow[]): Record<EndpointGroupKey, GroupedEndpoint[]> {
-  const out: Record<EndpointGroupKey, GroupedEndpoint[]> = { prices: [], tokenized: [], onchain: [], derivatives: [] };
-  for (const r of rows) {
-    if (r.source !== 'coingecko') continue;
-    out[endpointGroup(r.endpoint)].push({ endpoint: r.endpoint.split('?')[0], calls: r.calls });
-  }
-  for (const k of Object.keys(out) as EndpointGroupKey[]) {
-    const merged = new Map<string, number>();
-    for (const e of out[k]) merged.set(e.endpoint, (merged.get(e.endpoint) ?? 0) + e.calls);
-    out[k] = [...merged].map(([endpoint, calls]) => ({ endpoint, calls })).sort((a, b) => b.calls - a.calls || a.endpoint.localeCompare(b.endpoint));
-  }
-  return out;
+/** The catalogue split into CoinGecko's groups (shown in full) and the other providers (summarised). */
+export function splitCatalogue(c: SourceCatalogue) {
+  const coingecko = c.groups.filter((g) => g.source === 'coingecko');
+  const others = c.groups.filter((g) => g.source !== 'coingecko');
+  return { coingecko, others };
 }

@@ -215,6 +215,8 @@ export const api = {
     request<LoggedCall[]>(`/sources/calls?screen=${encodeURIComponent(screen)}`),
   /** The whole upstream call log, every screen. */
   allSourceCalls: () => request<LoggedCall[]>('/sources/calls'),
+  /** Every upstream endpoint the API can use, by provider and purpose, with its recorded call count. */
+  sourceCatalogue: () => request<SourceCatalogue>('/sources/catalogue'),
   parseHypothesis: (claim: string) =>
     request<HypothesisSpec>('/hypothesis/parse', { method: 'POST', body: JSON.stringify({ claim }) }),
   authSolana: (body: { wallet: string; message: string; signature: string }) =>
@@ -226,6 +228,19 @@ export const api = {
   /** The archived result saved under a reproducibility key. */
   rerun: (reproducibilityKey: string) => request<StudyResult>('/studies/rerun', { method: 'POST', body: JSON.stringify({ reproducibilityKey }) }),
 };
+
+export interface CatalogueEndpoint {
+  endpoint: string;
+  purpose: string;
+  count: number;
+}
+
+export interface SourceCatalogue {
+  /** What the counts are: responses held in the snapshot, calls made while capturing it, or calls since the API started. */
+  countBasis: 'archive_responses' | 'capture_calls' | 'recent_calls' | string;
+  snapshotAt: string | null;
+  groups: { source: string; group: string; endpoints: CatalogueEndpoint[] }[];
+}
 
 export interface LedgerRun {
   id: number;
