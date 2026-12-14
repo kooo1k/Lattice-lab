@@ -10,7 +10,7 @@ import httpx
 from lattice_data.adapters.coingecko import XSTOCKS_LAUNCH_START, CoinGeckoAdapter
 from lattice_data.adapters.fred import FredAdapter
 from lattice_data.adapters.public_macro import PublicMacroAdapter, PublicMacroClient, make_recorded_public_macro_transport
-from lattice_data.coingecko_client import CoinGeckoClient, load_dotenv
+from lattice_data.coingecko_client import CoinGeckoAPIError, CoinGeckoClient, load_dotenv
 from lattice_data.fred_client import FredClient
 from lattice_data.recorded_fixtures import (
     RECORDED_AS_OF,
@@ -109,7 +109,14 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
                 endpoint_template="/onchain/networks/solana/pools/{address}/trades",
             )
             provider.resolve_pool_fee(pool_addr)
-        provider.coingecko_adapter().fetch_solana_pool_ohlcv(DEMO_EXECUTION_POOLS[0], timeframe="day", limit=1000)
+        candle_pools = DEMO_EXECUTION_POOLS[:1] if recorded else DEMO_EXECUTION_POOLS
+        for pool_addr in candle_pools:
+            try:
+                provider.coingecko_adapter().fetch_solana_pool_ohlcv(pool_addr, timeframe="day", limit=1000)
+            except CoinGeckoAPIError as exc:
+                if pool_addr == DEMO_EXECUTION_POOLS[0]:
+                    raise
+                print(f"Pool candles for {pool_addr} unavailable (HTTP {exc.status_code})")
         # Capture the point-in-time perpetual derivatives snapshot (BTC, ETH, SOL).
         provider.get_derivatives_snapshot()
         # Capture US macro release dates (CPI, FOMC, nonfarm payrolls) for event studies.

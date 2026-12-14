@@ -10,6 +10,7 @@ from app.main import app
 from app.provider import get_provider
 from app.studies import get_study_evaluator
 from capture_demo_snapshot import capture_snapshot
+import check_demo_snapshot
 
 
 def test_demo_snapshot_replays_public_market_data_without_network(tmp_path, monkeypatch):
@@ -72,6 +73,24 @@ def test_request_key_omits_private_credentials():
                             params={"api_key": "placeholder-secret", "series_id": "WRESBAL"})
     _, params = json.loads(snapshot.request_key(request))
     assert params == {"series_id": "WRESBAL"}
+
+
+def test_snapshot_coverage_lists_missing_inputs_and_replays_ohlc(tmp_path, monkeypatch):
+    path = tmp_path / "coverage.json.gz"
+    capture_snapshot(path, recorded=True)
+    provider = snapshot.open_snapshot(path)
+    requests = check_demo_snapshot.page_studies(provider)
+    assert {"adf:sofr:level", "events:btc", "forecast:btc:gjr", "commonFactors"} <= requests.keys()
+    candle = next(request for name, request in requests.items() if name.startswith("candles:"))
+    monkeypatch.setattr(check_demo_snapshot, "page_studies", lambda _: {
+        "pool with candles": candle,
+        "missing study": {**candle, "studyId": "missing"},
+        "missing instrument": {**candle, "params": {"asset": "missing"}},
+    })
+    report = check_demo_snapshot.check_snapshot(provider)
+    assert report["series"] == {}
+    assert report["limited"] == {}
+    assert set(report["studies"]) == {"missing study", "missing instrument"}
 
 
 def test_snapshot_default_requests_hit_cache_before_worker_admission(tmp_path, monkeypatch):
