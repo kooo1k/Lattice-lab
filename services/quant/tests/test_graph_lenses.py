@@ -51,6 +51,17 @@ def test_eigen_mp_and_bootstrap_reference(context):
     assert actual.stats[0].q is None
 
 
+def test_matrix_lists_only_usable_windows(context):
+    inputs = {name: values.iloc[-75:] for name, values in context.inputs.items()}
+    selected = replace(context, inputs=inputs, params={"window": 120})
+    unavailable = get("corr_heatmap").run(selected)
+    assert unavailable.payload.data["availableWindows"] == [30, 60]
+    assert unavailable.payload.data["observations"] == 75 and not unavailable.payload.data["matrix"]
+    assert unavailable.verdict == "conditional"
+    available = get("corr_heatmap").run(replace(selected, params={"window": 60}))
+    np.testing.assert_allclose(available.payload.data["matrix"], pd.DataFrame(inputs).tail(60).corr())
+
+
 @pytest.mark.parametrize("study_id", ["corr_surface", "corr_heatmap", "eigen_spectrum"])
 def test_runtime_contract_and_future_exclusion(context, study_id):
     started = perf_counter()

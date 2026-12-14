@@ -42,6 +42,7 @@ def surface(ctx: ModelContext) -> StudyResult:
              for r in last.itertuples()]
     return _result(ctx, "corr_surface", LensPayload(lens="surface3d", title="Correlation across horizons",
                                                     data={"x": [t.isoformat() for t in times], "y": complete,
+                                                          "availableWindows": complete,
                                                           "z": z, "xLabel": "time",
                                                           "yLabel": "window (observations)", "zLabel": "rho"}),
                    stats, {"x": x, "y": y, "series": ",".join(frame), "window": ",".join(map(str, windows))},
@@ -55,11 +56,16 @@ def heatmap(ctx: ModelContext) -> StudyResult:
     frame, windows = universe(ctx), windows_param(ctx, "60")
     if len(windows) != 1:
         raise ValueError("heatmap requires one observation window")
-    edges = rolling_edges(frame, windows)
-    latest = edges[(edges.time == frame.index[-1]) & (edges.kind == "correlation")]
+    selected = windows[0]
+    available = [size for size in sorted({30, 60, 120, selected})
+                 if size <= len(frame) and (frame.tail(size).nunique() > 1).all()]
+    latest = []
+    if selected in available:
+        edges = rolling_edges(frame.tail(selected), windows)
+        latest = edges.loc[edges.kind == "correlation"].itertuples()
     matrix, significant = np.eye(len(frame.columns)), np.zeros((len(frame.columns), len(frame.columns)), bool)
     stats = []
-    for row in latest.itertuples():
+    for row in latest:
         i, j = frame.columns.get_loc(row.x), frame.columns.get_loc(row.y)
         matrix[i, j] = matrix[j, i] = row.value
         significant[i, j] = significant[j, i] = row.q < 0.05
@@ -67,7 +73,11 @@ def heatmap(ctx: ModelContext) -> StudyResult:
                           ci=(row.lo, row.hi), p=row.p, q=row.q))
     return _result(ctx, "corr_heatmap", LensPayload(lens="heatmap", title="Universe correlation map",
                                                     data={"labels": frame.columns.tolist(),
-                                                          "matrix": matrix.tolist(),
+                                                          "matrix": matrix.tolist() if stats else [],
+                                                          "availableWindows": available,
+                                                          "observations": len(frame),
+                                                          "windowReason": None if stats else
+                                                          "The selected series lack a complete, varying sample for this window.",
                                                           "significant": significant.tolist()}),
                    stats, {"series": ",".join(frame), "window": windows[0]},
                    "symmetric Pearson matrix; significance mask=q_BH<0.05; diagonal untested",
