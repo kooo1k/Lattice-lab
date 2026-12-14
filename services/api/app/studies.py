@@ -51,6 +51,7 @@ from app.model_inputs import build_model_context
 from app.backtest_inputs import build_backtest_context
 from app.compass_inputs import build_compass_context, normalize_compass
 from app.event_inputs import build_event_context
+from app.volatility_inputs import build_volatility_context
 from app.pool_inputs import POOL_STUDIES, MissingActiveTicks, build_pool_context
 from app.ledger import digest, input_hash, request_params
 from app.security import validate_date_range_bounds, validate_trade_size_usd
@@ -577,6 +578,8 @@ class StudyEvaluator:
             allowed_keys.update({"weights", "groups", "factors"})
         elif study_id == "regime_comparison":
             allowed_keys.update({"pairs", "x", "y"})
+        elif study_id in {"realized_volatility", "garch"}:
+            allowed_keys.add("pool")
 
         unknown_keys = sorted(str(k) for k in raw_params if k not in allowed_keys)
         if unknown_keys:
@@ -681,6 +684,9 @@ class StudyEvaluator:
 
         if model.definition.id == "event_study":
             return build_event_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
+
+        if model.definition.id in {"realized_volatility", "garch"}:
+            return build_volatility_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
 
         if model.definition.id in _WEEKEND_HOURLY_STUDY_IDS:
             asset = str(

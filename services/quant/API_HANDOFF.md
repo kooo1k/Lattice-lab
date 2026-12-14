@@ -365,3 +365,15 @@ are in `payload.data.assumptionWarnings`. The codes are `non_stationary_input`,
 `too_few_observations`, and `heavy_residual_autocorrelation`. Every warning has a message
 and identifies the fit. Autocorrelation is assessed on the reported fit or forecast errors.
 Compass and pairwise edges check the strongest latest beta and label that scope explicitly.
+## Volatility estimates and forecasts
+
+Run `realized_volatility` with `asset`, the daily observation `window` and optional
+`estimator`. Supply `pool` for observed Solana pool candles. Close-only requests report
+unavailable range estimators explicitly. Read `payload.data.estimates` for the latest
+per-bar estimates, percentile block-bootstrap intervals and historical points.
+
+Run `garch` with `asset` (or `pool`), `model: "garch" | "gjr"` and `horizon` of 1–30
+daily periods. The lens contains robust parameter intervals, persistence, standardized
+residual checks, and analytic volatility forecasts with simulation bands. These bands
+vary future shocks while holding fitted parameters fixed. The return bands use a normal
+approximation.

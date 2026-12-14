@@ -103,6 +103,7 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
                 endpoint_template="/onchain/networks/solana/pools/{address}/trades",
             )
             provider.resolve_pool_fee(pool_addr)
+        provider.coingecko_adapter().fetch_solana_pool_ohlcv(DEMO_EXECUTION_POOLS[0], timeframe="day", limit=1000)
         # Capture the point-in-time perpetual derivatives snapshot (BTC, ETH, SOL).
         provider.get_derivatives_snapshot()
         # Capture US macro release dates (CPI, FOMC, nonfarm payrolls) for event studies.
