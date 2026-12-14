@@ -199,17 +199,19 @@ class StudyEvaluator:
             self._cache.clear()
             self._snapshot_results.clear()
 
-    def snapshot_request(self, provider, study_id, params, raw_range):
+    def snapshot_request(self, provider, study_id, params, raw_range, *, use_fixture_cache: bool = False):
         """Canonical request identity before fetching or transforming series."""
-        if provider.snapshot_at is None:
+        fixed_fixture = use_fixture_cache and provider.fixture_mode
+        if provider.snapshot_at is None and not fixed_fixture:
             return None, raw_range
+        captured = provider.as_of()
         if isinstance(raw_range, dict) and all(isinstance(raw_range.get(k), str) for k in ("from", "to")):
             start = parse_query_timestamp(raw_range["from"], is_end=False)
             end = parse_query_timestamp(raw_range["to"], is_end=True)
-            captured_day = provider.snapshot_at.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+            captured_day = captured.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
             if start is None or end is None:
                 return None, raw_range
-            if start <= end and (end == captured_day or end >= provider.snapshot_at):
+            if start <= end and (end == captured_day or end >= captured):
                 duration = end - start
                 if duration in {timedelta(days=n) for n in (30, 60, 90, 180, 365, 730)}:
                     start = captured_day - duration
@@ -226,7 +228,7 @@ class StudyEvaluator:
         if study_id == "onchain_screen" and isinstance(normalized, dict):
             if normalized.get("minLiquidityUsd") is None and not normalized.get("quoteTokenPreset"):
                 normalized["minLiquidityUsd"] = 10_000.0
-        version = getattr(provider, "snapshot_hash", provider.snapshot_at.isoformat())
+        version = ["fixture", id(provider)] if fixed_fixture else getattr(provider, "snapshot_hash", captured.isoformat())
         return digest([version, study_id, {} if normalized is None else normalized, raw_range]), raw_range
 
     def cached_snapshot(self, key: str) -> StudyResult | None:
@@ -252,8 +254,10 @@ class StudyEvaluator:
         study_id: str,
         raw_params: dict[str, Any] | None,
         raw_range: dict[str, Any] | None,
+        use_fixture_cache: bool = False,
     ) -> StudyResult:
-        key, raw_range = self.snapshot_request(provider, study_id, raw_params, raw_range)
+        key, raw_range = self.snapshot_request(provider, study_id, raw_params, raw_range,
+                                               use_fixture_cache=use_fixture_cache)
         if key is not None:
             cached = self.cached_snapshot(key)
             if cached is not None:

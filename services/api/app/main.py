@@ -52,6 +52,7 @@ _SNAPSHOT_PENDING: dict[tuple[asyncio.AbstractEventLoop, str], asyncio.Task[Stud
 @asynccontextmanager
 async def lifespan(server: FastAPI):
     server.state.demo_ready = asyncio.Event()
+    server.state.fixture_cache = is_fixture_mode()
 
     async def prepare_demo() -> None:
         try:
@@ -76,6 +77,7 @@ async def lifespan(server: FastAPI):
         with suppress(asyncio.CancelledError):
             await background
         server.state.demo_ready.set()
+        server.state.fixture_cache = False
         STUDY_EXECUTOR.shutdown()
 
 
@@ -246,6 +248,7 @@ def _evaluate_study_item(body: dict[str, Any]) -> StudyResult:
                 study_id=study_id,
                 raw_params=body.get("params"),
                 raw_range=body.get("range"),
+                use_fixture_cache=getattr(app.state, "fixture_cache", False),
             )
         result.params.update(provider.snapshot_tags())
         return result
@@ -314,7 +317,7 @@ async def run_study(body: dict[str, Any]):
 
 
 async def _browse_study(body: dict[str, Any]) -> StudyResult:
-    if not is_snapshot_mode():
+    if not (is_snapshot_mode() or getattr(app.state, "fixture_cache", False)):
         return await STUDY_EXECUTOR.run(lambda: _evaluate_study_item(body))
     timeout = study_timeout_seconds()
     try:
@@ -328,7 +331,8 @@ async def _browse_snapshot(body: dict[str, Any]) -> StudyResult:
     provider = await run_in_threadpool(get_provider)
     evaluator = get_study_evaluator()
     key, _ = evaluator.snapshot_request(provider, str(body.get("studyId", "")).strip(),
-                                        body.get("params"), body.get("range"))
+                                        body.get("params"), body.get("range"),
+                                        use_fixture_cache=getattr(app.state, "fixture_cache", False))
     if key is None:
         return await STUDY_EXECUTOR.run(lambda: _evaluate_study_item(body))
     cached = evaluator.cached_snapshot(key)
@@ -366,7 +370,7 @@ async def run_batch(body: dict[str, Any]):
     if not all(isinstance(item, dict) for item in raw_items):
         raise ApiError(400, "invalid_params", "Request body must be a JSON object")
     recordings = [record_requested(item.get("record", default_record)) for item in raw_items]
-    if is_snapshot_mode() and not any(recordings):
+    if (is_snapshot_mode() or getattr(app.state, "fixture_cache", False)) and not any(recordings):
         results = await asyncio.gather(*(_browse_study(item) for item in raw_items))
         for result, item in zip(results, raw_items, strict=True):
             archive_preview(result, item.get("params"))

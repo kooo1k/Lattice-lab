@@ -56,13 +56,15 @@ def warm_demo(provider: DataProvider, evaluator: StudyEvaluator) -> None:
         for name, item in group.items():
             try:
                 with source_feed("workstation", f"Startup warmup: {name}"):
-                    evaluator.run(provider, study_id=item["studyId"], raw_params=item["params"], raw_range=item["range"])
+                    evaluator.run(provider, study_id=item["studyId"], raw_params=item["params"], raw_range=item["range"],
+                                  use_fixture_cache=provider.fixture_mode)
             except ApiError as exc:
                 logger.warning("Demo warmup %s unavailable (%s): %s", name, exc.code, exc.message)
 
     warm(requests)
-    if provider.snapshot_at:
-        warm(snapshot_page_requests(provider, requests))
+    if provider.snapshot_at or provider.fixture_mode:
+        warm(regime_page_requests(provider, compass["range"]))
+        warm(recorded_page_requests(provider, requests))
 
     # Warm daily price series for the Compass universe so Last and 1D columns serve from memory
     compass_assets = [
@@ -95,7 +97,17 @@ def warm_demo(provider: DataProvider, evaluator: StudyEvaluator) -> None:
     logger.info("Demo warmup finished in %.2fs", (datetime.now(UTC) - started).total_seconds())
 
 
-def snapshot_page_requests(provider: DataProvider, defaults: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def regime_page_requests(provider: DataProvider, history: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    end = provider.as_of().astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    year = {"from": (end - timedelta(days=365)).isoformat(), "to": end.isoformat()}
+    requests = {f"timeline:{asset}": {"studyId": "regime_shading", "params": {"y": asset}, "range": year}
+                for asset in ("btc", "sol")}
+    return {**requests, "regimeComparison": {"studyId": "regime_comparison", "params": {
+        "pairs": [{"y": "btc", "x": "us10y_real"}, {"y": "sol", "x": "btc"}], "metric": "beta",
+    }, "range": history}}
+
+
+def recorded_page_requests(provider: DataProvider, defaults: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     end = provider.as_of().astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     full = defaults["weekendGap"]["range"]
 
@@ -115,6 +127,7 @@ def snapshot_page_requests(provider: DataProvider, defaults: dict[str, dict[str,
         "macroRolling": request("rolling_beta", {"x": "us10y_real", "y": "btc", "window": "60D"}, 365),
         "macroGranger": request("granger", {"x": "us10y_real", "y": "btc", "maxlags": 5}, 365),
         "macroRegimeScatter": request("regime_scatter", {"x": "us10y_real", "y": "btc"}, 365),
+        "correlationMatrix": request("corr_heatmap", {"series": "btc,us10y_real,reserves,usd_broad", "window": 60}, 365),
         "macroThreeDrivers": request("model_fit", {"y": "btc", "estimator": "HAC", "hacLags": 5, "regime": "all",
             "terms": [{"id": key} for key in ("us10y_real", "reserves", "usd_broad")], "rollingWindow": 60}, 365),
     }
@@ -138,8 +151,6 @@ def snapshot_page_requests(provider: DataProvider, defaults: dict[str, dict[str,
                                             "maxImpactPct": 2}, "range": pool_range}
     for driver in ("us10y", "usd_broad"):
         requests[f"compass:{driver}"] = request("compass", {"driver": driver}, 730)
-    for outcome in ("btc", "sol"):
-        requests[f"timeline:{outcome}"] = request("regime_shading", {"y": outcome}, 365)
     for asset in provider.get_weekend_assets()["assets"]:
         if not asset["eligible"]:
             continue

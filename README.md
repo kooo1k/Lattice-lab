@@ -25,6 +25,24 @@ make api
 make web
 ```
 
+### Windows (PowerShell)
+
+From the repo root, install the Python and web dependencies.
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+pnpm --dir apps/web install --frozen-lockfile
+```
+
+Run the fixture API in one terminal and `pnpm --dir apps/web dev` in a second.
+
+```powershell
+$env:PYTHONPATH = 'contracts/python;services/quant;services/data;services/api'
+$env:LATTICE_FIXTURES = '1'
+.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir services/api --reload --port 8000
+```
+
 For live data, provide `COINGECKO_API_KEY` and `FRED_API_KEY` in the environment or a local `.env` and start the API with `LATTICE_FIXTURES=0 make api`. A hosted frontend uses `NEXT_PUBLIC_API_URL`, and the API takes its allowed browser origins from `CORS_ORIGINS`.
 
 ### Recorded demo snapshot
