@@ -249,6 +249,13 @@ def test_actions_spec_headers_and_read_only():
     opt = client.options("/actions/study/study_example")
     assert opt.status_code == 204
     assert opt.headers["Access-Control-Allow-Origin"] == "*"
+    origin = {"Origin": "https://third-party.example"}
+    missing_action = client.get("/actions/study/study_missing", headers=origin)
+    assert missing_action.status_code == 404
+    assert missing_action.headers["Access-Control-Allow-Origin"] == "*"
+    missing_result = client.get("/studies/shared/study_missing", headers=origin)
+    assert missing_result.status_code == 404
+    assert "Access-Control-Allow-Origin" not in missing_result.headers
 
 
 def test_post_body_size_limit_returns_413(monkeypatch):

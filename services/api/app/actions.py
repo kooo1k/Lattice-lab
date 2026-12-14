@@ -43,7 +43,7 @@ def mounted_app() -> FastAPI:
 
 
 def is_action_path(path: str) -> bool:
-    return path == "/actions.json" or path.startswith(("/actions/hypothesis/", "/actions/study/"))
+    return path == "/actions.json" or path.startswith("/actions/")
 
 
 def actions_router(app: FastAPI) -> APIRouter:
@@ -126,7 +126,7 @@ def _study_summary(result: StudyResult) -> str:
 
 
 def _missing() -> JSONResponse:
-    return JSONResponse({"message": "Lattice result not found"}, status_code=404, headers=ACTION_HEADERS)
+    return JSONResponse({"message": "Lattice result not found"}, status_code=404)
 
 
 @router.get("/actions.json")
