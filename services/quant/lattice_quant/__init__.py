@@ -24,3 +24,4 @@ from lattice_quant import compass as compass
 from lattice_quant import execution_cost as execution_cost
 from lattice_quant import signal_backtest as signal_backtest
 from lattice_quant import var_es as var_es
+from lattice_quant import stress_replay as stress_replay
