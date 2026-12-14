@@ -18,7 +18,7 @@ from lattice_contracts.models import Assumption, LensPayload, MethodInfo, Range,
 from scipy.stats import mannwhitneyu
 
 from lattice_quant.evidence import check, evidence_note
-from lattice_quant.helpers import positive_integer
+from lattice_quant.helpers import ObservationShortfall, positive_integer
 from lattice_quant.registry import Model, ModelContext, register
 from lattice_quant.study_helpers import VERSION
 from lattice_quant.verdicts import from_q
@@ -78,6 +78,18 @@ def _weights(raw: object, n: int) -> np.ndarray:
     return w / w.sum()
 
 
+def _distribution(values: np.ndarray) -> dict[str, float]:
+    return {f"p{int(q * 100):02d}": float(np.quantile(values, q)) for q in QUANTILES} | {
+        "min": float(values.min()), "max": float(values.max()), "mean": float(values.mean()), "n": int(len(values)),
+    }
+
+
+def _contributors(holdings: list[str], weights: np.ndarray, losses: np.ndarray) -> list[dict]:
+    return sorted([{"instrumentId": key, "weight": float(weight), "lossContribution": float(loss)}
+                   for key, weight, loss in zip(holdings, weights, losses, strict=True)],
+                  key=lambda item: -item["lossContribution"])[:5]
+
+
 def run(ctx: ModelContext) -> StudyResult:
     ref = str(ctx.params.get("x", "btc"))
     holdings = [str(ctx.params.get("y", ref))]
@@ -92,11 +104,11 @@ def run(ctx: ModelContext) -> StudyResult:
     count = positive_integer(ctx.params.get("windows", 5), "windows")
     weights = _weights(ctx.params.get("weights"), len(holdings))
     if len(frame) < 60:
-        raise ValueError("insufficient_data: at least 60 aligned days are needed to find stress windows")
+        raise ObservationShortfall("At least 60 aligned days are needed to find stress windows.", len(frame), 60)
 
-    episodes = [e for e in drawdown_episodes(frame[ref].to_numpy())[:count] if e.trough - e.peak >= 2]
+    episodes = [e for e in drawdown_episodes(frame[ref].to_numpy()) if e.trough - e.peak >= 2][:count]
     if not episodes:
-        raise ValueError("insufficient_data: the reference has no drawdown lasting two days or more in this range")
+        raise ObservationShortfall("The reference has no drawdown lasting two days or more in this range.", 0, 1)
     held = frame[holdings].to_numpy()
     dates = frame.index
     windows, rows = [], []
@@ -107,25 +119,28 @@ def run(ctx: ModelContext) -> StudyResult:
         out = replay(held, weights, start, end)
         stress[start:end] = True
         first = dates[start - 1] if start > 0 else dates[0]
+        losses = -100 * weights * np.expm1(held[start:end].sum(axis=0) / 100)
         windows.append({"from": first.isoformat(), "to": dates[end - 1].isoformat(), "days": end - start,
-                        "referenceFall": 100 * e.depth, **out})
+                        "referenceFall": 100 * e.depth, "topContributors": _contributors(holdings, weights, losses),
+                        **out})
         rows.append([f"{first:%d %b %Y} to {dates[end - 1]:%d %b %Y}", end - start, 100 * e.depth,
                      out["total"], out["worstDay"], out["maxDrawdown"]])
 
     daily = portfolio_daily(held, weights)
     inside, outside = daily[stress], daily[~stress]
-    if len(outside) < 10 or len(inside) < 5:
-        raise ValueError("insufficient_data: too few days inside or outside the stress windows to compare")
+    if len(outside) < 10:
+        raise ObservationShortfall("Too few days outside the stress windows to compare.", len(outside), 10)
+    if len(inside) < 5:
+        raise ObservationShortfall("Too few days inside the stress windows to compare.", len(inside), 5)
     test = mannwhitneyu(inside, outside, alternative="less")
     p = float(test.pvalue)
     effect = float(inside.mean() - outside.mean())
     se = float(np.sqrt(inside.var(ddof=1) / len(inside) + outside.var(ddof=1) / len(outside)))
     note = evidence_note(effect, se, len(daily), "% a day", "stress-day mean return minus other days",
                          [check("Mann-Whitney p", p, 0.05, scale=0.05)], one_sided=True, expected_sign=-1)
-    dist = {"stress": {f"p{int(q * 100):02d}": float(np.quantile(inside, q)) for q in QUANTILES}
-            | {"worst": float(inside.min()), "mean": float(inside.mean()), "n": int(len(inside))},
-            "other": {f"p{int(q * 100):02d}": float(np.quantile(outside, q)) for q in QUANTILES}
-            | {"worst": float(outside.min()), "mean": float(outside.mean()), "n": int(len(outside))}}
+    dist = {"stress": _distribution(inside) | {"worst": float(inside.min())},
+            "other": _distribution(outside) | {"worst": float(outside.min())}}
+    daily_losses = -100 * weights * np.expm1(held[stress] / 100)
     edges = np.linspace(min(daily.min(), -1e-9), max(daily.max(), 1e-9), 31)
     hist = {"edges": edges.tolist(), "stress": np.histogram(inside, edges)[0].tolist(),
             "other": np.histogram(outside, edges)[0].tolist()}
@@ -146,6 +161,8 @@ def run(ctx: ModelContext) -> StudyResult:
             "columns": ["Stress window", "Days", "Reference fall, %", "Holdings return, %", "Worst day, %",
                         "Max drawdown, %"],
             "rows": rows, "windows": windows, "distribution": dist, "histogram": hist,
+            "lossDistribution": {"stress": _distribution(-inside), "other": _distribution(-outside)},
+            "topContributors": _contributors(holdings, weights, daily_losses.mean(axis=0)),
             "holdings": holdings, "weights": weights.tolist(), "reference": ref}),
         method=MethodInfo(
             model=STUDY_ID, version=VERSION,

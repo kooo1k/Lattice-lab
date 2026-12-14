@@ -1,5 +1,20 @@
 # Quant API handoff
 
+## Link changes and wallet stress
+
+Use `edge_change` with `x`, `y`, `metric` (beta or correlation) and an
+observation `window`. The lens contains `latest` and `points` with adjacent-window
+estimates, intervals, difference tests and link status.
+
+Use `portfolio_stress` with the connected Solana `wallet`, reference `x`
+(default BTC), and `windows` (default five). The lens contains the daily
+`lossDistribution`, `topContributors` overall and in each replay window,
+`pricedCoverage`, and `excludedHoldings`. Positive loss contributions denote
+losses. Daily attribution uses fixed weights. Window attribution uses the
+change in value from holding the positions through that window. Coverage is
+a share of the wallet's priced value. Wallet holdings are public and the
+study reads balances without submitting a transaction.
+
 Every study response provides `params.modelId` (stable study ID) and
 `params.modelVersion` (the registered implementation version). The display
 name remains in `method.model`, and `params.methodName` describes the method.

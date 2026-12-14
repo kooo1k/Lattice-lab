@@ -54,6 +54,7 @@ from app.compass_inputs import build_compass_context, normalize_compass
 from app.event_inputs import build_event_context
 from app.volatility_inputs import build_volatility_context
 from app.pool_inputs import POOL_STUDIES, MissingActiveTicks, build_pool_context
+from app.portfolio_stress_inputs import build_portfolio_stress_context
 from app.ledger import digest, input_hash, request_params
 from app.security import validate_date_range_bounds, validate_trade_size_usd
 
@@ -338,6 +339,13 @@ class StudyEvaluator:
                 raise ApiError(422, "insufficient_data", "Compass needs history before the UTC snapshot date")
         range_from_iso = format_iso_utc(start_dt)
         range_to_iso = format_iso_utc(end_dt)
+        if study_id == "portfolio_stress":
+            # Wallet balances change independently of the selected history range.
+            context = build_portfolio_stress_context(provider, resolved_params, start_dt, end_dt,
+                                                     range_from_iso, range_to_iso)
+            result = self._run_model(model, context)
+            result.params["parameterHash"] = digest(resolved_params)
+            return result
         if study_id in POOL_STUDIES:
             pool_end_dt = end_dt
             as_of_utc = provider.as_of().astimezone(UTC)
