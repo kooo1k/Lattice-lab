@@ -1,5 +1,10 @@
 # Quant API handoff
 
+Every study response provides `params.modelId` (stable study ID) and
+`params.modelVersion` (the registered implementation version). The display
+name remains in `method.model`, and `params.methodName` describes the method.
+`params.codeVersion` identifies the source revision for reproducibility.
+
 ## Market compass
 
 Send one `POST /studies/run` with `studyId: "compass"`, an inclusive history

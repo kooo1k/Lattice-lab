@@ -44,6 +44,7 @@ from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import Model, ModelContext, catalogue
 from lattice_quant.helpers import ObservationShortfall
 from lattice_quant.registry import get as get_registered_model
+from lattice_quant.registry import identify_result
 from lattice_quant.series_units import change_description, change_unit, series_change
 
 from app.provider import ApiError, DataProvider, parse_query_timestamp
@@ -271,6 +272,7 @@ class StudyEvaluator:
             if key is not None and exc.status_code == 422:
                 self._cache_snapshot(key, ApiError(exc.status_code, exc.code, exc.message))
             raise
+        identify_result(result)
         if key is not None:
             self._cache_snapshot(key, result.model_copy(deep=True))
         return result

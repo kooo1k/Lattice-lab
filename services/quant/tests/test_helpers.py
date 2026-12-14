@@ -56,6 +56,8 @@ def test_display_labels_are_independent_of_prove_method(context):
     assert granger.params["label"] == granger.payload.question == "Does X help forecast Y?"
     assert granger.params["methodName"] == get("granger").definition.method
     assert granger.method.model == "granger"
+    assert granger.params["modelId"] == "granger"
+    assert granger.params["modelVersion"] == get("granger").version == granger.method.version
     assert StudyResult.model_validate_json(granger.model_dump_json(by_alias=True)) == granger
     pane = get("rolling_corr_multi").run(replace(context, params={"window": "30D"}))
     assert pane.payload.title == pane.params["label"] == "Rolling correlation, 30 days"

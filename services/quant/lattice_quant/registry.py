@@ -44,6 +44,7 @@ class Model:
 
             study_id = self.definition.id
             tested = run_with_warnings(run, ctx) if study_id in REGRESSIONS else run(ctx)
+            tested.method.version = self.version
             result = label_result(tested, self.definition)
             if ctx.series_metadata:
                 result.params.setdefault("seriesMetadata", encode_series_metadata(dict(ctx.series_metadata)))
@@ -103,6 +104,12 @@ def label_result(result: StudyResult, definition: StudyDef | None = None) -> Stu
         label = definition.name
     result.params["label"] = label
     result.params["methodName"] = definition.method
+    return identify_result(result)
+
+
+def identify_result(result: StudyResult) -> StudyResult:
+    """Expose the stable registry ID separately from the displayed model name."""
+    result.params.update(modelId=result.study_id, modelVersion=result.method.version)
     return result
 
 

@@ -20,6 +20,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from lattice_contracts.models import StudyResult
+from lattice_quant.registry import identify_result
 
 from app.provider import ApiError, get_provider, is_fixture_mode, is_snapshot_mode
 from app.auth import router as auth_router
@@ -254,7 +255,7 @@ def _evaluate_study_item(body: dict[str, Any]) -> StudyResult:
         return result
 
     if is_fixture_mode() and (FIX / f"study_{study_id}.json").is_file():
-        return StudyResult.model_validate(fixture(f"study_{study_id}"))
+        return identify_result(StudyResult.model_validate(fixture(f"study_{study_id}")))
 
     raise ApiError(404, "unknown_study", f"Unknown study id: {study_id}")
 
