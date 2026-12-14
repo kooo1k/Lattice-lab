@@ -52,6 +52,7 @@ from app.model_inputs import build_model_context, is_derived_input, load_derived
 from app.backtest_inputs import build_backtest_context
 from app.compass_inputs import build_compass_context, normalize_compass
 from app.event_inputs import build_event_context
+from app.formula_inputs import build_formula_context
 from app.volatility_inputs import build_volatility_context
 from app.pool_inputs import POOL_STUDIES, MissingActiveTicks, build_pool_context
 from app.portfolio_stress_inputs import build_portfolio_stress_context
@@ -710,6 +711,8 @@ class StudyEvaluator:
 
         if model.definition.id == "event_study":
             return build_event_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
+        if model.definition.id == "formula_series":
+            return build_formula_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
 
         if model.definition.id in {"realized_volatility", "garch"}:
             return build_volatility_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)

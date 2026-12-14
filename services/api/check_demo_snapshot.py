@@ -46,6 +46,7 @@ def page_studies(provider: DataProvider) -> dict[str, dict]:
     add("timeVaryingBeta", "kalman_beta", x="us10y_real", y="btc")
     add("impulseResponses", "var_irf", x="us10y_real", y="btc")
     add("commonFactors", "pca_factors", series="btc,sol,eth")
+    add("formulaSeries", "formula_series", expression="btc_ret - 0.5 * lag(sol_ret, 1)")
     return requests
 
 

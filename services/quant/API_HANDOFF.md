@@ -1,5 +1,19 @@
 # Quant API handoff
 
+## Formula series
+
+Send `studyId: "formula_series"` to `POST /studies/run`, with a date range and
+`params.expression` such as `btc_ret - 0.5 * lag(sol_ret, 1)`. Optionally set
+`params.name` for the pane title. The series is in `payload.lines[0].points`
+with a unit in `params.unit` and provenance for each input.
+
+Use catalogue IDs for levels and prices, `_ret` for price log returns, and
+`_change` for changes in the instrument's established units. Derived IDs such
+as `nvdax_weekend_move` also work. The grammar supports `+ - * /`, parentheses,
+`lag`, and `rolling_mean`, `rolling_sum`, `rolling_std`, `rolling_min`, and
+`rolling_max`. Windows count observed rows and end at the current row.
+Cross-series operations use matching timestamps.
+
 ## Link changes and wallet stress
 
 Use `edge_change` with `x`, `y`, `metric` (beta or correlation) and an

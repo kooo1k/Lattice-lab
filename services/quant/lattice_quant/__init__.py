@@ -33,3 +33,4 @@ from lattice_quant import portfolio_stress as portfolio_stress
 from lattice_quant import kalman_beta as kalman_beta
 from lattice_quant import var_irf as var_irf
 from lattice_quant import pca_factors as pca_factors
+from lattice_quant import formula as formula
