@@ -1834,3 +1834,17 @@ b.rt-calm { color: var(--chart-1); } b.rt-stressed { color: var(--warning); } b.
 .ev-o-chip.bare { width: 7px; height: 14px; left: -3px; background: transparent; padding: 0; }
 .ev-o-chip:focus-visible { outline: 2px solid var(--accent); }
 .ev-tip { width: 300px; }
+
+/* Stretch wave 2: Value at Risk and stress replays (Backtest), impulse responses and common factors (lens panel). */
+.bt-risk .mw-kv th, .bt-risk .mw-kv td { font-size: 13px; }
+.bt-risk .mw-kv { margin-top: 4px; }
+.irf { display: flex; flex-direction: column; gap: 10px; }
+.irf-grid { display: grid; gap: 8px; }
+.irf-cell { margin: 0; border: 1px solid var(--border); border-radius: 6px; padding: 4px; min-width: 0; }
+.irf-cell figcaption { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.irf-cell svg { width: 100%; height: auto; display: block; }
+.pcaf { display: flex; flex-direction: column; gap: 10px; }
+.pcaf-bar { display: inline-block; height: 8px; margin-right: 6px; border-radius: 2px; background: var(--chart-1); vertical-align: middle; }
+.pcaf-load td { text-align: right; font-variant-numeric: tabular-nums; }
+.pcaf td { white-space: nowrap; }
+.bt-risk table.bt-pad { display: table; width: calc(100% - 40px); margin: 4px 20px 12px; padding: 0; }

@@ -2,6 +2,7 @@
 
 // Workbench toolbar (v2): the model as one formula field (y ~ terms, a colour square per variable, + Add term), the
 // estimation and regime dropdowns, the run time and Run. Every control is 32 px high with the same border.
+import { DYNAMICS, type DynamicsId } from '@/lib/riskStudies';
 import type { Instrument } from '@contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { estimationLabel, LAGS, regimeLabel, REGIME_SOURCES, termColor, windowWords, WINDOWS, Y_COLOR, type Estimation, type RegimeSettings } from '@/lib/model';
@@ -148,6 +149,8 @@ export function Workbench({
   onParams,
   onShade,
   onAnalysis,
+  dynamics,
+  onDynamics,
   status,
   ranIn,
   running,
@@ -169,6 +172,9 @@ export function Workbench({
   onParams: (set: { window?: string; maxlags?: number; state?: string }) => void;
   onShade: (on: boolean) => void;
   onAnalysis: () => void;
+  /** Kalman beta, VAR impulse responses and common factors: which are on, which the API offers, the factor group. */
+  dynamics?: { on: ReadonlySet<string>; available: ReadonlySet<string>; group: string; groups: readonly { id: string; label: string }[] };
+  onDynamics?: (change: { id?: DynamicsId; on?: boolean; group?: string }) => void;
   /** Failures, save state and reset, shown before the run time. */
   status?: ReactNode;
   ranIn: number | null;
@@ -289,6 +295,37 @@ export function Workbench({
           </div>
         )}
       </Dropdown>
+
+      {dynamics && onDynamics && !fixedModel && dynamics.available.size > 0 && (
+        <Dropdown label={dynamics.on.size ? `Dynamics · ${dynamics.on.size}` : 'Dynamics'} title="Time-varying beta, impulse responses and common factors">
+          {() => (
+            <div className="wb-form">
+              <div className="wb-pop-title">Dynamics</div>
+              {DYNAMICS.filter((d) => dynamics.available.has(d.id)).map((d) => (
+                <label key={d.id} className="wb-check">
+                  <input name={d.id} type="checkbox" checked={dynamics.on.has(d.id)} onChange={(e) => onDynamics({ id: d.id, on: e.target.checked })} />
+                  <span>
+                    {d.label} <span className="dim">· {d.note}</span>
+                  </span>
+                </label>
+              ))}
+              {dynamics.available.has('pca_factors') && (
+                <label>
+                  <span>Factor group</span>
+                  <select name="factorGroup" value={dynamics.group} onChange={(e) => onDynamics({ group: e.target.value })}>
+                    {dynamics.groups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <p className="wb-pop-note">The beta and the responses use this model&rsquo;s outcome and driver, and follow them when they change; the factors use the group chosen here.</p>
+            </div>
+          )}
+        </Dropdown>
+      )}
 
       <button type="button" className="wb-ctl" onClick={onAnalysis} aria-haspopup="dialog">
         + Analysis

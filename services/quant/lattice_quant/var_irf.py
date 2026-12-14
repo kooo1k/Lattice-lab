@@ -109,10 +109,13 @@ def run(ctx: ModelContext) -> StudyResult:
     pairs = [(i, j) for i in range(k) for j in range(k) if i != j]
     tests = [res.test_causality(j, [i], kind="f") for i, j in pairs]
     qs = adjust_fdr([float(t.pvalue) for t in tests])
+    def plain(key: str) -> str:
+        return str(ctx.series_metadata.get(key, {}).get("label", "")).split(",")[0].strip() or key
+
     stats = [Stat(name="Lag order", value=lag)]
     rows = []
     for (i, j), t, q in zip(pairs, tests, qs, strict=True):
-        stats.append(Stat(name=f"{names[i]} helps forecast {names[j]} (Granger F)", value=float(t.test_statistic),
+        stats.append(Stat(name=f"{plain(names[i])} helps forecast {plain(names[j])} (Granger F)", value=float(t.test_statistic),
                           p=float(t.pvalue), q=float(q)))
         peak = int(np.argmax(np.abs(irf[1:, j, i]))) + 1
         sig = [h for h in range(1, HORIZON + 1) if lo[h, j, i] > 0 or hi[h, j, i] < 0]

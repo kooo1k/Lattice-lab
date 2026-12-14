@@ -1,5 +1,7 @@
 'use client';
 
+import { DYNAMICS, type DynamicsId } from '@/lib/riskStudies';
+import { CLASS_FILTERS } from '@/lib/regimeMap';
 import { ModelPanel } from './ModelPanel';
 import { plainError } from '@/lib/provenance';
 import { estimationOf, regimesOf } from '@/lib/model';
@@ -73,6 +75,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const [registry, setRegistry] = useState<Load<Registry>>({ status: 'loading' });
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [instrumentsError, setInstrumentsError] = useState<string | null>(null);
+  // Model settings → Dynamics: the asset group the common-factors analysis uses.
+  const [factorGroup, setFactorGroup] = useState('crypto');
   // UI-05: bumping these reloads the catalogue / instruments, or reruns items whose wanted range was cleared.
   const [reloadMeta, setReloadMeta] = useState(0);
   const [rerun, setRerun] = useState(0);
@@ -549,8 +553,45 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const pageMode = centerView === 'series' || centerView === 'table';
   const unitWord: [string, string] = preset ? ['weekend', 'weekends'] : ['day', 'days'];
   const workspaceName = entry?.name ?? 'Workstation';
+  const factorGroups = [
+    { id: 'model', label: 'This model’s series' },
+    ...CLASS_FILTERS.filter((c) => c.id !== 'all' && instruments.filter((i) => i.assetClass === c.id).length >= 3).map((c) => ({ id: String(c.id), label: c.label })),
+  ];
+  const groupSeries = (g: string) =>
+    g === 'model' ? [pair.y, pair.x, ...(doc.terms ?? [])].filter((v): v is string => !!v) : instruments.filter((i) => i.assetClass === g).map((i) => i.id);
+  const dynamicsParams = (id: DynamicsId, g = factorGroup): Record<string, string | number> =>
+    id === 'pca_factors'
+      ? { series: groupSeries(g).join(',') }
+      : id === 'var_irf'
+        ? { ...(pair.x ? { x: pair.x } : {}), ...(pair.y ? { y: pair.y } : {}), ...(estimationOf(items).lags != null ? { maxlags: estimationOf(items).lags! } : {}) }
+        : { ...(pair.x ? { x: pair.x } : {}), ...(pair.y ? { y: pair.y } : {}) };
+  const addDynamics = (id: DynamicsId, g?: string) => {
+    const def = r.byId.get(id);
+    if (def) dispatch({ type: 'add', ref: refFromDef(def, { ...defaultParams(def), ...dynamicsParams(id, g) }) });
+  };
+  const removeDynamics = (id: DynamicsId) => {
+    for (const i of items) if (i.source === 'study' && i.studyId === id) dispatch({ type: 'remove', key: i.key });
+  };
+  const dynamics = {
+    on: new Set(items.flatMap((i) => (i.source === 'study' && DYNAMICS.some((d) => d.id === i.studyId) ? [i.studyId] : []))),
+    available: new Set(DYNAMICS.map((d) => d.id).filter((id) => r.byId.has(id))),
+    group: factorGroup,
+    groups: factorGroups,
+  };
   const bench = (
       <Workbench
+        dynamics={dynamics}
+        onDynamics={({ id, on, group }) => {
+          if (group) {
+            setFactorGroup(group);
+            if (dynamics.on.has('pca_factors')) {
+              removeDynamics('pca_factors');
+              addDynamics('pca_factors', group);
+            }
+          }
+          if (id && on) addDynamics(id);
+          if (id && on === false) removeDynamics(id);
+        }}
         instruments={instruments}
         y={pair.y}
         x={pair.x}

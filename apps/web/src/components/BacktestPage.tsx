@@ -34,6 +34,7 @@ import { DEFAULT_WEEKEND_ASSET } from '@/lib/workspaces';
 import { verdictPill } from './ModelPage';
 import { useReportProvenance } from './ProvenanceProvider';
 import { ReproKey } from './ReproKey';
+import { StressCard, VarEsCard } from './RiskStudies';
 import { State } from './State';
 
 import { Term, Terms } from './Term';
@@ -178,6 +179,13 @@ export function BacktestPage() {
       {data && result && <Results data={data} result={result} />}
 
       {spec?.pool && <PoolCosts pool={spec.pool} label={spec.poolLabel ?? spec.pool} />}
+
+      {assetId && spec && (
+        <div className="bt-pair bt-risk">
+          <VarEsCard asset={assetId} symbol={spec.symbol} />
+          <StressCard asset={assetId} symbol={spec.symbol} />
+        </div>
+      )}
 
       <p className="bt-foot dim small">
         Past held-out performance under the stated costs, not a forecast or a trade recommendation. Every number on this page comes from the API&rsquo;s backtest and

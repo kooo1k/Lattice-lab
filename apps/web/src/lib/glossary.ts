@@ -170,6 +170,84 @@ export const GLOSSARY = {
     why: 'Anyone with the key can re-run the exact test and should get the same numbers.',
     match: /\breproducibility key\b/i,
   },
+  var: {
+    term: 'Value at Risk (VaR)',
+    what: 'The one-day loss that is exceeded only on a set share of days: 1 in 20 at 95%, 1 in 100 at 99%.',
+    why: 'It is a plain answer to "how bad is a bad day?", and it can be checked against the days that followed.',
+    match: /\bValue at Risk\b|\bVaR\b/,
+  },
+  es: {
+    term: 'Expected Shortfall (ES)',
+    what: 'The average loss on the days worse than the Value at Risk.',
+    why: 'VaR says where the tail starts; ES says how deep it goes, which is what a holder pays.',
+    match: /\bexpected shortfall\b/i,
+  },
+  fhs: {
+    term: 'Filtered historical simulation',
+    what: 'Past returns rescaled by a volatility model (GARCH) to today’s level of volatility before taking the loss quantile.',
+    why: 'Plain historical simulation reacts slowly when markets turn; rescaling lets the estimate rise as soon as volatility does.',
+    match: /\bfiltered historical simulation\b|\bFHS\b/i,
+  },
+  coverage: {
+    term: 'Coverage',
+    what: 'Whether the days with losses over the VaR come as often as the level says, and not in clusters.',
+    why: 'A VaR that is beaten too often, or several days running, understates the risk when it matters.',
+    match: /\bconditional coverage\b/i,
+  },
+  kupiec: {
+    term: 'Kupiec test',
+    what: 'A test of whether the share of days over the VaR matches the share the level promises.',
+    why: 'Too many days over the VaR means the estimate is too low; too few means it is too cautious.',
+    match: /\bKupiec\b/,
+  },
+  christoffersen: {
+    term: 'Christoffersen test',
+    what: 'A test of whether days over the VaR are independent, or tend to follow one another.',
+    why: 'Losses that bunch together are worse than the same number spread out; this catches that.',
+    match: /\bChristoffersen\b|\bindependence LR\b/,
+  },
+  stressReplay: {
+    term: 'Stress replay',
+    what: 'Holding a position through the worst stretches found in the data and recording what it would have lost.',
+    why: 'It shows the loss in the episodes that actually happened, which a single risk number can hide.',
+    match: /\bstress repla(?:y|ys)\b/i,
+  },
+  granger: {
+    term: 'Granger test',
+    what: 'A test of whether past values of one series improve forecasts of another beyond its own past.',
+    why: 'It is about forecasting, not cause: a series can help forecast another without driving it.',
+    match: /\bGranger\b/,
+  },
+  kalman: {
+    term: 'Kalman filter',
+    what: 'A method that updates an estimate each day from the new data, letting the beta drift instead of fixing it.',
+    why: 'It shows how the link changes day by day without choosing a window length, beside the rolling beta that does.',
+    match: /\bKalman\b/,
+  },
+  impulseResponse: {
+    term: 'Impulse response',
+    what: 'How one series moves over the following days after a typical surprise move in another.',
+    why: 'It turns a set of lagged coefficients into a picture of how a shock spreads and fades.',
+    match: /\bimpulse responses?\b/i,
+  },
+  shrinkage: {
+    term: 'Shrinkage (Ledoit–Wolf)',
+    what: 'Pulling a covariance estimate part of the way toward a simple target, by an amount chosen from the data.',
+    why: 'With many assets and few days the raw estimate is noisy; shrinking keeps the factors from chasing that noise.',
+    match: /\bLedoit[–-]Wolf\b|\bshrinkage\b/i,
+  },
+  loading: {
+    term: 'Loading',
+    what: 'How strongly an asset moves with a factor; the sign says in which direction.',
+    why: 'Assets with large loadings on the same factor tend to fall together, so they diversify each other less.',
+    match: /\bloadings?\b/i,
+  },
+  parallelAnalysis: {
+    term: 'Parallel analysis',
+    what: 'Comparing each factor with the same factor in data shuffled so the assets no longer move together.',
+    why: 'A factor that explains no more than shuffled data is noise, however large it looks.',
+    match: /\bparallel analysis\b/i,
+  },
 } satisfies Record<string, GlossaryEntry>;
 
 export type GlossaryKey = keyof typeof GLOSSARY;
