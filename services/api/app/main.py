@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -235,7 +235,7 @@ async def security_and_snapshot_middleware(request: Request, call_next):
 
     response = await call_next(request)
     response.headers["X-Request-Id"] = req_id
-    if tags:
+    if tags and "X-Lattice-Data-Mode" not in response.headers:
         response.headers["X-Lattice-Data-Mode"] = tags["dataMode"]
         response.headers["X-Lattice-Snapshot-At"] = tags["snapshotAt"]
     return response
@@ -266,7 +266,8 @@ def _evaluate_study_item(body: dict[str, Any]) -> StudyResult:
                 raw_range=body.get("range"),
                 use_fixture_cache=getattr(app.state, "fixture_cache", False),
             )
-        result.params.update(provider.snapshot_tags())
+        if result.params.get("dataMode") != "live":
+            result.params.update(provider.snapshot_tags())
         return result
 
     if is_fixture_mode() and (FIX / f"study_{study_id}.json").is_file():
@@ -316,12 +317,14 @@ def default_demo_studies():
 
 
 @app.post("/studies/run")
-async def run_study(body: dict[str, Any]):
+async def run_study(body: dict[str, Any], response: Response):
     workspace = workspace_id(body.get("workspaceId"))
     hypothesis = sanitize_hypothesis(body.get("hypothesis"))
     if not record_requested(body.get("record", False)):
         result = await _browse_study(body)
         archive_preview(result, body.get("params"))
+        if result.params.get("dataMode") == "live":
+            response.headers["X-Lattice-Data-Mode"] = "live"
         return result.model_dump(by_alias=True, mode="json")
 
     def _compute() -> dict[str, Any]:
@@ -329,7 +332,10 @@ async def run_study(body: dict[str, Any]):
         record_results(workspace, [(result, body.get("params"))], hypothesis=hypothesis)
         return result.model_dump(by_alias=True, mode="json")
 
-    return await STUDY_EXECUTOR.run(_compute)
+    payload = await STUDY_EXECUTOR.run(_compute)
+    if payload["params"].get("dataMode") == "live":
+        response.headers["X-Lattice-Data-Mode"] = "live"
+    return payload
 
 
 async def _browse_study(body: dict[str, Any]) -> StudyResult:
@@ -376,7 +382,7 @@ async def _browse_snapshot(body: dict[str, Any]) -> StudyResult:
 
 
 @app.post("/studies/run-batch")
-async def run_batch(body: dict[str, Any]):
+async def run_batch(body: dict[str, Any], response: Response):
     raw_items = body.get("items", [])
     if not isinstance(raw_items, list):
         raise ApiError(400, "invalid_params", "Field 'items' must be a list")
@@ -390,6 +396,8 @@ async def run_batch(body: dict[str, Any]):
         results = await asyncio.gather(*(_browse_study(item) for item in raw_items))
         for result, item in zip(results, raw_items, strict=True):
             archive_preview(result, item.get("params"))
+        if results and all(result.params.get("dataMode") == "live" for result in results):
+            response.headers["X-Lattice-Data-Mode"] = "live"
         return [result.model_dump(by_alias=True, mode="json") for result in results]
 
     def _compute() -> list[dict[str, Any]]:
@@ -409,7 +417,10 @@ async def run_batch(body: dict[str, Any]):
                 record_results(item_workspace, group, hypothesis=hypothesis)
         return [result.model_dump(by_alias=True, mode="json") for result, _ in runs]
 
-    return await STUDY_EXECUTOR.run(_compute)
+    payload = await STUDY_EXECUTOR.run(_compute)
+    if payload and all(item["params"].get("dataMode") == "live" for item in payload):
+        response.headers["X-Lattice-Data-Mode"] = "live"
+    return payload
 
 
 @app.get("/studies/code/{reproducibility_key}")
@@ -429,9 +440,12 @@ def study_reproduction_code(
 
 
 @app.get("/portfolio/{wallet}")
-def portfolio(wallet: str):
+def portfolio(wallet: str, response: Response):
+    provider = get_provider()
     with source_feed("workstation", "Portfolio holdings"):
-        result = get_provider().get_portfolio(wallet)
+        result = provider.get_portfolio(wallet)
+    if provider.snapshot_at is not None:
+        response.headers["X-Lattice-Data-Mode"] = "live"
     return result.model_dump(by_alias=True, mode="json")
 
 

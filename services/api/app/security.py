@@ -198,11 +198,12 @@ RATE_LIMITER = SlidingWindowRateLimiter()
 
 
 def rate_limit_rule_for(method: str, path: str) -> tuple[str, int, int] | None:
-    """Return `(bucket, limit, window_seconds)` for rate-limited POST routes, else None."""
-    if method != "POST":
+    """Return `(bucket, limit, window_seconds)` for rate-limited requests, else None."""
+    wallet_read = method == "GET" and path.startswith("/portfolio/")
+    if method != "POST" and not wallet_read:
         return None
     window = _int_env("LATTICE_RATE_LIMIT_WINDOW_SECONDS", DEFAULT_RATE_LIMIT_WINDOW_SECONDS)
-    if path in ("/studies/run", "/studies/run-batch", "/studies/rerun"):
+    if wallet_read or path in ("/studies/run", "/studies/run-batch", "/studies/rerun"):
         return ("studies", _int_env("LATTICE_RATE_LIMIT_STUDIES", DEFAULT_RATE_LIMIT_STUDIES), window)
     if path == "/studies/share":
         return ("share", _int_env("LATTICE_RATE_LIMIT_SHARE", DEFAULT_RATE_LIMIT_SHARE), window)

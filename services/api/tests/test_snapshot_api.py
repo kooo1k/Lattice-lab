@@ -67,15 +67,8 @@ def test_demo_snapshot_replays_public_market_data_without_network(tmp_path, monk
     assert macro.status_code == 200, macro.text
     assert {row["provenance"]["source"] for row in macro.json()} == {"nyfed", "treasury"}
     assert all(len(row["points"]) > 400 and not row["provenance"]["sample"] for row in macro.json())
-    holdings = client.get(f"/portfolio/{RECORDED_FIXTURE_WALLET}")
-    assert holdings.status_code == 200, holdings.text
-    assert holdings.json()["holdings"]
-    stress = client.post("/studies/run", json={
-        "studyId": "portfolio_stress", "params": {"wallet": RECORDED_FIXTURE_WALLET},
-        "range": {"from": "2025-12-12", "to": "2026-12-11"},
-    })
-    assert stress.status_code == 200, stress.text
-    assert stress.json()["payload"]["data"]["lossDistribution"]["stress"]["n"] > 0
+    capture_only_holdings = get_provider().coingecko_adapter().fetch_portfolio(RECORDED_FIXTURE_WALLET)
+    assert capture_only_holdings.holdings
     assert client.get("/health").json()["fixtures"] is False
     assert client.get("/health").json()["snapshotAt"] == captured
     calls = client.get("/sources/calls").json()

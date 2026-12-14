@@ -4,7 +4,8 @@ from __future__ import annotations
 import os
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections import OrderedDict
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import copy_context
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -30,6 +31,7 @@ from lattice_data.recorded_fixtures import (
 )
 from lattice_data.solana_fees import DEFAULT_XSTOCK_POOLS, PoolFeeQuote, SolanaRpcClient, fetch_pool_fee
 from lattice_data.storage import SeriesStore
+from lattice_data.wallets import is_valid_solana_address
 from app.security import validate_date_range_bounds
 from app.source_calls import SourceCalls
 
@@ -107,6 +109,10 @@ class DataProvider:
             self.source_calls.bind_solana(solana_rpc)
         self._series_cache_lock = threading.Lock()
         self._series_cache_ttl_seconds = 300.0
+        self._wallet_lock = threading.Lock()
+        self._live_wallet_provider: DataProvider | None = None
+        self._wallet_cache: OrderedDict[str, tuple[float, Portfolio]] = OrderedDict()
+        self._wallet_pending: dict[str, Future[Portfolio]] = {}
         self._series_cache: dict[
             tuple[str, str, str, bool],
             tuple[float, datetime, datetime, Series],
@@ -414,8 +420,56 @@ class DataProvider:
             quote_token_preset=quote_token_preset,
         )
 
+    def wallet_provider(self) -> DataProvider:
+        """Wallet requests use a separate CoinGecko client even during snapshot replay."""
+        if self.snapshot_at is None:
+            return self
+        with self._wallet_lock:
+            if self._live_wallet_provider is None:
+                load_dotenv()
+                if not os.getenv("COINGECKO_API_KEY", "").strip():
+                    raise ApiError(503, "wallet_live_unavailable",
+                                   "Live wallet holdings and prices require a CoinGecko API key on this server.")
+                adapter = CoinGeckoAdapter()
+                self._live_wallet_provider = DataProvider([adapter], fixture_mode=False)
+            return self._live_wallet_provider
+
     def get_portfolio(self, wallet: str) -> Portfolio:
-        """Load wallet holdings as a Portfolio priced via CoinGecko onchain (PF-02)."""
+        """Price a wallet's public holdings, refreshing at most once per five minutes."""
+        if not is_valid_solana_address(wallet):
+            raise ApiError(400, "invalid_wallet", "Invalid Solana wallet address")
+        provider = self.wallet_provider()
+        if provider is not self:
+            return provider.get_portfolio(wallet)
+        with self._wallet_lock:
+            cached = self._wallet_cache.get(wallet)
+            if cached and time.monotonic() < cached[0]:
+                self._wallet_cache.move_to_end(wallet)
+                return cached[1].model_copy(deep=True)
+            pending = self._wallet_pending.get(wallet)
+            owner = pending is None
+            if owner:
+                pending = self._wallet_pending[wallet] = Future()
+        if not owner:
+            return pending.result().model_copy(deep=True)
+        try:
+            portfolio = self._fetch_portfolio(wallet)
+        except BaseException as exc:
+            pending.set_exception(exc)
+            raise
+        else:
+            with self._wallet_lock:
+                self._wallet_cache[wallet] = (time.monotonic() + 300, portfolio)
+                self._wallet_cache.move_to_end(wallet)
+                if len(self._wallet_cache) > 256:
+                    self._wallet_cache.popitem(last=False)
+            pending.set_result(portfolio)
+            return portfolio.model_copy(deep=True)
+        finally:
+            with self._wallet_lock:
+                del self._wallet_pending[wallet]
+
+    def _fetch_portfolio(self, wallet: str) -> Portfolio:
         cg = self.coingecko_adapter()
         try:
             portfolio = cg.fetch_portfolio(wallet, networks="solana")

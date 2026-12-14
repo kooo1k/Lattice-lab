@@ -207,6 +207,8 @@ class StudyEvaluator:
 
     def snapshot_request(self, provider, study_id, params, raw_range, *, use_fixture_cache: bool = False):
         """Canonical request identity before fetching or transforming series."""
+        if study_id == "portfolio_stress":
+            return None, raw_range
         fixed_fixture = use_fixture_cache and provider.fixture_mode
         if provider.snapshot_at is None and not fixed_fixture:
             return None, raw_range
@@ -268,6 +270,9 @@ class StudyEvaluator:
             cached = self.cached_snapshot(key)
             if cached is not None:
                 return cached
+        live_wallet = study_id == "portfolio_stress" and provider.snapshot_at is not None
+        if live_wallet:
+            provider = provider.wallet_provider()
         try:
             result = self._run(provider, study_id=study_id, raw_params=raw_params, raw_range=raw_range)
         except ApiError as exc:
@@ -275,6 +280,8 @@ class StudyEvaluator:
                 self._cache_snapshot(key, ApiError(exc.status_code, exc.code, exc.message))
             raise
         identify_result(result)
+        if live_wallet:
+            result.params["dataMode"] = "live"
         if key is not None:
             self._cache_snapshot(key, result.model_copy(deep=True))
         return result
