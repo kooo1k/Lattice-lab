@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 import json
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -132,6 +133,48 @@ def daily_changes(provider: DataProvider, key: str, start: datetime, end: dateti
                        f"{inst.name}, daily change", change_unit(field))
 
 
+def is_derived_input(key: str) -> bool:
+    key = _canonical(key)
+    return key == "us10y_real_friday_change" or key.endswith(("_monday_gap", "_weekend_move"))
+
+
+def _derived_input(provider: DataProvider, key: str, start: datetime, end: datetime,
+                   prices: Callable[[str], Series], windows_by_asset: dict) -> InputSeries:
+    if key in WEEKEND_COINS:
+        raw = prices(WEEKEND_COINS[key])
+        return InputSeries(_weekend_prices(_series(raw)), raw.provenance,
+                           f"{key} percent log return from Friday 16:00 to Monday 08:00 ET",
+                           f"{WEEKEND_COINS[key].upper()} weekend move", "%", weekly=True)
+    if key == "us10y_real_friday_change":
+        friday = fred_changes(provider, "us10y_real", start - timedelta(days=14), end, friday_only=True)
+        if friday is None:
+            raise ApiError(503, "source_unavailable", "The Friday real-yield change needs FRED release timestamps")
+        return friday
+    asset = key.removesuffix("_monday_gap").removesuffix("_weekend_move")
+    inst, _ = provider.resolve_instrument(asset)
+    if inst.asset_class != "tokenized_stock":
+        raise ApiError(400, "invalid_params", f"Unsupported weekend series {key!r}")
+    raw = prices(asset)
+    if asset not in windows_by_asset:
+        windows_by_asset[asset] = extract_monday_open_windows(raw)
+    gap = key.endswith("_monday_gap")
+    stamps = [w.monday_open_at if gap else w.weekend_close_at for w in windows_by_asset[asset]]
+    values = percent_log_return([w.monday_gap if gap else w.weekend_return for w in windows_by_asset[asset]])
+    label = f"{inst.symbol} {'Monday gap' if gap else 'weekend move'}"
+    description = (f"{key} percent log return from the 10:00 ET hourly bar, 30 minutes after the NYSE open"
+                   if gap else f"{key} percent log return from the observed tokenized prices")
+    return InputSeries(pd.Series(values, index=pd.to_datetime(stamps, utc=True), dtype=float),
+                       raw.provenance, description, label, "%", weekly=True)
+
+
+def load_derived_input(provider: DataProvider, key: str, start: datetime, end: datetime) -> InputSeries:
+    def prices(asset: str) -> Series:
+        return provider.load_or_fetch_series(asset, field="price", freq="1h", start=start - timedelta(days=7),
+                                             end=end, fill_gaps=False, observed_only=True)
+
+    return _derived_input(provider, _canonical(key), start, end, prices, {})
+
+
 def _terms(params: dict[str, Any], y_key: str) -> tuple[list[dict], set[str], bool]:
     raw = params["terms"]
     try:
@@ -220,33 +263,8 @@ def build_model_context(provider: DataProvider, params: dict[str, Any], start: d
         return hourly[asset]
 
     def load(key: str) -> InputSeries:
-        if key in WEEKEND_COINS:
-            raw = prices(WEEKEND_COINS[key])
-            return InputSeries(_weekend_prices(_series(raw)), raw.provenance,
-                               f"{key} percent log return from Friday 16:00 to Monday 08:00 ET",
-                               f"{WEEKEND_COINS[key].upper()} weekend move", "%", weekly=True)
-        if key == "us10y_real_friday_change":
-            friday = fred_changes(provider, "us10y_real", start - timedelta(days=14), end, friday_only=True)
-            if friday is None:
-                raise ApiError(503, "source_unavailable", "The Friday real-yield change needs FRED release timestamps")
-            return friday
-        if key.endswith(("_monday_gap", "_weekend_move")):
-            asset = key.removesuffix("_monday_gap").removesuffix("_weekend_move")
-            inst, _ = provider.resolve_instrument(asset)
-            if inst.asset_class != "tokenized_stock":
-                raise ApiError(400, "invalid_params", f"Unsupported weekend series {key!r}")
-            raw = prices(asset)
-            if asset not in windows_by_asset:
-                windows_by_asset[asset] = extract_monday_open_windows(raw)
-            gap = key.endswith("_monday_gap")
-            stamps = [w.monday_open_at if gap else w.weekend_close_at for w in windows_by_asset[asset]]
-            values = percent_log_return([w.monday_gap if gap else w.weekend_return for w in windows_by_asset[asset]])
-            label = f"{inst.symbol} {'Monday gap' if gap else 'weekend move'}"
-            return InputSeries(pd.Series(values, index=pd.to_datetime(stamps, utc=True), dtype=float),
-                               raw.provenance, (f"{key} percent log return from the 10:00 ET hourly bar, "
-                                                "30 minutes after the NYSE open" if gap else
-                                                f"{key} percent log return from DA-28 tokenized prices"),
-                               label, "%", weekly=True)
+        if is_derived_input(key):
+            return _derived_input(provider, key, start, end, prices, windows_by_asset)
         if key not in daily:
             daily[key] = daily_changes(provider, key, start - timedelta(days=14), end)
         return daily[key]

@@ -48,7 +48,7 @@ from lattice_quant.registry import identify_result
 from lattice_quant.series_units import change_description, change_unit, series_change
 
 from app.provider import ApiError, DataProvider, parse_query_timestamp
-from app.model_inputs import build_model_context
+from app.model_inputs import build_model_context, is_derived_input, load_derived_input
 from app.backtest_inputs import build_backtest_context
 from app.compass_inputs import build_compass_context, normalize_compass
 from app.event_inputs import build_event_context
@@ -682,6 +682,20 @@ class StudyEvaluator:
             return build_model_context(
                 provider, params, start_dt, end_dt, range_from_iso, range_to_iso
             )
+        if model.definition.id in {"adf", "kpss"} and is_derived_input(str(params["y"])):
+            name = str(params["y"])
+            source = load_derived_input(provider, name, start_dt - timedelta(days=28), end_dt)
+            changed = params["transform"] == "change"
+            values = source.values.diff().dropna() if changed else source.values
+            values = values.loc[start_dt:end_dt]
+            prov = source.provenance.model_copy(deep=True)
+            prov.cleaning.append(CleaningStep(kind="calendar_align", count=len(values),
+                                             detail=source.description + (". First differences of the derived values."
+                                                                          if changed else ".")))
+            unit = "percentage points" if changed and source.unit == "%" else source.unit
+            label = f"{source.label}, change" if changed else source.label
+            return ModelContext({name: values}, params, range_from_iso, range_to_iso, [prov],
+                                {name: {"label": label, "unit": unit}})
 
         if model.definition.id == "signal_backtest":
             return build_backtest_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
