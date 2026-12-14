@@ -130,6 +130,7 @@ export function RegimeRelations({ asOf, instruments }: { asOf: number | null; in
       </div>
       {load.status === 'error' && <p className="dim">Not run: <span title={load.error}>{plainError(load.error)}</span></p>}
       {refusal && <p className="dim">Not run: {refusal}</p>}
+      <div className="rm-rel-wrap">
       <table className="rm-rel">
         <thead>
           <tr>
@@ -152,18 +153,24 @@ export function RegimeRelations({ asOf, instruments }: { asOf: number | null; in
             return (
               <tr key={keyOf(p)}>
                 <th scope="row">
-                  {name(p.y)} ~ {name(p.x)}
+                  {instruments.length ? (
+                    `${name(p.y)} ~ ${name(p.x)}`
+                  ) : (
+                    <span className="ph rm-ph-name"><span className="sr-only">Loading the series names</span></span>
+                  )}
                   {!DEFAULT_PAIRS.some((d) => keyOf(d) === keyOf(p)) && (
                     <button type="button" className="wb-link rm-remove" aria-label={`Remove ${name(p.y)} ~ ${name(p.x)}`} onClick={() => setPairs((ps) => ps.filter((x) => keyOf(x) !== keyOf(p)))}>
                       ×
                     </button>
                   )}
                 </th>
-                {load.status === 'loading' && (
-                  <td colSpan={5} className="dim">
-                    Fitting by regime…
-                  </td>
-                )}
+                {load.status === 'loading' &&
+                  [0, 1, 2, 3, 4].map((k) => (
+                    <td key={k} className={k === 2 ? '' : 'n'} aria-hidden={k > 0 || undefined}>
+                      {k === 0 && <span className="sr-only">Fitting by regime</span>}
+                      <span className="ph rm-ph-cell" />
+                    </td>
+                  ))}
                 {load.status === 'ok' && !r && !refusal && (
                   <td colSpan={5} className="dim">
                     The API returned no estimate for this pair.
@@ -203,6 +210,7 @@ export function RegimeRelations({ asOf, instruments }: { asOf: number | null; in
           })}
         </tbody>
       </table>
+      </div>
       <form
         className="rm-add"
         onSubmit={(e) => {

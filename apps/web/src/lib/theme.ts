@@ -62,12 +62,12 @@ const LIGHT: Record<string, string> = {
   '--chart-select-edge': 'rgba(43, 127, 255, 0.6)',
   '--text': '#09090b',
   '--text-2': '#3f3f46',
-  '--muted': '#71717b',
+  '--muted': '#63636c',
   '--surface': '#ffffff',
   '--border': '#e4e4e7',
   '--warning': '#b45309',
   '--positive': '#15803d',
-  '--negative': '#dc2626',
+  '--negative': '#c81e1e',
 };
 
 /** A colour as a canvas library needs it: a `var(--x)` reference becomes the variable's current value. */

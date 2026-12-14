@@ -9,9 +9,9 @@
   --border-strong: #d4d4d8;
   --text: #09090b;
   --text-2: #3f3f46;
-  --muted: #71717b;
+  --muted: #63636c;
   --accent: #2b7fff;
-  --accent-text: #155dfc;
+  --accent-text: #1450e0;
   --accent-fill: #155dfc;
   --accent-soft: #eff6ff;
   --accent-line: #bfdbfe;
@@ -19,7 +19,7 @@
   --positive: #15803d;
   --positive-soft: #f0fdf4;
   --positive-line: #bbf7d0;
-  --negative: #dc2626;
+  --negative: #c81e1e;
   --negative-soft: #fef2f2;
   --negative-line: #fecaca;
   --warning: #b45309;
@@ -36,7 +36,8 @@
   --div-pos: #2b7fff;
   --div-neg: #e8590c;
   --div-mid: #f4f4f5;
-  --div-ink: #ffffff;
+  /* Ink on strongly coloured cells: dark on the light theme's mid blue and orange (4.5:1 or more). */
+  --div-ink: #0b0f19;
   --chart-1: #2b7fff;
   --chart-2: #18181b;
   --chart-3: #8e8e96;
@@ -85,8 +86,9 @@
 }
 
 [data-theme='dark'] {
-  --div-pos: #3b8cf6;
-  --div-neg: #e46a1c;
+  /* Deep enough that white numbers on the strongest cells keep 4.5:1. */
+  --div-pos: #2f6fd8;
+  --div-neg: #c2530f;
   --div-mid: #27272a;
   --div-ink: #ffffff;
   --background: #09090b;
@@ -221,7 +223,7 @@ code, pre, kbd, .code { font-family: var(--monofont); }
 .kind-tag[data-kind='lens'] { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); }
 .kind-tag[data-kind='test'] { background: var(--warning-soft); color: var(--orange-soft); border-color: var(--warning-line); }
 .verdict { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-family: var(--sans); border: 1px solid; white-space: nowrap; }
-.tone-pos { background: var(--accent-soft); color: var(--blue-soft); border-color: var(--accent-line); }
+.tone-pos { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); }
 .tone-warn { background: var(--warning-soft); color: var(--orange-soft); border-color: var(--warning-line); }
 .tone-neg { background: var(--warning-soft); color: var(--orange); border-color: var(--orange); }
 .tone-neutral { background: transparent; color: var(--muted); border-color: var(--border-2); }
@@ -999,7 +1001,7 @@ th { color: var(--dim); font-weight: 400; }
 .lp-line { width: 14px; height: 2px; background: var(--accent); display: inline-block; }
 .lp-band { width: 14px; height: 8px; background: color-mix(in srgb, var(--accent-text) 25%, transparent); display: inline-block; border-radius: 2px; }
 .lp-example figcaption { margin-top: 12px; color: var(--text-2); font-size: 12px; line-height: 1.5; }
-.lp-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 72px; }
+.lp-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 72px; }
 .lp-feature { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 22px; }
 .lp-feature h3 { margin: 14px 0 8px; font-size: 16px; font-weight: 600; }
 .lp-feature p { margin: 0; color: var(--text-2); font-size: 13.5px; line-height: 1.6; }
@@ -1897,9 +1899,106 @@ b.rt-calm { color: var(--chart-1); } b.rt-stressed { color: var(--warning); } b.
 .vol-pair { margin-top: 4px; }
 .vol-pair .mw-card-head .seg { margin-left: auto; }
 .vol-pair .mw-kv th, .vol-pair .mw-kv td { font-size: 13px; }
-@media (max-width: 1100px) { .ev-cards { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 860px) { .ev-cards { grid-template-columns: minmax(0, 1fr); } }
+.ev-path { max-height: 140px; }
+.st-wrap { min-width: 0; overflow-x: auto; position: relative; }
+.mw-diag-grid > div { min-width: 0; }
+@media (max-width: 1280px) { .ev-cards { gap: 8px; padding: 8px 12px 4px; } .ev-card { padding: 10px; } .ev-total-v { font-size: 19px; } .ev-steps td .dim { display: block; } }
 .vol-pair table.bt-pad { display: table; width: calc(100% - 40px); margin: 4px 20px 12px; padding: 0; }
 .wb-quick { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 4px; }
 .wb-quick-k { width: 100%; color: var(--dim); font-size: 11px; }
 .wb-chip { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); cursor: pointer; }
 .wb-chip:hover, .wb-chip:focus-visible { border-color: var(--accent); color: var(--accent); }
+
+/* Smaller laptops: the header keeps every page link on screen by tightening, then folding the data status to its dot
+   (its words stay in the tooltip and for screen readers) and the wallet button to its icon. */
+@media (max-width: 1366px) {
+  .header-main { gap: 16px; padding: 0 24px; }
+  .page-nav { gap: 2px; }
+  .nav-link { padding: 0 7px; font-size: 14px; }
+  .header-right { gap: 10px; }
+  .header-right .cmdbar-wrap, .header-right > .cmdbar { flex-basis: 170px; width: 170px; }
+}
+@media (max-width: 1280px) {
+  .header-main { padding: 0 20px; }
+  .live .live-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .header-right .cmdbar-wrap, .header-right > .cmdbar { flex-basis: 150px; width: 150px; }
+}
+@media (max-width: 1100px) {
+  .header-main { gap: 12px; padding: 0 16px; }
+  .wallet-btn:not(.is-connected) .mono { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .wallet-btn { padding: 0 8px; }
+  .header-right .cmdbar-wrap, .header-right > .cmdbar { flex-basis: 130px; width: 130px; }
+}
+/* Wide tables scroll inside their card; positioned so screen-reader labels in their cells stay inside too. */
+.ledger-table, .rm-rel-wrap { position: relative; }
+.rm-rel-wrap { overflow-x: auto; }
+/* Below 1366 px the chart toolbar takes two rows: the model formula on its own row, so every term stays readable. */
+@media (max-width: 1366px) {
+  .ws > .wb, .shell .wb:not(.mw-pop .wb) { height: auto; flex: 0 0 auto; flex-wrap: wrap; row-gap: 8px; padding: 8px 14px; }
+  .ws > .wb .wb-model, .shell .wb:not(.mw-pop .wb) .wb-model { flex: 1 0 100%; max-width: none; }
+}
+@media (max-width: 1100px) { .mw-diag-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.lens-tablist { display: contents; }
+/* Links inside running text are underlined, so they do not rely on colour alone. */
+.bt-foot a, .landing p a, p.dim a, .small a { text-decoration: underline; text-underline-offset: 2px; }
+.empty-v4 a, figcaption a { text-decoration: underline; text-underline-offset: 2px; }
+/* Keyboard focus stays visible on charts and search fields that draw their own frame. */
+.cmp-iv-row:focus-visible .cmp-iv-bg { fill: color-mix(in srgb, var(--blue) 8%, transparent); stroke: var(--blue); stroke-width: 1.5; }
+.mf-panes svg:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.vsearch:focus-within { box-shadow: 0 0 0 3px var(--accent-soft); }
+.ev-mark:focus-visible .ev-line { stroke: var(--blue); stroke-width: 2; }
+input[type="date"]:focus, input[type="date"]:focus-within { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+/* Quiet placeholders: a part of the page still waiting on the API keeps its place with flat grey bars (a slow fade,
+   none when the reader asks for reduced motion), so what is ready reads first and nothing looks frozen. */
+.ph { display: block; height: 10px; border-radius: 4px; background: var(--hover); }
+.ph-lines { display: grid; gap: 8px; padding: 4px 0; }
+.ph-lines .ph:nth-child(2) { width: 72%; }
+.ph-lines .ph:nth-child(3) { width: 48%; }
+.ph-block { border-radius: 6px; background: var(--hover); }
+@media (prefers-reduced-motion: no-preference) {
+  .ph, .ph-block { animation: ph-fade 1.6s ease-in-out infinite alternate; }
+}
+@keyframes ph-fade { from { opacity: 1; } to { opacity: 0.45; } }
+
+/* Landing: Data used and On Solana */
+.lp-sec { margin-top: 56px; }
+.lp-sec-head h2 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+.lp-sec-head p { margin: 0; color: var(--text-2); font-size: 13.5px; line-height: 1.6; max-width: 760px; }
+.lp-sec-head a, .lp-sol a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+.lp-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.lp-group { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.lp-group h3 { margin: 0 0 10px; font-size: 13.5px; font-weight: 600; }
+.lp-group ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.lp-group li { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; min-width: 0; }
+.lp-group code { font: 11.5px var(--mono); color: var(--text); min-width: 0; }
+.lp-group li .dim { flex: none; white-space: nowrap; }
+.lp-sol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.lp-sol article { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.lp-sol h3 { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; }
+.lp-sol p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.55; }
+.lp-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+@media (max-width: 1100px) { .lp-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Regime map placeholders, sized like what replaces them so the page does not jump. */
+.rm-ph-chart { height: 236px; margin-top: 12px; }
+.rm-ph-name { display: inline-block; width: 150px; vertical-align: middle; }
+.rm-ph-cell { width: 70%; margin-left: auto; }
+.rm-rel td:nth-child(4) .rm-ph-cell { margin: 0; }
+.rm-ph-num { display: inline-block; width: 44px; vertical-align: middle; }
+.rm-ph-row td { padding-top: 12px; padding-bottom: 12px; }
+.rm-ph-hm { padding: 18px 20px; }
+.rm-ph-plot { display: grid; gap: 12px; padding: 18px 16px; }
+.rm-ph-plot-row { display: grid; grid-template-columns: 60px minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: center; }
+.rm-ph-plot-row .ph:not(.rm-ph-label) { width: 40%; justify-self: center; }
+/* Result-shaped placeholder (ResultPlaceholder). */
+.ph-page { padding: 16px 32px; }
+.ph-result { display: grid; gap: 14px; padding: 8px 0 16px; }
+.ph-status { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 13px; }
+.ph-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+.ph-grid { display: grid; gap: 14px; }
+.ph-grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.ph-title { width: 30%; margin-bottom: 14px; }
+.ph-chart { height: 220px; }
+.lp-sec + .lp-strip { margin-top: 40px; }

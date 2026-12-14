@@ -35,6 +35,7 @@ import { verdictPill } from './ModelPage';
 import { useReportProvenance } from './ProvenanceProvider';
 import { ReproKey } from './ReproKey';
 import { StressCard, VarEsCard } from './RiskStudies';
+import { ResultPlaceholder } from './ResultPlaceholder';
 import { State } from './State';
 
 import { Term, Terms } from './Term';
@@ -165,7 +166,7 @@ export function BacktestPage() {
         </p>
       </header>
 
-      {!assets && !assetsError && <State kind="loading" title="Loading the tokenized stocks…" />}
+      {!assets && !assetsError && <ResultPlaceholder status="Loading the tokenized stocks…" charts={1} />}
       {assetsError && <State kind="error" title="The asset list did not load" error={assetsError} action={{ label: 'Retry', onClick: () => window.location.reload() }} />}
       {spec && !spec.pool && (
         <section className="card bt-refused" role="status" aria-label="No pool to trade">
@@ -174,7 +175,7 @@ export function BacktestPage() {
           <p className="dim">The backtest trades the token in its Solana pool and charges that pool&rsquo;s fee and price impact; without a pool there is nothing to price.</p>
         </section>
       )}
-      {req && run.status === 'loading' && <State kind="loading" title="Running the walk-forward backtest…" />}
+      {req && run.status === 'loading' && <ResultPlaceholder status="Running the walk-forward backtest…" charts={1} />}
       {req && run.status === 'error' && <Refused error={run.error} onRetry={() => setSeq((n) => n + 1)} />}
       {data && result && <Results data={data} result={result} />}
 

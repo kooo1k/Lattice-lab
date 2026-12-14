@@ -40,7 +40,8 @@ export function LensPanel({
   const tab = tabs.find((t) => t.key === active) ?? tabs[0];
   return (
     <aside className="lens" aria-label="Lens">
-      <div role="tablist" aria-label="Lenses" className="lens-tabs">
+      <div className="lens-tabs">
+        <div role="tablist" aria-label="Lenses" className="lens-tablist">
         {tabs.map((t) => (
           <button
             key={t.key}
@@ -57,6 +58,7 @@ export function LensPanel({
             {t.run.status === 'error' && <span className="tab-dot is-error" aria-label="error" />}
           </button>
         ))}
+        </div>
         <button type="button" className="tab tab-add" onClick={onAdd} aria-label="Add a lens" title="Add a lens">
           +
         </button>

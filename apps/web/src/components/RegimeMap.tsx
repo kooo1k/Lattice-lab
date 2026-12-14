@@ -139,7 +139,7 @@ export function RegimeMap() {
               {CLASS_FILTERS.filter((f) => f.id === 'all' || counts.get(f.id)).map((f) => (
                 <button key={f.id} type="button" aria-pressed={cls === f.id} onClick={() => setCls(f.id)}>
                   {f.label}
-                  {f.id === 'all' ? ` ${now.length}` : ''}
+                  {f.id === 'all' && now.length ? ` ${now.length}` : ''}
                 </button>
               ))}
             </div>
@@ -161,7 +161,7 @@ export function RegimeMap() {
               </select>
             </label>
           </div>
-          <div className="cmp-legend" aria-label="Legend">
+          <div className="cmp-legend" aria-label="Legend" style={now.length ? undefined : { visibility: 'hidden' }}>
             {CLASS_FILTERS.filter((f) => f.id !== 'all' && counts.get(f.id)).map((f) => (
               <span key={f.id}>
                 <i style={{ background: CLASS_COLOR[f.id as AssetClass] }} />
@@ -189,6 +189,18 @@ export function RegimeMap() {
             loading={loading}
           />
           <section className="card hm-card" aria-label="Correlation matrix">
+            {visible.length < 2 && (loading || !data.instruments.length) ? (
+              <div className="rm-ph-hm" aria-busy="true">
+                <span className="sr-only" role="status">
+                  Waiting for the asset list
+                </span>
+                <div className="ph-lines" aria-hidden="true">
+                  <span className="ph" />
+                  <span className="ph" />
+                  <span className="ph" />
+                </div>
+              </div>
+            ) : (
             <CorrHeatmap
               title={`Correlations · ${CLASS_FILTERS.find((f) => f.id === cls)?.label ?? ''}`}
               ids={visible.map((p) => p.id)}
@@ -196,6 +208,7 @@ export function RegimeMap() {
               range={data.asOf ? rangeEnding(data.asOf, 365) : null}
               workspaceId="regime-map"
             />
+            )}
           </section>
           {failures.length > 0 && (
             <p className="cmp-note dim">
@@ -206,9 +219,11 @@ export function RegimeMap() {
           <section className="cmp-table-wrap" aria-label="Assets, by strength of evidence">
             <div className="cmp-table-head">
               <h2>Assets, by strength of evidence</h2>
-              <button type="button" className="wb-link" onClick={() => setShowAll((s) => !s)}>
-                {showAll ? 'Show fewer' : `Show all ${ranked.length}`}
-              </button>
+              {ranked.length > 9 && (
+                <button type="button" className="wb-link" onClick={() => setShowAll((s) => !s)}>
+                  {showAll ? 'Show fewer' : `Show all ${ranked.length}`}
+                </button>
+              )}
               <button type="button" className="wb-link" onClick={exportCsv}>
                 Export CSV
               </button>
@@ -240,6 +255,17 @@ export function RegimeMap() {
                 </tr>
               </thead>
               <tbody>
+                {ranked.length === 0 &&
+                  loading &&
+                  [0, 1, 2, 3, 4, 5].map((k) => (
+                    <tr key={`ph-${k}`} aria-hidden="true" className="rm-ph-row">
+                      {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((c) => (
+                        <td key={c} className={c === 1 ? 'cmp-col-class' : undefined}>
+                          <span className="ph" />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
                 {(showAll ? ranked : ranked.slice(0, 9)).map((p) => {
                   const s = data.prices.get(p.id);
                   const inst = data.universe.find((i) => i.id === p.id);
@@ -250,9 +276,9 @@ export function RegimeMap() {
                       <th scope="row">{p.symbol}</th>
                       <td className="dim2 cmp-col-class">{CLASS_WORDS[p.assetClass]}</td>
                       <td className="n" title={s ? provenanceTitle([s.provenance]) : undefined}>
-                        {quote?.value ?? (data.prices.size ? '—' : '…')}
+                        {quote?.value ?? (data.prices.size ? '—' : <span className="ph rm-ph-num"><span className="sr-only">Loading</span></span>)}
                       </td>
-                      <td className={`n ${quote?.change?.dir ?? ''}`}>{quote?.change?.text ?? (data.prices.size ? '—' : '…')}</td>
+                      <td className={`n ${quote?.change?.dir ?? ''}`}>{quote?.change?.text ?? (data.prices.size ? '—' : <span className="ph rm-ph-num"><span className="sr-only">Loading</span></span>)}</td>
                       <td title={title}>
                         {p.corr ? (
                           <span className="cmp-bar-cell">
@@ -262,7 +288,7 @@ export function RegimeMap() {
                             <span className="cmp-bar-v">{fmtNum(p.corr.value, 2)}</span>
                           </span>
                         ) : (
-                          <span className="dim">{loading ? '…' : '—'}</span>
+                          loading ? <span className="ph rm-ph-num"><span className="sr-only">Loading</span></span> : <span className="dim">—</span>
                         )}
                       </td>
                       <td className="n" title={title}>
@@ -271,7 +297,7 @@ export function RegimeMap() {
                             {signed(p.beta.value)} <span className="dim">{ci(p.beta)}</span>
                           </>
                         ) : (
-                          <span className="dim">{loading ? '…' : '—'}</span>
+                          loading ? <span className="ph rm-ph-num"><span className="sr-only">Loading</span></span> : <span className="dim">—</span>
                         )}
                       </td>
                       <td className="n" title={title}>
@@ -353,7 +379,22 @@ function IntervalPlots({
   const groups = CLASS_FILTERS.filter((f) => f.id !== 'all')
     .map((f) => ({ id: f.id as AssetClass, label: f.label, rows: points.filter((p) => p.assetClass === f.id && (p.corr || p.beta)).sort(byEvidence) }))
     .filter((g) => g.rows.length);
-  if (!groups.length) return <div className="cmp-plot cmp-empty-box">{loading ? 'Computing every asset…' : 'No asset could be placed for this setting.'}</div>;
+  if (!groups.length && loading)
+    return (
+      <div className="cmp-plot rm-ph-plot" aria-busy="true">
+        <span className="sr-only" role="status">
+          Computing every asset
+        </span>
+        {Array.from({ length: Math.max(8, points.length) }, (_, k) => (
+          <div key={k} className="rm-ph-plot-row" aria-hidden="true">
+            <span className="ph rm-ph-label" />
+            <span className="ph" />
+            <span className="ph" />
+          </div>
+        ))}
+      </div>
+    );
+  if (!groups.length) return <div className="cmp-plot cmp-empty-box">No asset could be placed for this setting.</div>;
   const panelW = (PW - LABEL_W - GAP) / 2;
   const panels = [
     { key: 'corr' as const, title: `Correlation to BTC, ${window}-day window`, x0: LABEL_W, dom: domainOf(points.map((p) => p.corr)) },
@@ -374,7 +415,7 @@ function IntervalPlots({
   const bottom = y + 4;
   return (
     <div className="cmp-plot cmp-iv">
-      <svg viewBox={`0 0 ${PW} ${H}`} role="img" aria-label={`Correlation to BTC and ${driverLabel} per asset, ${window}-day window, with 95% intervals`}>
+      <svg viewBox={`0 0 ${PW} ${H}`} role="group" aria-label={`Correlation to BTC and ${driverLabel} per asset, ${window}-day window, with 95% intervals`}>
         {panels.map((pn) => {
           const sx = (v: number) => pn.x0 + ((v - pn.dom[0]) / (pn.dom[1] - pn.dom[0])) * panelW;
           return (
