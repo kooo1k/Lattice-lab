@@ -131,6 +131,11 @@ function ApiCallsPanel({ onClose, log, inline = false }: { onClose?: () => void;
             <span role="cell" className={r.source === 'coingecko' ? 'cg' : ''}>
               {sourceName(r)}
               {r.sample && <span className="tag-sample">sample</span>}
+              {r.live && (
+                <span className="tag-live" title="Read live from the source now, not replayed from the recorded snapshot">
+                  live
+                </span>
+              )}
             </span>
             <span role="cell" title={`Request: ${r.endpoint}`}>
               {feedLabel(r)}

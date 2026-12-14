@@ -65,3 +65,16 @@ describe('API calls panel (UI-11)', () => {
     expect([screenOf('/app'), screenOf('/app/onchain'), screenOf('/lab'), screenOf('/')]).toEqual(['workstation', 'workstation', 'lab', 'other']);
   });
 });
+
+describe('live wallet reads', () => {
+  it('marks a feed live when any value on screen from it was read live', () => {
+    const balances = '/onchain/wallets/{address}/balances';
+    const rows = callRows([
+      { usedBy: 'Wallet holdings', provenance: prov('coingecko', balances, '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z'), live: true },
+      { usedBy: 'Wallet stress replay', provenance: prov('coingecko', balances, '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z') },
+      { usedBy: 'BTC price', provenance: prov('coingecko', cg, '2026-12-11T14:00:00Z', '2026-12-11T00:00:00Z') },
+    ]);
+    expect(rows.find((r) => r.endpoint === balances)?.live).toBe(true);
+    expect(rows.find((r) => r.endpoint === cg)?.live).toBe(false);
+  });
+});

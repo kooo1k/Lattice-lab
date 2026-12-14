@@ -15,6 +15,10 @@ export interface StressWindow {
 
 export interface WalletStress {
   reference: string;
+  /** The covered holdings and their value weights, as the API replayed them. */
+  weights: { instrumentId: string; weight: number }[];
+  /** The API read the wallet live (params.dataMode), not from the recorded snapshot. */
+  live: boolean;
   portfolioUsd: number | null;
   coveredUsd: number | null;
   coverage: number | null;
@@ -53,8 +57,13 @@ export function readWalletStress(r: StudyResult | null | undefined): WalletStres
   }
   const stat = (re: RegExp) => r.stats.find((s) => re.test(s.name));
   const test = stat(/lower/i);
+  const ids = Array.isArray(d.holdings) ? d.holdings : [];
+  const ws = Array.isArray(d.weights) ? d.weights : [];
+  const weights = ids.flatMap((id, i) => (typeof id === 'string' && num(ws[i]) != null ? [{ instrumentId: id, weight: ws[i] as number }] : []));
   return {
     reference: typeof d.reference === 'string' ? d.reference : 'btc',
+    weights,
+    live: r.params.dataMode === 'live',
     portfolioUsd: num(d.portfolioValueUsd),
     coveredUsd: num(d.coveredValueUsd),
     coverage: num(d.pricedCoverage),
@@ -71,4 +80,35 @@ export function readWalletStress(r: StudyResult | null | undefined): WalletStres
     test: test ? { name: test.name, p: num(test.p) } : null,
     finding: typeof d.finding === 'string' ? d.finding : null,
   };
+}
+
+export interface FactorLoading {
+  factor: string;
+  loading: number;
+  ci: [number, number] | null;
+  p: number | null;
+  q: number | null;
+}
+
+export interface WalletExposure {
+  loadings: FactorLoading[];
+  rSquared: number | null;
+  joint: { p: number | null } | null;
+}
+
+/** exposure_xray's portfolio-level loadings, one per requested factor, from the result's stats. */
+export function readExposure(r: StudyResult | null | undefined, factors: readonly string[]): WalletExposure | null {
+  if (!r) return null;
+  const loadings: FactorLoading[] = [];
+  for (const f of factors) {
+    const s = r.stats.find((x) => x.name === f);
+    const v = num(s?.value);
+    if (!s || v == null) continue;
+    const ci = Array.isArray(s.ci) && s.ci.length === 2 && num(s.ci[0]) != null && num(s.ci[1]) != null ? ([s.ci[0], s.ci[1]] as [number, number]) : null;
+    loadings.push({ factor: f, loading: v, ci, p: num(s.p), q: num(s.q) });
+  }
+  if (!loadings.length) return null;
+  const r2 = r.stats.find((x) => /R-squared/i.test(x.name));
+  const joint = r.stats.find((x) => /^Joint factor/i.test(x.name));
+  return { loadings, rSquared: num(r2?.value), joint: joint ? { p: num(joint.p) } : null };
 }

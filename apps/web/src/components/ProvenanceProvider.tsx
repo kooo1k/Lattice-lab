@@ -52,6 +52,8 @@ export interface UsageGroup {
   usedBy: string;
   provenance: readonly Provenance[];
   cadence?: Cadence;
+  /** The API read these live (X-Lattice-Data-Mode: live), not from the recorded snapshot. */
+  live?: boolean;
 }
 
 /** Register provenance under a key while the calling component is mounted, labelled with what it is behind. */
@@ -62,7 +64,7 @@ export function useReportProvenance(key: string, groups: readonly UsageGroup[]) 
   useEffect(() => {
     report?.(
       key,
-      groups.flatMap((g) => g.provenance.map((provenance) => ({ usedBy: g.usedBy, provenance, cadence: g.cadence }))),
+      groups.flatMap((g) => g.provenance.map((provenance) => ({ usedBy: g.usedBy, provenance, cadence: g.cadence, ...(g.live ? { live: true } : {}) }))),
     );
   }, [key, groups, report]);
   useEffect(() => () => clear?.(key), [key, clear]);

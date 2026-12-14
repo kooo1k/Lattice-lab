@@ -2012,3 +2012,5 @@ input[type="date"]:focus, input[type="date"]:focus-within { outline: 2px solid v
 /* Model settings panel: the model line wraps rather than cutting names once custom terms are added */
 .mw-settings .wb-model { height: auto; min-height: 32px; flex-wrap: wrap; row-gap: 4px; padding-block: 3px; max-width: none; }
 .mw-settings .wb-term { overflow: visible; }
+/* "live": values the API read now although it replays a recorded snapshot (wallet balances) */
+.tag-live { margin-left: 6px; color: var(--positive); border: 1px solid color-mix(in srgb, var(--positive) 50%, transparent); border-radius: 3px; padding: 0 4px; font-size: 11px; }

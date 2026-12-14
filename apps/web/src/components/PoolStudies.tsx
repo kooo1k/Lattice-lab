@@ -11,7 +11,7 @@ import { DEFAULT_POOL, depthBars, depthRequest, EXIT_STATUS, exitRequest, exitRo
 import { useReportProvenance } from './ProvenanceProvider';
 import { State } from './State';
 import { ProvenanceLine } from './StudyResultView';
-import { WalletStress } from './WalletStress';
+import { WalletCards } from './WalletStress';
 
 type Run = { status: 'idle' } | { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
 
@@ -44,7 +44,7 @@ export function PoolStudies({ instruments }: { instruments: readonly Instrument[
     <div className="pools">
       <PoolDepth />
       <ExitLiquidity instruments={instruments} />
-      <WalletStress instruments={instruments} />
+      <WalletCards instruments={instruments} />
     </div>
   );
 }

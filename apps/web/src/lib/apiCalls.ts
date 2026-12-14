@@ -9,6 +9,8 @@ export interface Usage {
   provenance: Provenance;
   /** The rhythm the data should update at, when known (TR-02). */
   cadence?: Cadence;
+  /** Read live from upstream although the API replays a snapshot (wallet balances). */
+  live?: boolean;
 }
 
 export interface CallRow {
@@ -19,6 +21,8 @@ export interface CallRow {
   fetchedAt: string;
   asOf: string;
   sample: boolean;
+  /** At least one value on screen from this call was read live, not replayed from the snapshot. */
+  live: boolean;
   cleaningSteps: number;
   /** From the API's call log, when available. */
   count: number | null;
@@ -92,6 +96,7 @@ export function callRows(usages: readonly Usage[], log: readonly LoggedCall[] | 
         fetchedAt: p.fetchedAt,
         asOf: p.asOf,
         sample: !!p.sample,
+        live: !!u.live,
         cleaningSteps: p.cleaning.length,
         count: null,
         lastAt: null,
@@ -103,6 +108,7 @@ export function callRows(usages: readonly Usage[], log: readonly LoggedCall[] | 
     row.fetchedAt = later(row.fetchedAt, p.fetchedAt);
     row.asOf = later(row.asOf, p.asOf);
     row.sample = row.sample || !!p.sample;
+    row.live = row.live || !!u.live;
     row.cleaningSteps += p.cleaning.length;
   }
   if (log)

@@ -7,6 +7,7 @@ import type {
   Field,
   Instrument,
   Iso,
+  Portfolio,
   Series,
   SourceHealth,
   StudyDef,
@@ -61,6 +62,19 @@ const REQUEST_TIMEOUT_MS = 120_000;
 /** Busy answers worth waiting out: the study queue is full (503) or the per-minute limit was reached (429). */
 const BUSY = new Set([429, 503]);
 const BUSY_RETRIES = 3;
+/** 503s that clear on their own. Others (a missing key, a missing snapshot, a source that is down) are final. */
+const BUSY_CODES = new Set(['study_queue_full', 'session_capacity']);
+
+const errorCode = (body: unknown): string | null => {
+  const e = body && typeof body === 'object' ? (body as { error?: { code?: unknown } }).error : undefined;
+  return typeof e?.code === 'string' ? e.code : null;
+};
+
+/** Wait and ask again only when the API is busy: the per-minute limit (429) or a full queue (503 with a busy code). */
+export function worthRetrying(status: number, code: string | null): boolean {
+  if (!BUSY.has(status)) return false;
+  return status === 429 || code == null || BUSY_CODES.has(code);
+}
 
 /** Seconds the API asked us to wait (Retry-After), kept between 1 and 10; 2 when it did not say. */
 export function retryDelayMs(header: string | null, attempt: number): number {
@@ -69,7 +83,12 @@ export function retryDelayMs(header: string | null, attempt: number): number {
   return Math.min(10, Math.max(1, base)) * 1000 * (attempt + 1);
 }
 
-async function request<T>(path: string, init?: RequestInit, attempt = 0): Promise<T> {
+/** Filled by request() with the API's data-mode header (live, snapshot, fixtures) when a caller needs it. */
+interface ResponseMeta {
+  dataMode: string | null;
+}
+
+async function request<T>(path: string, init?: RequestInit, attempt = 0, meta?: ResponseMeta): Promise<T> {
   if (!API_CONFIGURED) throw new ApiError(0, 'not_configured', 'The API address is not set (NEXT_PUBLIC_API_URL)', path);
   let res: Response;
   try {
@@ -84,10 +103,6 @@ async function request<T>(path: string, init?: RequestInit, attempt = 0): Promis
   } catch {
     throw new ApiError(0, 'network', `Cannot reach the API at ${API_URL}`, path);
   }
-  if (BUSY.has(res.status) && attempt < BUSY_RETRIES) {
-    await new Promise((r) => setTimeout(r, retryDelayMs(res.headers.get('Retry-After'), attempt)));
-    return request<T>(path, init, attempt + 1);
-  }
   const text = await res.text();
   let body: unknown = null;
   if (text) {
@@ -97,7 +112,12 @@ async function request<T>(path: string, init?: RequestInit, attempt = 0): Promis
       body = text;
     }
   }
+  if (attempt < BUSY_RETRIES && worthRetrying(res.status, errorCode(body))) {
+    await new Promise((r) => setTimeout(r, retryDelayMs(res.headers.get('Retry-After'), attempt)));
+    return request<T>(path, init, attempt + 1, meta);
+  }
   if (!res.ok) throw toApiError(res.status, body, path.split('?')[0]);
+  if (meta) meta.dataMode = res.headers.get('X-Lattice-Data-Mode');
   return body as T;
 }
 
@@ -205,6 +225,12 @@ export const api = {
     return request<Series[]>('/series?' + p.toString());
   },
   sources: () => request<SourceHealth[]>('/sources'),
+  /** A wallet's current holdings. live: the API read the balances now rather than from the recorded snapshot. */
+  portfolio: async (wallet: string): Promise<{ portfolio: Portfolio; live: boolean }> => {
+    const meta: ResponseMeta = { dataMode: null };
+    const portfolio = await request<Portfolio>(`/portfolio/${encodeURIComponent(wallet)}`, undefined, 0, meta);
+    return { portfolio, live: meta.dataMode === 'live' };
+  },
   /** US macro release dates (CPI, FOMC, payrolls), past and scheduled, with their release time in New York. */
   events: (from?: string) => request<MacroEvents>(`/events${from ? `?from=${encodeURIComponent(from)}` : ''}`),
   onchainScreen: (query: string, workspaceId = 'onchain') => {

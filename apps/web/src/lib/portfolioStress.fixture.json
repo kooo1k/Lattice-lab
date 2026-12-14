@@ -58,7 +58,13 @@
      "reason": "Daily price history unavailable."
     }
    ],
-   "finding": "The covered holdings averaged a 0.27% daily loss in the replayed stress periods. Some holdings could not be replayed."
+   "finding": "The covered holdings averaged a 0.27% daily loss in the replayed stress periods. Some holdings could not be replayed.",
+   "holdings": [
+    "sol"
+   ],
+   "weights": [
+    1.0
+   ]
   }
  },
  "stats": [
@@ -97,5 +103,8 @@
    "p": null,
    "q": null
   }
- ]
+ ],
+ "params": {
+  "dataMode": "fixtures"
+ }
 }

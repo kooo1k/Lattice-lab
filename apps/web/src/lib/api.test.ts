@@ -37,4 +37,13 @@ describe('busy retries', () => {
     expect(retryDelayMs(null, 0)).toBe(2000);
     expect(retryDelayMs('2', 2)).toBe(6000);
   });
+  it('retries the busy answers only, not a final refusal', async () => {
+    const { worthRetrying } = await import('./api');
+    expect(worthRetrying(429, null)).toBe(true);
+    expect(worthRetrying(503, 'study_queue_full')).toBe(true);
+    expect(worthRetrying(503, null)).toBe(true);
+    expect(worthRetrying(503, 'wallet_live_unavailable')).toBe(false);
+    expect(worthRetrying(503, 'snapshot_unavailable')).toBe(false);
+    expect(worthRetrying(404, null)).toBe(false);
+  });
 });
