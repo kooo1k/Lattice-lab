@@ -28,6 +28,9 @@ import { CoefficientPlot, LagCard, MacroAnswerCard, MacroSeries, modelBreak } fr
 import { ReproKey } from './ReproKey';
 import type { RegimeFit } from './Companions';
 
+import { CorrHeatmap } from './CorrHeatmap';
+import { Term, Terms } from './Term';
+import { EventToggles, useEventToggles, useMacroEvents } from './EventMarkers';
 /** The API's evidence note: how far the result is from changing its answer. */
 export interface EvidenceNote {
   text: string;
@@ -106,6 +109,8 @@ export interface ModelWorkspaceProps {
   onCharts: () => void;
   /** Macro liquidity: the answer per driver, the coefficient plot, the lag test and the API's regime spans. */
   macro?: {
+    /** The outcome and regressor instrument ids, for the correlation matrix. */
+    seriesIds: string[];
     regimes: readonly { from: string; to: string; state: string }[];
     regimesMethod: string | null;
     granger: StudyResult | null | 'loading' | 'error';
@@ -121,6 +126,9 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
   const [tab, setTab] = useState<Tab>('Diagnostics');
   const [picked, setPicked] = useState<ModelRow | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Macro releases: on by default on the macro panes, off on the denser weekend panes.
+  const events = useMacroEvents();
+  const [evOn, evToggle] = useEventToggles(!!props.macro);
   const tabsRef = useRef<HTMLElement>(null);
   const macro = props.macro;
   const mb = macro && p && result ? modelBreak(result, p) : null;
@@ -191,6 +199,15 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                     </div>
                     <LagCard granger={macro.granger} xName={macro.xName} yName={macro.yName} />
                   </section>
+                  <section className="card hm-card" aria-label="Correlations">
+                    <CorrHeatmap
+                      title="Correlations"
+                      ids={macro.seriesIds}
+                      nameOf={props.instrumentName}
+                      range={result.range}
+                      workspaceId={props.workspaceId}
+                    />
+                  </section>
                 </div>
                 <section className="card mw-time" aria-label="Time series">
                   <div className="mw-card-head">
@@ -203,7 +220,8 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                       Charts and tests →
                     </button>
                   </div>
-                  <Panes p={p} u={u} linked title={`${p.spec.y} over time`} compact breakAt={brk} fullRange={fullRange} regimeStates={macro.regimes} separateOutcome onPick={setPicked} />
+                  <EventToggles on={evOn} toggle={evToggle} />
+                  <Panes p={p} u={u} linked title={`${p.spec.y} over time`} compact breakAt={brk} fullRange={fullRange} regimeStates={macro.regimes} separateOutcome onPick={setPicked} events={events} eventsOn={evOn} />
                 </section>
               </div>
             </>
@@ -227,7 +245,8 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                   Charts and tests →
                 </button>
               </div>
-              <Panes p={p} u={u} linked title={`${p.spec.y} over time`} fits={props.fits} compact breakAt={brk} influential={influential} fullRange={fullRange} onPick={setPicked} />
+              <EventToggles on={evOn} toggle={evToggle} />
+              <Panes p={p} u={u} linked title={`${p.spec.y} over time`} fits={props.fits} compact breakAt={brk} influential={influential} fullRange={fullRange} onPick={setPicked} events={events} eventsOn={evOn} />
             </section>
           </div>
           </>
@@ -430,12 +449,12 @@ export function noteText(note: EvidenceNote, checkShown: boolean): string {
     .join(' ');
 }
 
-export function Stats({ rows }: { rows: [string, ReactNode, string?][] }) {
+export function Stats({ rows }: { rows: [ReactNode, ReactNode, string?][] }) {
   return (
     <dl className="mw-stats">
-      {rows.map(([k, v, tip]) => (
-        <div key={k} className="mw-stat">
-          <dt>{k}</dt>
+      {rows.map(([k, v, tip], i) => (
+        <div key={i} className="mw-stat">
+          <dt>{typeof k === 'string' ? <Terms text={k} /> : k}</dt>
           <dd title={tip}>{v}</dd>
         </div>
       ))}
@@ -505,15 +524,18 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
           {c ? (
             <>
               <p className="mw-key">
-                <span className="mw-key-k">β</span> {signed(c.estimate, 2)}
+                <span className="mw-key-k">
+                  <Term k="beta">β</Term>
+                </span>{' '}
+                {signed(c.estimate, 2)}
               </p>
               <p className="mw-key-ci">95% interval {ci(c.ciLow, c.ciHigh)}</p>
               <Stats
                 rows={[
-                  ['SE', fmtNum(c.se, 3), 'standard error'],
-                  ['p', fmtP(c.p)],
-                  ['q', <>{q != null ? fmtQ(q) : '—'}</>, tests != null ? `p corrected for the ${tests} tests in this workspace` : undefined],
-                  ['placebo p', plc.text, plc.tip ?? `real fit ${fmtNum(p.placebo.observed, 2)} against ${p.placebo.shuffled.length} shifted timings`],
+                  [<Term key="se" k="se">SE</Term>, fmtNum(c.se, 3), 'standard error'],
+                  [<Term key="p" k="p">p</Term>, fmtP(c.p)],
+                  [<Term key="q" k="q">q</Term>, <>{q != null ? fmtQ(q) : '—'}</>, tests != null ? `p corrected for the ${tests} tests in this workspace` : undefined],
+                  [<Term key="placebo" k="placebo">placebo p</Term>, plc.text, plc.tip ?? `real fit ${fmtNum(p.placebo.observed, 2)} against ${p.placebo.shuffled.length} shifted timings`],
                 ]}
               />
             </>
@@ -553,7 +575,10 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
                     , {fmtNum(w.beta, 2)} without {formatDay(w.date, false)}
                   </span>
                 ))}
-                {infl.robust && <span title={infl.robust.methodName}> (robust fit {fmtNum(infl.robust.beta, 2)})</span>}
+                {infl.robust && <span title={infl.robust.methodName}>
+                    {' '}
+                    (<Term k="huber">robust fit</Term> {fmtNum(infl.robust.beta, 2)})
+                  </span>}
               </span>
             </p>
           )}
@@ -774,7 +799,7 @@ function Scatter({ p, xKey, xName, ux, uy, brk, influential = [], fullRange = fa
         </span>
         {influential.length > 0 && (
           <span>
-            <i className="mw-dot mw-dot-infl" /> influential
+            <i className="mw-dot mw-dot-infl" /> <Term k="cooks">influential</Term>
           </span>
         )}
         <span>
@@ -952,7 +977,9 @@ function WeekDrawer({ row, p, result, u, brk, unitWord, onClose }: { row: ModelR
               <td>{row.stdResid != null ? `${signed(row.stdResid, 2)}σ` : '—'}</td>
             </tr>
             <tr>
-              <th>Rolling β</th>
+              <th>
+                Rolling <Term k="beta">β</Term>
+              </th>
               <td>{row.rollingBeta != null ? `${signed(row.rollingBeta, 2)} [${signed(row.rollingLow, 2)}, ${signed(row.rollingHigh, 2)}]` : 'not yet: needs a full window'}</td>
             </tr>
             {row.regime && (
@@ -1011,7 +1038,7 @@ function Experiments({ workspaceId, studyName, instrumentName: inst }: { workspa
     let alive = true;
     api
       .ledger(workspaceId)
-      .then((r) => alive && setState({ status: 'ok', runs: [...r.runs].sort((a, b) => b.timestamp.localeCompare(a.timestamp)), tests: r.testCount }))
+      .then((r) => alive && setState({ status: 'ok', runs: [...r.runs].sort((a, b) => b.timestamp.localeCompare(a.timestamp)), tests: r.correctionTestCount }))
       .catch((e: unknown) => alive && setState({ status: 'error', error: e instanceof Error ? e.message : String(e) }));
     return () => {
       alive = false;
@@ -1026,7 +1053,7 @@ function Experiments({ workspaceId, studyName, instrumentName: inst }: { workspa
   return (
     <div className="mw-exp">
       <p className="dim small">
-        {state.runs.length} recorded runs · {state.tests} distinct tests in this workspace. Tick two runs to compare them.
+        {state.runs.length} recorded tests · {state.tests} in the correction family. Tick two runs to compare them.
       </p>
       <table className="mw-exp-table">
         <colgroup>
@@ -1044,8 +1071,12 @@ function Experiments({ workspaceId, studyName, instrumentName: inst }: { workspa
             <th>Time</th>
             <th>Study</th>
             <th>Parameters</th>
-            <th className="n">Raw p</th>
-            <th className="n">Workspace q</th>
+            <th className="n">
+              <Term k="p">Raw p</Term>
+            </th>
+            <th className="n">
+              <Term k="q">Workspace q</Term>
+            </th>
             <th>Verdict</th>
           </tr>
         </thead>

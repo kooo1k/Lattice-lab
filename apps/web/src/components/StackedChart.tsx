@@ -31,6 +31,9 @@ import { formatDay, nearestIndex, type Sec } from '@/lib/time';
 import { resolveColor, withAlpha } from '@/lib/theme';
 import { useThemeMode } from '@/lib/themeMode';
 
+import { EventOverlay } from './EventMarkers';
+import { placeEvents } from '@/lib/events';
+import type { MacroEvent } from '@/lib/api';
 export interface SelectedRange {
   from: Sec;
   to: Sec;
@@ -244,6 +247,7 @@ export function StackedChart({
   stretch,
   onStretchChange,
   height,
+  events,
 }: {
   panes: ChartPane[];
   selection?: SelectedRange | null;
@@ -255,6 +259,8 @@ export function StackedChart({
   onStretchChange?: (stretch: Record<string, number>) => void;
   /** Fixed height in px; omit to fill the parent. */
   height?: number;
+  /** The API's macro releases and the switched-on types, marked at the bar that holds each release. */
+  events?: { all: MacroEvent[]; on: ReadonlySet<string> } | null;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -552,6 +558,45 @@ export function StackedChart({
     };
   }, [panes, times, mode]);
 
+  // Release markers: placed at their bars, then positioned by the chart's own time scale on every scroll, zoom and resize.
+  const [evXs, setEvXs] = useState<{ e: MacroEvent; x: number }[]>([]);
+  useEffect(() => {
+    const chart = chartRef.current;
+    const el = containerRef.current;
+    if (!chart || !el || !events || events.on.size === 0 || !times.length) {
+      setEvXs([]);
+      return;
+    }
+    const placed = placeEvents(events.all, events.on, times.map((t) => t * 1000));
+    let frame = 0;
+    const place = () => {
+      frame = 0;
+      const width = el.clientWidth;
+      const next: { e: MacroEvent; x: number }[] = [];
+      for (const { e, t } of placed) {
+        const x = chart.timeScale().timeToCoordinate(ts((t / 1000) as Sec));
+        if (x != null && x >= 0 && x <= width - 64) next.push({ e, x });
+      }
+      setEvXs(next);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(place);
+    };
+    place();
+    chart.timeScale().subscribeVisibleLogicalRangeChange(schedule);
+    const ro = new ResizeObserver(schedule);
+    ro.observe(el);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      ro.disconnect();
+      try {
+        chart.timeScale().unsubscribeVisibleLogicalRangeChange(schedule);
+      } catch {
+        // the chart was already removed with its subscriptions
+      }
+    };
+  }, [events, times, panes, mode]);
+
   // Selection changes from outside (or after a committed drag) only repaint the bands.
   useEffect(() => {
     for (const p of primitivesRef.current) p.setSelection(selection);
@@ -570,6 +615,7 @@ export function StackedChart({
   return (
     <div className={`stacked-chart${dragging ? ' is-dragging' : ''}`} style={height ? { height } : undefined}>
       <div ref={containerRef} className="stacked-chart-canvas" />
+      {evXs.length > 0 && <EventOverlay items={evXs} />}
       {legends.map((lg, i) => {
         const pane = panes[i];
         if (!pane) return null;
@@ -596,6 +642,15 @@ export function StackedChart({
                     <span className="muted">
                       {' '}
                       [{fmtNum(lo.value)}, {fmtNum(hi.value)}]
+                    </span>
+                  )}
+                  {l.companion && (
+                    <span className="muted">
+                      {' '}
+                      · {l.companion.name} {(() => {
+                        const c = valueAtOrBefore(l.companion.points, t);
+                        return c ? fmtNum(c.value) : '—';
+                      })()}
                     </span>
                   )}
                 </span>

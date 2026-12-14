@@ -9,7 +9,7 @@ import type { HypothesisResult, HypothesisSpec, Instrument, StudyResult } from '
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError } from '@/lib/api';
-import { fmtNum, fmtP, verdictInfo } from '@/lib/format';
+import { fmtNum, fmtP, labelWords, verdictInfo } from '@/lib/format';
 import { evidence, FREQ_LABEL, hypothesisPython, plainApiText, leadLagModel, TRANSFORM_LABEL, workspaceRefs } from '@/lib/hypothesis';
 import {
   ALPHAS,
@@ -39,6 +39,7 @@ import { State } from './State';
 import { VerdictBadge } from './StudyResultView';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
+import { Terms } from './Term';
 type Run =
   | { status: 'idle' }
   | { status: 'running'; spec: HypothesisSpec }
@@ -323,9 +324,7 @@ export function HypothesisLab() {
 }
 
 function testName(t: StudyResult): string {
-  if (t.payload.kind === 'lens' || t.payload.kind === 'pane') return t.payload.title;
-  const w = t.studyId.replace(/_/g, ' ');
-  return w.charAt(0).toUpperCase() + w.slice(1);
+  return labelWords(t.payload.kind === 'lens' || t.payload.kind === 'pane' ? t.payload.title : t.studyId);
 }
 
 function TestLine({ t, active, onInspect }: { t: StudyResult; active: boolean; onInspect: () => void }) {
@@ -341,13 +340,13 @@ function TestLine({ t, active, onInspect }: { t: StudyResult; active: boolean; o
   return (
     <div className={`lab-test${active ? ' active' : ''}`} role="row">
       <span role="cell" className="lab-test-name">
-        {testName(t)}
+        <Terms text={testName(t)} />
       </span>
       <span role="cell" className="muted">
         {plainApiText(what, [t.studyId])}
       </span>
       <span role="cell" className="mono small" title={provenanceTitle(t.provenance)}>
-        {res}
+        <Terms text={res} />
       </span>
       <span role="cell" className="right lab-test-verdict">
         <VerdictBadge verdict={t.verdict ?? (t.payload.kind === 'test' ? t.payload.verdict : undefined)} />

@@ -33,6 +33,10 @@
   --shadow-tab: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06);
   /* Charts: literal colours, because canvas charts read them as they are. */
   --chart-surface: #ffffff;
+  --div-pos: #2b7fff;
+  --div-neg: #e8590c;
+  --div-mid: #f4f4f5;
+  --div-ink: #ffffff;
   --chart-1: #2b7fff;
   --chart-2: #18181b;
   --chart-3: #8e8e96;
@@ -81,6 +85,10 @@
 }
 
 [data-theme='dark'] {
+  --div-pos: #3b8cf6;
+  --div-neg: #e46a1c;
+  --div-mid: #27272a;
+  --div-ink: #ffffff;
   --background: #09090b;
   --surface: #111113;
   --surface-2: #27272a;
@@ -1767,3 +1775,62 @@ b.rt-calm { color: var(--chart-1); } b.rt-stressed { color: var(--warning); } b.
 .ledger-settings-k { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; padding-top: 2px; }
 .lab-spec { padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .insp-panel .psum, .insp .psum { margin-bottom: 8px; }
+
+/* Regime map: real-time state, staying chance, per-state rows */
+.rm-stay { margin: 4px 0 10px; font-size: 13px; color: var(--text-2); }
+.rm-stay b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rm-state-row { font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* Glossary terms: dotted underline, explanation on hover and focus (same look as the info tooltip) */
+.term { text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: 3px; cursor: help; }
+.term:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 1px; border-radius: 2px; }
+.term-tip { position: fixed; z-index: 60; width: 340px; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-2); font-size: 12.5px; font-weight: 400; line-height: 1.5; text-transform: none; letter-spacing: normal; text-align: left; white-space: normal; box-shadow: 0 6px 20px rgb(0 0 0 / 0.12); pointer-events: none; font-family: var(--font-sans, inherit); }
+.term-tip.above { transform: translateY(-100%); }
+.term-tip b { color: var(--text); font-weight: 600; }
+.term-why { color: var(--muted); }
+
+/* VW-04 correlation heatmap: diverging fill centred on zero; faded cells do not survive correction */
+.hm-card { padding: 16px 20px; margin-top: 16px; }
+.hm-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.hm-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.hm-scroll { overflow-x: auto; }
+.hm-grid { border-collapse: separate; border-spacing: 2px; font-variant-numeric: tabular-nums; }
+.hm-grid th { font-size: 11.5px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
+.hm-row { text-align: right; padding-right: 6px; }
+.hm-col { height: 84px; vertical-align: bottom; padding: 0 0 4px; }
+.hm-col span { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); }
+.hm-cell { width: 44px; min-width: 44px; height: 30px; text-align: center; font-size: 11.5px; border-radius: 3px; color: var(--text); cursor: default; }
+.hm-cell.faded { color: var(--muted); }
+.hm-cell.strong { color: var(--div-ink); }
+.hm-cell:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.hm-diag { background: var(--surface-2); background-image: repeating-linear-gradient(45deg, transparent 0 4px, var(--border) 4px 5px); }
+.hm-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-top: 10px; font-size: 12px; color: var(--text-2); }
+.hm-scale { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.hm-scale i { display: inline-block; width: 64px; height: 10px; border-radius: 2px; background: linear-gradient(90deg, var(--div-neg), var(--div-mid)); }
+.hm-scale i.pos { background: linear-gradient(90deg, var(--div-mid), var(--div-pos)); }
+.hm-sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -2px; }
+.hm-sw.sig { background: var(--div-pos); }
+.hm-sw.faded { background: color-mix(in oklab, var(--div-pos) 30%, var(--div-mid)); }
+.hm-method { margin: 6px 0 0; }
+.hm-tip { width: 290px; }
+.mw-col .hm-cell { width: 52px; min-width: 52px; }
+
+/* VW-07 macro release markers: toggles per type, dashed lines with short labels, tooltip on hover and focus */
+.ev-toggles { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; margin: 0 0 6px; }
+.ev-toggles .dim { margin-right: 4px; }
+.ev-toggle { border: 1px solid var(--border); background: var(--surface); color: var(--text-2); border-radius: 999px; padding: 1px 9px; font-size: 11.5px; line-height: 18px; cursor: pointer; }
+.ev-toggle[aria-pressed='true'] { background: var(--surface-2); color: var(--text); border-color: var(--border-strong); font-weight: 500; }
+.ev-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chart-head .ev-toggles { margin: 0 0 0 auto; }
+.ev-line { stroke: var(--chart-tick); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.7; }
+.ev-hit { fill: transparent; cursor: help; }
+.ev-label { font-size: 9.5px; fill: var(--chart-tick); font-weight: 600; letter-spacing: 0.02em; pointer-events: none; }
+.ev-mark:focus { outline: none; }
+.ev-mark:hover .ev-line, .ev-mark:focus .ev-line { stroke: var(--text); opacity: 1; stroke-dasharray: none; }
+.ev-overlay { position: absolute; left: 0; right: 0; top: 0; bottom: 28px; pointer-events: none; z-index: 2; }
+.ev-o { position: absolute; top: 0; bottom: 0; width: 0; }
+.ev-o-line { position: absolute; top: 0; bottom: 0; left: 0; border-left: 1px dashed var(--chart-tick); opacity: 0.6; }
+.ev-o-chip { position: absolute; top: 2px; left: 2px; pointer-events: auto; cursor: help; font-size: 9.5px; font-weight: 600; color: var(--chart-tick); background: var(--chart-surface); padding: 0 3px; border-radius: 3px; line-height: 14px; }
+.ev-o-chip.bare { width: 7px; height: 14px; left: -3px; background: transparent; padding: 0; }
+.ev-o-chip:focus-visible { outline: 2px solid var(--accent); }
+.ev-tip { width: 300px; }

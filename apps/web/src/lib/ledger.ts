@@ -18,24 +18,6 @@ export function plainIds(text: string): string {
 
 const PASS = new Set(['significant', 'passes']);
 
-/** One test per study, parameters, statistic and corrected q: re-running the same test adds a run, not a test (the
- * API gives every run of one test the same workspace q; the same study over another range is another test). */
-export function testKey(r: LedgerRun): string {
-  return JSON.stringify([r.studyId, r.params, r.statistic, r.workspaceQ]);
-}
-
-/** The latest run of each distinct test that carries a workspace-corrected q. */
-export function latestTests(runs: readonly LedgerRun[]): LedgerRun[] {
-  const seen = new Map<string, LedgerRun>();
-  for (const r of runs) if (r.workspaceQ != null && !seen.has(testKey(r))) seen.set(testKey(r), r);
-  return [...seen.values()];
-}
-
-/** How many of the workspace's tests survive correction, from the latest run of each. */
-export function survivors(runs: readonly LedgerRun[]): number {
-  return latestTests(runs).filter((r) => (r.workspaceQ as number) < ALPHA).length;
-}
-
 export type StageState = 'passed' | 'failed' | 'locked' | 'next';
 export interface Stage {
   name: 'Hypothesis' | 'Robustness' | 'Out of sample' | 'Monitored';
@@ -46,10 +28,20 @@ export interface Stage {
 /** Studies that test on observations held out of the fit. */
 const OUT_OF_SAMPLE = new Set(['walk_forward', 'weekend_walk_forward', 'weekend_gap', 'signal_backtest']);
 
-/** The outcome or asset a run is about (its asset, else its outcome y), to match held-out tests to it. */
+/** The research question the API keys a run under: its outcome, driver and study (null when it sends none). */
+export function questionOf(r: Pick<LedgerRun, 'question'>): { outcome: string; driver: string; studyId: string } | null {
+  if (typeof r.question !== 'string') return null;
+  try {
+    const t = JSON.parse(r.question) as unknown;
+    return Array.isArray(t) && t.length === 3 ? { outcome: String(t[0]), driver: String(t[1]), studyId: String(t[2]) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The outcome a run is about, from the API's question key, to match held-out tests to it. */
 function subjectOf(r: LedgerRun): string | null {
-  const v = r.params?.asset ?? r.params?.y;
-  return typeof v === 'string' ? v.replace(/_(monday_gap|weekend_move)$/, '') : null;
+  return questionOf(r)?.outcome || null;
 }
 
 /**

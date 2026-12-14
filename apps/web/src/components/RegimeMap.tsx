@@ -41,6 +41,7 @@ import { RegimeRelations } from './RegimeRelations';
 import { State } from './State';
 import { useRegimeMap } from './useRegimeMap';
 
+import { CorrHeatmap } from './CorrHeatmap';
 const signed = (v: number, d = 2) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}`;
 const ci = (e: Edge | null) => (e && e.lo != null && e.hi != null ? `[${signed(e.lo)}, ${signed(e.hi)}]` : '');
 
@@ -187,6 +188,15 @@ export function RegimeMap() {
             window={window}
             loading={loading}
           />
+          <section className="card hm-card" aria-label="Correlation matrix">
+            <CorrHeatmap
+              title={`Correlations · ${CLASS_FILTERS.find((f) => f.id === cls)?.label ?? ''}`}
+              ids={visible.map((p) => p.id)}
+              nameOf={(id) => now.find((p) => p.id === id)?.symbol ?? id}
+              range={data.asOf ? rangeEnding(data.asOf, 365) : null}
+              workspaceId="regime-map"
+            />
+          </section>
           {failures.length > 0 && (
             <p className="cmp-note dim">
               {failures.length} {failures.length === 1 ? 'asset has' : 'assets have'} no {window}-day estimate yet: {failures.map((f) => f.symbol).join(', ')}.

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { StudyResult } from '@contracts';
 import type { LedgerRun } from './api';
-import { compareResults, paramWords, pipeline, plainHypothesis, survivors } from './ledger';
+import { compareResults, paramWords, pipeline, plainHypothesis, questionOf } from './ledger';
 
 const run = (over: Partial<LedgerRun>): LedgerRun => ({
   id: 1,
   studyId: 'weekend_gap',
   params: { asset: 'nvdax' },
+  question: '["nvdax_monday_gap","nvdax_weekend_move","weekend_gap"]',
   dataHash: 'd',
   codeVersion: 'c',
   timestamp: '2026-12-13T02:48:00Z',
@@ -20,21 +21,22 @@ const run = (over: Partial<LedgerRun>): LedgerRun => ({
 });
 
 describe('research ledger', () => {
-  it('counts each test once and only when its workspace q clears 5%', () => {
-    const runs = [run({ id: 3 }), run({ id: 2 }), run({ id: 1, studyId: 'model_fit', workspaceQ: 0.2 }), run({ id: 4, studyId: 'regime_shading', workspaceQ: null })];
-    expect(survivors(runs)).toBe(1);
+  it('reads the API question key as outcome, driver and study', () => {
+    expect(questionOf({ question: '["btc","us10y_real","granger"]' })).toEqual({ outcome: 'btc', driver: 'us10y_real', studyId: 'granger' });
+    expect(questionOf({ question: null })).toBeNull();
+    expect(questionOf({ question: 'not json' })).toBeNull();
   });
 
   it('opens each stage only after the one before it passes: Hypothesis → Robustness → Out of sample → Monitored', () => {
-    const fit = (over: Partial<LedgerRun>) => run({ studyId: 'model_fit', params: { y: 'nvdax_monday_gap' }, ...over });
+    const fit = (over: Partial<LedgerRun>) => run({ studyId: 'model_fit', params: { y: 'nvdax_monday_gap' }, question: '["nvdax_monday_gap","nvdax_weekend_move","model_fit"]', ...over });
     expect(pipeline(fit({ verdict: 'not_significant' }), []).map((s) => s.state)).toEqual(['failed', 'locked', 'locked', 'locked']);
     expect(pipeline(fit({ workspaceQ: 0.3 }), []).map((s) => s.state)).toEqual(['passed', 'failed', 'locked', 'locked']);
     expect(pipeline(fit({}), []).map((s) => s.name)).toEqual(['Hypothesis', 'Robustness', 'Out of sample', 'Monitored']);
     // A held-out test on the same asset passes: out of sample passes and monitoring is next.
-    const bt = run({ id: 9, studyId: 'signal_backtest', params: { y: 'nvdax_monday_gap' }, verdict: 'significant' });
+    const bt = run({ id: 9, studyId: 'signal_backtest', params: { y: 'nvdax_monday_gap' }, question: '["nvdax_monday_gap","nvdax_weekend_move","signal_backtest"]', verdict: 'significant' });
     expect(pipeline(fit({}), [bt]).map((s) => s.state)).toEqual(['passed', 'passed', 'passed', 'next']);
     // One on another asset does not count.
-    const other = run({ id: 10, studyId: 'weekend_gap', params: { asset: 'tslax' }, verdict: 'significant' });
+    const other = run({ id: 10, studyId: 'weekend_gap', params: { asset: 'tslax' }, question: '["tslax_monday_gap","tslax_weekend_move","weekend_gap"]', verdict: 'significant' });
     expect(pipeline(fit({}), [other]).map((s) => s.state)).toEqual(['passed', 'passed', 'failed', 'locked']);
     // A held-out test is its own out-of-sample evidence.
     expect(pipeline(run({}), []).map((s) => s.state)).toEqual(['passed', 'passed', 'passed', 'next']);

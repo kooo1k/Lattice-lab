@@ -36,6 +36,10 @@ import { useReportProvenance } from './ProvenanceProvider';
 import { ReproKey } from './ReproKey';
 import { State } from './State';
 
+import { Term, Terms } from './Term';
+import { EventToggles, SvgEventMarks, useEventToggles, useMacroEvents } from './EventMarkers';
+import { dayBars, placeEvents } from '@/lib/events';
+import type { MacroEvent } from '@/lib/api';
 type Run = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
 
 function useRun(req: ReturnType<typeof backtestRequest> | null, seq: number): Run {
@@ -213,7 +217,9 @@ function Refused({ error, onRetry }: { error: string; onRetry: () => void }) {
 function Cell({ k, children }: { k: string; children: ReactNode }) {
   return (
     <div className="mw-cell">
-      <span className="mw-k">{k}</span>
+      <span className="mw-k">
+        <Terms text={k} />
+      </span>
       {children}
     </div>
   );
@@ -235,7 +241,14 @@ function CostLevelRow({ l }: { l: CostLevel }) {
   );
 }
 
+/** The release calendar and the switched-on types, shared by the equity and drawdown charts. */
+type EventItems = { all: MacroEvent[]; on: ReadonlySet<string> } | null;
+
 function Results({ data, result }: { data: BacktestData; result: StudyResult }) {
+  // Macro releases: off by default on the equity and drawdown charts.
+  const allEvents = useMacroEvents();
+  const [evOn, evToggle] = useEventToggles(false);
+  const evItems: EventItems = allEvents ? { all: allEvents, on: evOn } : null;
   const mc = data.monteCarlo;
   const note = data.evidenceNote;
   const label = costLabel(data);
@@ -288,7 +301,7 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
               <span className="mw-mid">{(mc.lossProbability * 100).toFixed(1)}%</span>
               <span className="mw-sub">
                 {mc.lossProbabilityCi ? `95% interval ${(mc.lossProbabilityCi[0] * 100).toFixed(1)}–${(mc.lossProbabilityCi[1] * 100).toFixed(1)}% · ` : ''}
-                {mc.paths.toLocaleString('en-US')} resampled paths
+                {mc.paths.toLocaleString('en-US')} <Term k="monteCarlo">resampled paths</Term>
               </span>
             </>
           ) : (
@@ -317,18 +330,23 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
           <h2>{mc ? 'Equity over resampled paths' : 'Equity'}</h2>
           <span className="dim">stepwise: equity changes only when a trade closes · $10,000 start · {label}</span>
         </div>
-        <EquityChart points={data.equity} mc={mc} />
+        <EventToggles on={evOn} toggle={evToggle} />
+        <EquityChart points={data.equity} mc={mc} events={evItems} />
         <div className="mw-card-head">
-          <h2>Drawdown</h2>
+          <h2>
+            <Term k="drawdown">Drawdown</Term>
+          </h2>
           <span className="dim">from the running peak</span>
         </div>
-        <DrawdownChart points={data.equity} />
+        <DrawdownChart points={data.equity} events={evItems} />
       </section>
 
       <div className="bt-pair">
         <section className="card" aria-label="Maximum drawdown across resampled paths">
           <div className="mw-card-head">
-            <h2>Maximum drawdown</h2>
+            <h2>
+              Maximum <Term k="drawdown">drawdown</Term>
+            </h2>
             <span className="dim">{mc ? `across ${mc.maxDrawdownPct.samples.length.toLocaleString('en-US')} resampled paths` : 'not returned'}</span>
           </div>
           {mc ? <Histogram values={mc.maxDrawdownPct.samples} unit="%" marker={{ value: mc.maxDrawdownPct.median, label: `median ${mc.maxDrawdownPct.median.toFixed(1)}%` }} xLabel="largest fall from a peak, %" tone="neg" /> : <p className="dim bt-pad">The API returned no resampled paths.</p>}
@@ -594,7 +612,7 @@ function DateAxis({ pts, sx, y }: { pts: { t: number }[]; sx: (t: number) => num
   );
 }
 
-function EquityChart({ points, mc }: { points: EquityPoint[]; mc: MonteCarlo | null }) {
+function EquityChart({ points, mc, events }: { points: EquityPoint[]; mc: MonteCarlo | null; events: EventItems }) {
   const [hover, setHover] = useState<number | null>(null);
   const H = 280;
   const pts = points.map((p) => ({ ...p, t: Date.parse(p.date) }));
@@ -653,6 +671,9 @@ function EquityChart({ points, mc }: { points: EquityPoint[]; mc: MonteCarlo | n
       {pts.map((p, i) => (
         <circle key={i} cx={xs[i]} cy={sy(p.equity)} r={2} fill={V4.fit} />
       ))}
+      {events && events.on.size > 0 && pts.length > 0 && (
+        <SvgEventMarks items={placeEvents(events.all, events.on, dayBars(pts[0].t, pts[pts.length - 1].t))} x={sx} top={PAD.t} bottom={H - PAD.b} />
+      )}
       {h && (
         <g>
           <line x1={sx(h.t)} x2={sx(h.t)} y1={PAD.t} y2={H - PAD.b} stroke={V4.crosshair} strokeDasharray="3 3" />
@@ -671,7 +692,7 @@ function EquityChart({ points, mc }: { points: EquityPoint[]; mc: MonteCarlo | n
   );
 }
 
-function DrawdownChart({ points }: { points: EquityPoint[] }) {
+function DrawdownChart({ points, events }: { points: EquityPoint[]; events: EventItems }) {
   const H = 140;
   const pts = points.map((p) => ({ ...p, t: Date.parse(p.date) }));
   const worst = Math.min(0, ...pts.map((p) => p.drawdownPct));
@@ -697,6 +718,9 @@ function DrawdownChart({ points }: { points: EquityPoint[] }) {
       {pts.map((p, i) => (
         <circle key={i} cx={xs[i]} cy={sy(p.drawdownPct)} r={1.8} fill={V4.stressLine} />
       ))}
+      {events && events.on.size > 0 && pts.length > 0 && (
+        <SvgEventMarks items={placeEvents(events.all, events.on, dayBars(pts[0].t, pts[pts.length - 1].t))} x={sx} top={PAD.t} bottom={H - PAD.b} />
+      )}
       {worstAt && (
         <text x={sx(worstAt.t)} y={worst < 0 ? sy(worst) + 13 : sy(0) - 6} className="mf-tick mf-strong" textAnchor="start">
           {worst < 0 ? `worst ${pct(worst, 2)}` : 'no drawdown: equity never fell below its peak'}
@@ -735,8 +759,12 @@ function PoolCosts({ pool, label }: { pool: string; label: string }) {
           <thead>
             <tr>
               <th>Method</th>
-              <th className="n">Pool fee</th>
-              <th className="n">Price impact</th>
+              <th className="n">
+                <Term k="poolFee">Pool fee</Term>
+              </th>
+              <th className="n">
+                Price impact <span className="dim">(<Term k="impactBound">bound</Term>)</span>
+              </th>
               <th>Cost per leg</th>
               <th>Note</th>
             </tr>
