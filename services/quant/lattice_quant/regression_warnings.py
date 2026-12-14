@@ -86,7 +86,7 @@ def run_with_warnings(run, ctx):
     finally:
         _samples.reset(token)
     if not pending:
-        numeric = {name: series.to_numpy(dtype=float) for name, series in ctx.inputs.items()
+        numeric = {name: series.loc[ctx.range_from:ctx.range_to].to_numpy(dtype=float) for name, series in ctx.inputs.items()
                    if getattr(series.dtype, "kind", "") in {"i", "u", "f"}}
         if numeric:
             pending.append(RegressionSample(numeric, None, len(numeric), "Selected regression inputs"))

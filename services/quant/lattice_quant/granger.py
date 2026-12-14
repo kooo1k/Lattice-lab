@@ -56,6 +56,9 @@ def run(ctx: ModelContext) -> StudyResult:
                                           "Classical F calibration assumes homoskedastic innovations.")])
     full = VAR(values[:, [1, 0]]).fit(maximum, trend="c")
     if np.linalg.matrix_rank(full.endog_lagged) == full.endog_lagged.shape[1]:
+        if maximum != lag:
+            inspect_fit({"x": values[:, 0], "y": values[:, 1]}, full.resid[:, 0], 2 * maximum + 1,
+                        "Lag profile VAR")
         effects = full.params[2::2, 0]
         errors = full.stderr[2::2, 0] * norm.isf(.025)
         if np.isfinite(effects).all() and np.isfinite(errors).all():
