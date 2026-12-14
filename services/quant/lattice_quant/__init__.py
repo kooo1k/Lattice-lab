@@ -26,3 +26,4 @@ from lattice_quant import signal_backtest as signal_backtest
 from lattice_quant import var_es as var_es
 from lattice_quant import stress_replay as stress_replay
 from lattice_quant import kalman_beta as kalman_beta
+from lattice_quant import var_irf as var_irf
