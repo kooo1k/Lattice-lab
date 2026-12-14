@@ -30,6 +30,7 @@ import type { RegimeFit } from './Companions';
 
 import { CorrHeatmap } from './CorrHeatmap';
 import { Term, Terms } from './Term';
+import { AssumptionWarnings, ReleaseStudy, StationarityTable, VolatilityCards } from './MacroStudies';
 import { EventToggles, useEventToggles, useMacroEvents } from './EventMarkers';
 /** The API's evidence note: how far the result is from changing its answer. */
 export interface EvidenceNote {
@@ -66,7 +67,7 @@ export function breakOf(r: StudyResult | null | undefined): { date: string; p: n
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
 
-type Tab = 'Diagnostics' | 'Experiments' | 'Data & cleaning' | 'Provenance';
+type Tab = 'Diagnostics' | 'Volatility' | 'Experiments' | 'Data & cleaning' | 'Provenance';
 const TABS: Tab[] = ['Diagnostics', 'Experiments', 'Data & cleaning', 'Provenance'];
 
 export interface ModelWorkspaceProps {
@@ -183,6 +184,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
           {macro ? (
             <>
               <MacroAnswerCard result={result} p={p} unitWord={props.unitWord} />
+              <AssumptionWarnings result={result} nameOf={props.instrumentName} />
               <div className="mw-evidence mw-evidence-macro">
                 <div className="mw-col">
                   <section className="card" aria-label="Coefficients">
@@ -224,10 +226,13 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                   <Panes p={p} u={u} linked title={`${p.spec.y} over time`} compact breakAt={brk} fullRange={fullRange} regimeStates={macro.regimes} separateOutcome onPick={setPicked} events={events} eventsOn={evOn} />
                 </section>
               </div>
+              {typeof result.params.y === 'string' && <ReleaseStudy asset={result.params.y} name={macro.yName} workspaceId={props.workspaceId} />}
             </>
           ) : (
           <>
           <AnswerCard result={result} p={p} gap={gap} contrast={contrast} outcome={props.outcome} unitWord={props.unitWord} />
+          <AssumptionWarnings result={result} nameOf={props.instrumentName} />
+          <AssumptionWarnings result={gap} nameOf={props.instrumentName} />
           <div className="mw-evidence">
             <section className="card mw-scatter" aria-label="Pass-through scatter">
               <div className="mw-card-head">
@@ -254,7 +259,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
 
           <section className="card mw-tabs" aria-label="Model details" ref={tabsRef}>
             <div className="tabs-v4" role="tablist" aria-label="Model details">
-              {TABS.map((t) => (
+              {(macro ? (['Diagnostics', 'Volatility', ...TABS.slice(1)] as Tab[]) : TABS).map((t) => (
                 <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
                   {t}
                 </button>
@@ -268,6 +273,14 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                     <div>
                       <h3>Checks</h3>
                       <DiagnosticsTable p={p} />
+                      {macro && (
+                        <>
+                          <h3>
+                            Do the series hold a level? <span className="dim small">one year of daily data</span>
+                          </h3>
+                          <StationarityTable ids={macro.seriesIds} nameOf={props.instrumentName} workspaceId={props.workspaceId} />
+                        </>
+                      )}
                     </div>
                     <div>
                       <h3>Coefficients</h3>
@@ -280,6 +293,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                   </div>
                 </>
               )}
+              {tab === 'Volatility' && macro && typeof result.params.y === 'string' && <VolatilityCards asset={result.params.y} name={macro.yName} workspaceId={props.workspaceId} />}
               {tab === 'Experiments' && <Experiments workspaceId={props.workspaceId} studyName={props.studyName} instrumentName={props.instrumentName} />}
               {tab === 'Data & cleaning' && (
                 <div className="mw-data">

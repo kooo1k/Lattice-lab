@@ -1848,3 +1848,35 @@ b.rt-calm { color: var(--chart-1); } b.rt-stressed { color: var(--warning); } b.
 .pcaf-load td { text-align: right; font-variant-numeric: tabular-nums; }
 .pcaf td { white-space: nowrap; }
 .bt-risk table.bt-pad { display: table; width: calc(100% - 40px); margin: 4px 20px 12px; padding: 0; }
+
+/* Wave 1 on the Macro workspace: moves around releases, assumption warnings, stationarity, volatility. */
+.ev-study { margin-top: 16px; }
+.ev-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 8px 20px 4px; }
+.ev-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; transition: box-shadow 0.3s, border-color 0.3s; }
+.ev-card.flash { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.ev-card header { display: flex; align-items: baseline; gap: 8px; }
+.ev-card header b { font-size: 15px; }
+.ev-total { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ev-total-v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ev-total b.pos { color: var(--accent); }
+.ev-path { width: 100%; height: auto; display: block; }
+.ev-steps td, .ev-steps th { font-variant-numeric: tabular-nums; }
+.ev-mark, .ev-o-chip { cursor: pointer; }
+.aw { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.aw li { color: var(--text-2); line-height: 1.4; }
+.aw li b { color: var(--text); font-weight: 600; }
+.aw-icon, .aw-mark { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; margin-right: 6px; font-size: 10px; font-weight: 700; color: var(--chart-highlight); border: 1.5px solid var(--chart-highlight); vertical-align: 1px; }
+.aw-mark { margin: 0 0 0 6px; cursor: help; }
+.st-table td, .st-table th { font-variant-numeric: tabular-nums; }
+.st-table tr.st-first > * { border-top: 1px solid var(--border); }
+.st-warn { color: var(--chart-highlight); }
+.st-wrap { display: flex; flex-direction: column; gap: 8px; }
+.vol-pair { margin-top: 4px; }
+.vol-pair .mw-card-head .seg { margin-left: auto; }
+.vol-pair .mw-kv th, .vol-pair .mw-kv td { font-size: 13px; }
+@media (max-width: 1100px) { .ev-cards { grid-template-columns: minmax(0, 1fr); } }
+.vol-pair table.bt-pad { display: table; width: calc(100% - 40px); margin: 4px 20px 12px; padding: 0; }
+.wb-quick { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 4px; }
+.wb-quick-k { width: 100%; color: var(--dim); font-size: 11px; }
+.wb-chip { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); cursor: pointer; }
+.wb-chip:hover, .wb-chip:focus-visible { border-color: var(--accent); color: var(--accent); }

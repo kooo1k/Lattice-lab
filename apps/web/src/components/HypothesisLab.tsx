@@ -36,6 +36,7 @@ import { useReportProvenance } from './ProvenanceProvider';
 import { BlinkCard } from './BlinkShare';
 import { ParamSummary } from './ParamSummary';
 import { State } from './State';
+import { AssumptionWarnings } from './MacroStudies';
 import { VerdictBadge } from './StudyResultView';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
@@ -355,6 +356,7 @@ function TestLine({ t, active, onInspect }: { t: StudyResult; active: boolean; o
     <div className={`lab-test${active ? ' active' : ''}`} role="row">
       <span role="cell" className="lab-test-name">
         <Terms text={testName(t)} />
+        <AssumptionWarnings result={t} compact />
       </span>
       <span role="cell" className="muted">
         {plainApiText(what, [t.studyId])}

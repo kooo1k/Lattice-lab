@@ -104,6 +104,18 @@ export function signed(v: number | null | undefined, digits = 3): string {
   return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(digits)}`;
 }
 
+/**
+ * Decimals that show a coefficient and its interval to about two significant digits of the interval's width: 2 for
+ * ordinary sizes, more for coefficients on a fine scale (a percent change in repo usage moves an outcome by 1e-6).
+ */
+export function coefDigits(...values: (number | null | undefined)[]): number {
+  const finite = values.filter((v): v is number => v != null && Number.isFinite(v));
+  // An interval is read by its width; a single value (an axis end) by its own size.
+  const size = finite.length >= 2 ? Math.max(...finite) - Math.min(...finite) : Math.abs(finite[0] ?? 0);
+  if (!(size > 0)) return 2;
+  return Math.max(2, Math.min(8, 1 - Math.floor(Math.log10(size))));
+}
+
 /** What each check asks, in plain words; the test's own name goes to the Prove layer. */
 const CHECK_WORDS: Record<string, { name: string; asks: string }> = {
   durbin_watson: { name: 'Misses unrelated to the last one', asks: 'near 2 is good' },

@@ -50,6 +50,7 @@ import { TradeCost } from './TradeCost';
 import { useWorkspace } from './useWorkspace';
 
 import { EventToggles, useEventToggles, useMacroEvents } from './EventMarkers';
+import { useReleaseOpener } from './MacroStudies';
 const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
   ssr: false,
   loading: () => <div className="chart-loading">Loading chart…</div>,
@@ -303,6 +304,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const stored: CenterView = doc?.layout.centerView ?? 'series';
   const centerView: CenterView = stored === 'pools' && !onchain ? 'series' : stored;
   const setCenterView = useCallback((view: CenterView) => dispatch({ type: 'centerView', view }), [dispatch]);
+  // A release marker on the charts view opens the Model view, where the moves around releases are.
+  useReleaseOpener(workspaceId === 'macro' && centerView === 'charts', () => setCenterView('series'));
   // A workspace's fixed model (the Weekend gap starter) is fitted live in place of the toolbar's model.
   const preset = doc?.model === 'weekend_gap';
   const [modelSeq, setModelSeq] = useState(0);

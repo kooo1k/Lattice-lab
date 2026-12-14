@@ -13,6 +13,7 @@ import { LensPlot } from './LensPlot';
 import { isLens, isOverlay, isPane, isTest } from '@/lib/registry';
 import { formatDay } from '@/lib/time';
 
+import { AssumptionWarnings } from './MacroStudies';
 import { Terms } from './Term';
 const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
   ssr: false,
@@ -130,6 +131,7 @@ export function TestRow({ result, label, onInspect }: { result: StudyResult & { 
     >
       <span role="cell" className="test-name" title={label ?? result.studyId}>
         {label ?? result.studyId}
+        <AssumptionWarnings result={result} compact />
       </span>
       <span role="cell" className="muted test-q" title={`${full}\n(open in the Inspector for the whole text)`}>
         {p.question}
@@ -179,6 +181,7 @@ export function StudyResultView({ result, name }: { result: StudyResult; name?: 
         <h3>{title}</h3>
         <VerdictBadge verdict={result.verdict ?? (isTest(result) ? result.payload.verdict : null)} />
       </header>
+      <AssumptionWarnings result={result} />
       {isPane(result) && <PaneBody result={result} />}
       {isOverlay(result) && <OverlayBody payload={result.payload} />}
       {isLens(result) && <LensBody payload={result.payload} />}

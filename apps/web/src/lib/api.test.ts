@@ -28,3 +28,13 @@ describe('API address', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+describe('busy retries', () => {
+  it('waits what Retry-After asks, kept between 1 and 10 seconds, longer on each attempt', async () => {
+    const { retryDelayMs } = await import('./api');
+    expect(retryDelayMs('5', 0)).toBe(5000);
+    expect(retryDelayMs('60', 0)).toBe(10000);
+    expect(retryDelayMs(null, 0)).toBe(2000);
+    expect(retryDelayMs('2', 2)).toBe(6000);
+  });
+});

@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom';
 import { api, type MacroEvent } from '@/lib/api';
 import { EVENT_NAME, EVENT_SHORT, EVENT_TYPES, sourceWords, type EventType } from '@/lib/events';
 import { formatClock, formatDay } from '@/lib/time';
+import { RELEASE_STUDY_ID, releaseStudyReachable, showReleaseStudy } from './MacroStudies';
 import { useReportProvenance } from './ProvenanceProvider';
 
 let pending: Promise<MacroEvent[]> | null = null;
@@ -66,6 +67,7 @@ export function EventToggles({ on, toggle }: { on: ReadonlySet<string>; toggle: 
 }
 
 function EventTip({ e, x, y }: { e: MacroEvent; x: number; y: number }) {
+  const linked = document.getElementById(RELEASE_STUDY_ID) != null || releaseStudyReachable();
   return createPortal(
     <span role="tooltip" className="term-tip ev-tip" style={{ left: Math.max(8, Math.min(x, window.innerWidth - 300)), top: y }}>
       <b>
@@ -75,6 +77,7 @@ function EventTip({ e, x, y }: { e: MacroEvent; x: number; y: number }) {
         {formatDay(e.timestamp, false)} · {formatClock(e.timestamp)} · {e.releaseTimeEt} New York{e.scheduled ? ' · scheduled' : ''}
       </span>
       <span className="term-why">Source: {sourceWords(e.source)}</span>
+      {linked && <span className="term-why">Click for the average move around {EVENT_NAME[e.type as EventType] ?? e.type} releases.</span>}
     </span>,
     document.body,
   );
@@ -108,6 +111,8 @@ export function SvgEventMarks({ items, x, top, bottom }: { items: { e: MacroEven
             onMouseLeave={() => setTip(null)}
             onFocus={(ev) => show(e, ev.currentTarget)}
             onBlur={() => setTip(null)}
+            onClick={() => showReleaseStudy(e.type)}
+            onKeyDown={(ev) => (ev.key === 'Enter' || ev.key === ' ') && showReleaseStudy(e.type) && ev.preventDefault()}
           >
             <line x1={px} x2={px} y1={top} y2={bottom} className="ev-line" />
             <rect x={px - 4} y={top} width={8} height={bottom - top} className="ev-hit" />
@@ -149,6 +154,8 @@ export function EventOverlay({ items }: { items: { e: MacroEvent; x: number }[] 
               onMouseLeave={() => setTip(null)}
               onFocus={(ev) => show(e, ev.currentTarget)}
               onBlur={() => setTip(null)}
+              onClick={() => showReleaseStudy(e.type)}
+              onKeyDown={(ev) => (ev.key === 'Enter' || ev.key === ' ') && showReleaseStudy(e.type) && ev.preventDefault()}
             >
               {labelled ? (EVENT_SHORT[e.type as EventType] ?? e.type) : ''}
             </span>
