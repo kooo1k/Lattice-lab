@@ -288,6 +288,8 @@ export interface LedgerRun {
   rerunCount?: number;
   /** The research question this run answers, as the API keys it: a JSON tuple of outcome, driver and study. */
   question: string | null;
+  /** The sample the run used, from its archived result (absent for runs archived before the API kept it). */
+  range?: Range | null;
 }
 
 export interface LedgerResponse {

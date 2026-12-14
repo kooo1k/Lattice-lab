@@ -1,24 +1,55 @@
 'use client';
 
-// Ledger › a tested link (a run with an outcome and a driver), opened: has the link changed since? The API's edge_change
-// study compares the latest window with the one before it over the last year; this panel places its numbers.
-import { useMemo } from 'react';
+// Ledger › a tested link (a run with an outcome and a driver), opened: has the link changed? The API's edge_change
+// study compares the latest window with the one before it, over the run's own archived sample (the last year when the
+// run has none); weekly links use windows that fit twice in that sample. This panel places the API's numbers.
+import { useEffect, useState } from 'react';
+import { api, describeError, type Range } from '@/lib/api';
 import { fmtNum, fmtP } from '@/lib/format';
-import { LINK_STATUS, linkMetric, readLinkChange, type WindowEstimate } from '@/lib/linkChange';
+import { LINK_STATUS, linkMetric, linkWindow, readLinkChange, type RunLink, type WindowEstimate } from '@/lib/linkChange';
 import { plainError } from '@/lib/provenance';
+import { rangeEnding } from '@/lib/regimeMap';
 import { formatDay } from '@/lib/time';
-import { useStudy } from './RiskStudies';
+import type { Load } from './RiskStudies';
 import { Term } from './Term';
 
-const WINDOW = 60;
 const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmtNum(Math.abs(v), 3)}`;
 const interval = (ci: [number, number] | null) => (ci ? ` [${signed(ci[0])}, ${signed(ci[1])}]` : '');
-const span = (w: WindowEstimate) => `${formatDay(w.from, false)} – ${formatDay(w.to, false)}`;
+const span = (w: WindowEstimate) => `${formatDay(w.from)} – ${formatDay(w.to)}`;
 
-export function LinkChange({ studyId, x, y, nameOf, workspaceId }: { studyId: string; x: string; y: string; nameOf: (id: string) => string; workspaceId: string }) {
+export function LinkChange({
+  studyId,
+  link,
+  range,
+  nameOf,
+  workspaceId,
+}: {
+  studyId: string;
+  link: RunLink;
+  /** The run's archived sample; without one, the last year. */
+  range: Range | null | undefined;
+  nameOf: (id: string) => string;
+  workspaceId: string;
+}) {
+  const { x, y } = link;
   const metric = linkMetric(studyId);
-  const params = useMemo(() => ({ x, y, metric, window: WINDOW }), [x, y, metric]);
-  const load = useStudy('edge_change', params, 365, workspaceId);
+  const window = linkWindow(link, range);
+  const [load, setLoad] = useState<Load>({ status: 'loading' });
+  const from = range?.from;
+  const to = range?.to;
+  useEffect(() => {
+    let live = true;
+    setLoad({ status: 'loading' });
+    const today = new Date();
+    const sample = from && to ? { from, to } : rangeEnding(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()), 365);
+    api
+      .runStudy({ studyId: 'edge_change', params: { x, y, metric, window }, range: sample, workspaceId, record: false })
+      .then((result) => live && setLoad({ status: 'ok', result }))
+      .catch((e: unknown) => live && setLoad({ status: 'error', error: describeError(e) }));
+    return () => {
+      live = false;
+    };
+  }, [x, y, metric, window, from, to, workspaceId]);
   const c = load.status === 'ok' ? readLinkChange(load.result) : null;
   const word = metric === 'beta' ? 'β' : 'correlation';
   return (
@@ -43,7 +74,8 @@ export function LinkChange({ studyId, x, y, nameOf, workspaceId }: { studyId: st
             </span>
             {c.directionReversed && <span className="pill pill-sm pill-warn">sign flipped</span>}
             <span className="dim small">
-              {nameOf(y)} on {nameOf(x)} · {word} in two {c.window ?? WINDOW}-observation windows
+              {nameOf(y)} on {nameOf(x)} · {word} in two windows of {c.window ?? window} {link.weekly ? 'weekends' : 'observations'}
+              {range ? ', within the run’s sample' : ', over the last year'}
             </span>
           </p>
           <table className="mw-kv small lc-table">

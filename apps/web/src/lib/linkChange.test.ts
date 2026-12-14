@@ -1,6 +1,6 @@
 import type { StudyResult } from '@contracts';
 import { describe, expect, it } from 'vitest';
-import { linkMetric, readLinkChange } from './linkChange';
+import { linkMetric, linkWindow, readLinkChange, runLink } from './linkChange';
 
 const latest = {
   date: '2026-12-09T00:00:00+00:00',
@@ -32,5 +32,29 @@ describe('link change', () => {
     expect(linkMetric('rolling_corr_multi')).toBe('correlation');
     expect(linkMetric('corr_surface')).toBe('correlation');
     expect(linkMetric('granger')).toBe('beta');
+  });
+});
+
+describe('the link a run tested', () => {
+  it('reads x and y, a weekend-gap asset, or a one-regressor model', () => {
+    expect(runLink('rolling_beta', { x: 'us10y_real', y: 'btc' })).toEqual({ x: 'us10y_real', y: 'btc', weekly: false });
+    expect(runLink('weekend_gap', { asset: 'nvdax' })).toEqual({ x: 'nvdax_weekend_move', y: 'nvdax_monday_gap', weekly: true });
+    const terms = [{ id: 'weekend', label: 'NVDAx weekend move', source: 'nvdax_weekend_move' }];
+    expect(runLink('model_fit', { y: 'nvdax_monday_gap', terms })).toEqual({ x: 'nvdax_weekend_move', y: 'nvdax_monday_gap', weekly: true });
+    expect(runLink('model_fit', { y: 'btc', terms: JSON.stringify([{ id: 'eth' }]) })).toEqual({ x: 'eth', y: 'btc', weekly: false });
+  });
+  it('names no link for one series, several regressors or a custom formula', () => {
+    expect(runLink('regime_shading', { y: 'btc' })).toBeNull();
+    expect(runLink('model_fit', { y: 'btc', terms: [{ id: 'eth' }, { id: 'sol' }] })).toBeNull();
+    expect(runLink('model_fit', { y: 'btc', terms: [{ id: 'custom1', label: 'S', formula: 'eth_ret' }] })).toBeNull();
+    expect(runLink('granger', { x: 'btc', y: 'btc' })).toBeNull();
+  });
+  it('fits two complete weekly windows in the run sample', () => {
+    // 2025-06-01 to 2026-12-11: 79 weeks, about 71 usable weekends, so two half-year windows fit.
+    expect(linkWindow({ weekly: true }, { from: '2025-06-01T00:00:00Z', to: '2026-12-11T14:31:00Z' })).toBe(26);
+    // Six months: 26 weeks, about 23 usable, so two windows of 11.
+    expect(linkWindow({ weekly: true }, { from: '2026-06-11T00:00:00Z', to: '2026-12-11T00:00:00Z' })).toBe(11);
+    expect(linkWindow({ weekly: true }, null)).toBe(26);
+    expect(linkWindow({ weekly: false }, { from: '2026-06-11T00:00:00Z', to: '2026-12-11T00:00:00Z' })).toBe(60);
   });
 });

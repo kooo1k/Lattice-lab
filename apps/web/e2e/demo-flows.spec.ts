@@ -104,6 +104,9 @@ test('Sources: each source with its calls, and the cleaning rules the series rep
   await expect(page.getByRole('heading', { name: 'Sources', level: 1 })).toBeVisible();
   const table = page.getByRole('region', { name: 'Sources' });
   await expect(table.locator('tbody tr').first()).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole('region', { name: 'Endpoints called' }).locator('tbody tr').first()).toBeVisible({ timeout: 60_000 });
+  // The API's endpoint catalogue: every endpoint by provider and purpose, CoinGecko's price history among them.
+  const endpoints = page.getByRole('region', { name: 'Endpoints', exact: true });
+  await expect(endpoints.getByText('/coins/{id}/market_chart/range', { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(endpoints.locator('th', { hasText: 'CoinGecko API' }).first()).toBeVisible();
   await expect(page.locator('.src-rule').first()).toBeVisible({ timeout: 60_000 });
 });

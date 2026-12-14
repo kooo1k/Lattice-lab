@@ -12,6 +12,7 @@ import { ALPHA, DERIVED_NAMES, fmtQ, pipeline, plainHypothesis, type Stage } fro
 import { ParamSummary } from './ParamSummary';
 import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
+import { runLink } from '@/lib/linkChange';
 import { LinkChange } from './LinkChange';
 import { ReproKeyRun } from './ReproKey';
 import { State } from './State';
@@ -190,9 +191,10 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                               </div>
                               <Tracker stages={stages} />
                               <ReproKeyRun run={r} />
-                              {typeof r.params.x === 'string' && typeof r.params.y === 'string' && r.params.x !== r.params.y && (
-                                <LinkChange studyId={r.studyId} x={r.params.x} y={r.params.y} nameOf={nameOf} workspaceId={ws} />
-                              )}
+                              {(() => {
+                                const link = runLink(r.studyId, r.params);
+                                return link && <LinkChange studyId={r.studyId} link={link} range={r.range} nameOf={nameOf} workspaceId={ws} />;
+                              })()}
                               {rowExtra?.(r)}
                             </td>
                           </tr>

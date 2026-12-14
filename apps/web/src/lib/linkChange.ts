@@ -75,3 +75,56 @@ export function readLinkChange(r: StudyResult | null | undefined): LinkChange | 
     finding: typeof data?.finding === 'string' ? data.finding : null,
   };
 }
+
+/** The link a ledger run tested: its outcome (y) and driver (x), and whether they are weekly weekend series. */
+export interface RunLink {
+  x: string;
+  y: string;
+  weekly: boolean;
+}
+
+const WEEKLY = /_(weekend_move|monday_gap)$/;
+
+/**
+ * A run tests a link when it names an outcome and a driver: x and y in its parameters, a weekend-gap test of one asset
+ * (its weekend move and its Monday gap), or a model fit with a single regressor.
+ */
+export function runLink(studyId: string, params: Record<string, unknown>): RunLink | null {
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
+  let x = str(params.x);
+  let y = str(params.y);
+  if (studyId === 'weekend_gap' && str(params.asset)) {
+    x = `${params.asset}_weekend_move`;
+    y = `${params.asset}_monday_gap`;
+  } else if (studyId === 'model_fit' && y) {
+    let terms: unknown = params.terms;
+    if (typeof terms === 'string') {
+      try {
+        terms = JSON.parse(terms);
+      } catch {
+        terms = null;
+      }
+    }
+    const regs = Array.isArray(terms) ? terms.filter((t) => t && typeof t === 'object' && !('role' in t && t.role !== 'regressor') && !('formula' in t)) : [];
+    x = regs.length === 1 ? (str(regs[0].source) ?? str(regs[0].id)) : null;
+  }
+  if (!x || !y || x === y) return null;
+  return { x, y, weekly: WEEKLY.test(x) || WEEKLY.test(y) };
+}
+
+/** The window for each of the two compared periods: 60 days, or for weekly links half a year of weekends. */
+export const DAILY_WINDOW = 60;
+export const WEEKLY_WINDOW = 26;
+
+/**
+ * A window that fits two complete periods in the run's sample. Weekly samples count calendar weeks, less a tenth for
+ * the weekends a holiday removes; a short sample gets the largest window that still fits twice.
+ */
+export function linkWindow(link: Pick<RunLink, 'weekly'>, range: { from: string; to: string } | null | undefined): number {
+  if (!link.weekly) return DAILY_WINDOW;
+  if (!range) return WEEKLY_WINDOW;
+  const weeks = Math.floor((Date.parse(range.to) - Date.parse(range.from)) / (7 * 86_400_000));
+  if (!Number.isFinite(weeks) || weeks <= 0) return WEEKLY_WINDOW;
+  const usable = Math.floor(weeks * 0.9);
+  return Math.max(4, Math.min(WEEKLY_WINDOW, Math.floor(usable / 2)));
+}
