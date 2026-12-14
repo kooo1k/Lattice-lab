@@ -5,6 +5,7 @@ import { applyParams } from './model';
 import type { Field, Freq, Placement, StudyDef } from '@contracts';
 import { defaultParams, type Registry } from './registry';
 import type { Sec } from './time';
+import type { CustomTerm } from './modelFit';
 
 export const WORKSPACE_VERSION = 1;
 
@@ -50,6 +51,7 @@ export interface WorkspaceDoc {
   watchlist: string[];
   /** Extra model terms beyond the driver X (v2 toolbar), instrument ids in order. Drawn as panes; studies use X. */
   terms?: string[];
+  customTerms?: CustomTerm[];
   /** A fixed model the workbench fits instead of the toolbar's model (the Weekend gap starter, BL-11). */
   model?: ModelPreset;
   layout: {
@@ -219,6 +221,11 @@ export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
   const centerView = CENTER_VIEWS.includes(layout.centerView as CenterView) ? (layout.centerView as CenterView) : undefined;
   const model = v.model === 'weekend_gap' ? ('weekend_gap' as const) : undefined;
   const terms = Array.isArray(v.terms) ? [...new Set(v.terms.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 64))] : [];
+  const customTerms = Array.isArray(v.customTerms) ? v.customTerms.filter((t): t is CustomTerm =>
+    isObj(t) && typeof t.id === 'string' && /^custom_[a-f0-9-]{36}$/.test(t.id) &&
+    typeof t.label === 'string' && !!t.label.trim() && t.label.length <= 120 &&
+    typeof t.formula === 'string' && !!t.formula.trim() && t.formula.length <= 1024
+  ).slice(0, 8) : [];
   return {
     version: WORKSPACE_VERSION,
     id: v.id,
@@ -228,6 +235,7 @@ export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
     selection,
     watchlist,
     ...(terms.length ? { terms } : {}),
+    ...(customTerms.length ? { customTerms } : {}),
     ...(model ? { model } : {}),
     layout: { ...(centerView ? { centerView } : {}), bottomTab, paneStretch },
   };
@@ -263,6 +271,8 @@ export type WorkspaceAction =
   | { type: 'watch'; instrumentId: string; on: boolean }
   /** Add an extra model term (with its pane), or remove one (and its pane). */
   | { type: 'term'; add?: { instrumentId: string; pane: ItemRef }; remove?: string }
+  | { type: 'customTerm'; add: CustomTerm }
+  | { type: 'removeCustomTerm'; id: string }
   /** Estimation and regime settings for every item that takes them (v2 toolbar). */
   | { type: 'params'; set: { window?: string; maxlags?: number; state?: string; asset?: string } }
   | { type: 'reset'; doc: WorkspaceDoc };
@@ -328,6 +338,13 @@ export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): Workspa
       }
       return doc;
     }
+    case 'customTerm': {
+      const terms = doc.customTerms ?? [];
+      if (terms.length >= 8 || terms.some((term) => term.formula === a.add.formula)) return doc;
+      return { ...doc, customTerms: [...terms, a.add] };
+    }
+    case 'removeCustomTerm':
+      return { ...doc, customTerms: doc.customTerms?.filter((term) => term.id !== a.id) };
     case 'params': {
       const { items, renamed } = applyParams(doc.items, a.set, studyKey);
       const paneStretch: Record<string, number> = {};

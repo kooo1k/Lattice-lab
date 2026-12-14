@@ -108,6 +108,7 @@ export interface ModelWorkspaceProps {
   instrumentName: (id: string) => string;
   /** Opens the chart workbench (every series and analysis on stacked panes). */
   onCharts: () => void;
+  weekendSeries?: { id: string; label: string }[];
   /** Macro liquidity: the answer per driver, the coefficient plot, the lag test and the API's regime spans. */
   macro?: {
     /** The outcome and regressor instrument ids, for the correlation matrix. */
@@ -231,6 +232,9 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
           ) : (
           <>
           <AnswerCard result={result} p={p} gap={gap} contrast={contrast} outcome={props.outcome} unitWord={props.unitWord} />
+          {contrast && p.spec.terms.some((term) => term.id.startsWith('custom_')) && (
+            <p className="dim small">The pre-open forecast comparison uses the original weekend-move model.</p>
+          )}
           <AssumptionWarnings result={result} nameOf={props.instrumentName} />
           <AssumptionWarnings result={gap} nameOf={props.instrumentName} />
           <div className="mw-evidence">
@@ -281,6 +285,14 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                           <StationarityTable ids={macro.seriesIds} nameOf={props.instrumentName} workspaceId={props.workspaceId} />
                         </>
                       )}
+                      {props.weekendSeries?.length ? (
+                        <>
+                          <h3>Do the weekend series hold a level? <span className="dim small">model sample</span></h3>
+                          <StationarityTable ids={props.weekendSeries.map((series) => series.id)}
+                            nameOf={(id) => props.weekendSeries?.find((series) => series.id === id)?.label ?? id}
+                            workspaceId={props.workspaceId} range={result.range} cadence="weekend" />
+                        </>
+                      ) : null}
                     </div>
                     <div>
                       <h3>Coefficients</h3>

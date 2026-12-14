@@ -281,7 +281,10 @@ export function AssumptionWarnings({ result, nameOf: given = (id) => id, compact
 // ---------- stationarity ----------
 
 /** ADF and KPSS on each model series, on its level and on its daily change, read together. */
-export function StationarityTable({ ids, nameOf, workspaceId }: { ids: string[]; nameOf: (id: string) => string; workspaceId: string }) {
+export function StationarityTable({ ids, nameOf, workspaceId, range, cadence = 'daily' }: {
+  ids: string[]; nameOf: (id: string) => string; workspaceId: string;
+  range?: { from: string; to: string }; cadence?: 'daily' | 'weekend';
+}) {
   return (
     <div className="st-wrap">
       <table className="mw-kv small st-table">
@@ -302,13 +305,14 @@ export function StationarityTable({ ids, nameOf, workspaceId }: { ids: string[];
         </thead>
         <tbody>
           {ids.map((id) => (
-            <StationarityRows key={id} id={id} name={nameOf(id)} workspaceId={workspaceId} />
+            <StationarityRows key={id} id={id} name={nameOf(id)} workspaceId={workspaceId}
+              from={range?.from} to={range?.to} cadence={cadence} />
           ))}
         </tbody>
       </table>
       <p className="dim small">
         ADF starts from &ldquo;the series wanders&rdquo; (a unit root) and KPSS from &ldquo;the series is steady&rdquo;; reading both together: steady when ADF rejects and KPSS does not, wandering
-        when KPSS rejects and ADF does not. The model regresses daily changes. KPSS p-values are bounded by its published table (0.01 to 0.10).
+        when KPSS rejects and ADF does not. {cadence === 'weekend' ? 'The first row uses the weekend series as supplied.' : 'The model regresses daily changes.'} KPSS p-values are bounded by its published table (0.01 to 0.10).
       </p>
     </div>
   );
@@ -318,22 +322,34 @@ const FORMS = ['level', 'change'] as const;
 type Batch = { status: 'loading' } | { status: 'ok'; results: StudyResult[] } | { status: 'error'; error: string };
 
 /** ADF and KPSS on one series' level and daily change: four runs in one request. */
-function StationarityRows({ id, name, workspaceId }: { id: string; name: string; workspaceId: string }) {
+function StationarityRows({ id, name, workspaceId, from, to, cadence }: {
+  id: string; name: string; workspaceId: string; from?: string; to?: string; cadence: 'daily' | 'weekend';
+}) {
   const [load, setLoad] = useState<Batch>({ status: 'loading' });
   useEffect(() => {
     let live = true;
     setLoad({ status: 'loading' });
     const today = new Date();
     const end = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
-    const range = rangeEnding(end, 365);
-    api
-      .runBatch(FORMS.flatMap((transform) => (['adf', 'kpss'] as const).map((studyId) => ({ studyId, params: { y: id, transform }, range, workspaceId, record: false }))))
+    const range = from && to ? { from, to } : rangeEnding(end, 365);
+    const requests = FORMS.flatMap((transform) => (['adf', 'kpss'] as const)
+      .map((studyId) => ({ studyId, params: { y: id, transform }, range, workspaceId, record: false })));
+    const run = async () => {
+      if (cadence === 'daily') return api.runBatch(requests);
+      const results: StudyResult[] = [];
+      for (const request of requests) {
+        if (!live) break;
+        results.push(await api.runStudy(request));
+      }
+      return results;
+    };
+    void run()
       .then((results) => live && setLoad({ status: 'ok', results }))
       .catch((e: unknown) => live && setLoad({ status: 'error', error: describeError(e) }));
     return () => {
       live = false;
     };
-  }, [id, workspaceId]);
+  }, [id, workspaceId, from, to, cadence]);
   const results = load.status === 'ok' ? load.results : null;
   useReportProvenance(`stationarity-${id}`, useMemo(() => (results?.[0] ? [{ usedBy: `Stationarity · ${name}`, provenance: results[0].provenance }] : []), [results, name]));
   return (
@@ -358,7 +374,7 @@ function StationarityRows({ id, name, workspaceId }: { id: string; name: string;
         return (
           <tr key={form} className={f === 0 ? 'st-first' : undefined}>
             <th>{f === 0 ? name : ''}</th>
-            <td>{form === 'level' ? 'level' : 'daily change'}</td>
+            <td>{cadence === 'weekend' ? (form === 'level' ? 'as measured' : 'change since prior weekend') : (form === 'level' ? 'level' : 'daily change')}</td>
             {load.status === 'error' ? (
               f === 0 ? (
                 <td colSpan={3} rowSpan={FORMS.length} className="dim" title={load.error}>

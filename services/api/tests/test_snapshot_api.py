@@ -4,6 +4,7 @@ from hashlib import sha256
 import httpx
 from fastapi.testclient import TestClient
 from lattice_data.recorded_fixtures import RECORDED_AS_OF
+from lattice_data.wallets import RECORDED_FIXTURE_WALLET
 
 from app import snapshot
 from app.main import app
@@ -52,6 +53,15 @@ def test_demo_snapshot_replays_public_market_data_without_network(tmp_path, monk
     assert macro.status_code == 200, macro.text
     assert {row["provenance"]["source"] for row in macro.json()} == {"nyfed", "treasury"}
     assert all(len(row["points"]) > 400 and not row["provenance"]["sample"] for row in macro.json())
+    holdings = client.get(f"/portfolio/{RECORDED_FIXTURE_WALLET}")
+    assert holdings.status_code == 200, holdings.text
+    assert holdings.json()["holdings"]
+    stress = client.post("/studies/run", json={
+        "studyId": "portfolio_stress", "params": {"wallet": RECORDED_FIXTURE_WALLET},
+        "range": {"from": "2025-12-12", "to": "2026-12-11"},
+    })
+    assert stress.status_code == 200, stress.text
+    assert stress.json()["payload"]["data"]["lossDistribution"]["stress"]["n"] > 0
     assert client.get("/health").json()["fixtures"] is False
     assert client.get("/health").json()["snapshotAt"] == captured
     calls = client.get("/sources/calls").json()

@@ -7,6 +7,7 @@ import type {
   Field,
   Instrument,
   Iso,
+  Portfolio,
   Series,
   SourceHealth,
   StudyDef,
@@ -205,6 +206,7 @@ export const api = {
     return request<Series[]>('/series?' + p.toString());
   },
   sources: () => request<SourceHealth[]>('/sources'),
+  portfolio: (wallet: string) => request<Portfolio>(`/portfolio/${encodeURIComponent(wallet)}`),
   /** US macro release dates (CPI, FOMC, payrolls), past and scheduled, with their release time in New York. */
   events: (from?: string) => request<MacroEvents>(`/events${from ? `?from=${encodeURIComponent(from)}` : ''}`),
   onchainScreen: (query: string, workspaceId = 'onchain') => {
@@ -240,6 +242,7 @@ export interface LedgerRun {
   verdict: StudyResult['verdict'] | null;
   workspaceQ: number | null;
   reproducibilityKey: string | null;
+  range?: Range | null;
   /** The latest hypothesis submitted with this test, and the first one. */
   hypothesis?: string | null;
   originalHypothesis?: string | null;

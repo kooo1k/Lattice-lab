@@ -165,16 +165,20 @@ def _evaluate(tree: Expression, ctx: ModelContext) -> tuple[float | pd.Series, s
     return getattr(rolling, operation)(), unit
 
 
-def run(ctx: ModelContext) -> StudyResult:
-    expression = ctx.params["expression"]
-    tree = parse(expression)
-    values, unit = _evaluate(tree, ctx)
+def formula_values(ctx: ModelContext) -> tuple[pd.Series, str]:
+    values, unit = _evaluate(parse(ctx.params["expression"]), ctx)
     if not isinstance(values, pd.Series):
         raise ValueError("Formula must produce a time series.")
     values = values.loc[ctx.range_from:ctx.range_to]
     values = values[np.isfinite(values)]
     if values.empty:
         raise ObservationShortfall("No dates have enough observed inputs for the formula.", 0, 1)
+    return values, unit or "1"
+
+
+def run(ctx: ModelContext) -> StudyResult:
+    expression = ctx.params["expression"]
+    values, unit = formula_values(ctx)
     name = ctx.params.get("name", "Derived series")
     if not isinstance(name, str) or not name.strip() or len(name) > 120:
         raise ValueError("The series name must contain 1 to 120 characters.")

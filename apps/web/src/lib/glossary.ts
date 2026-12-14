@@ -14,6 +14,36 @@ export interface GlossaryEntry {
 }
 
 export const GLOSSARY = {
+  customSeries: {
+    term: 'Custom series',
+    what: 'A sequence of values made by applying a formula to existing series.',
+    why: 'Use it to test an input such as a spread or a trailing average in the model.',
+  },
+  formulaLag: {
+    term: 'Lag',
+    what: 'The value from a specified number of observed rows earlier.',
+    why: 'A positive lag only uses earlier observations.',
+  },
+  edgeChange: {
+    term: 'Link change',
+    what: 'A test of how much a beta or correlation differs between two adjacent windows.',
+    why: 'The interval shows how precisely the change in the link can be measured.',
+  },
+  portfolioStress: {
+    term: 'Portfolio stress replay',
+    what: 'A replay of current holdings through past periods of market stress.',
+    why: 'It shows how the part of the portfolio with price history responded to those historical moves.',
+  },
+  lossPercentile: {
+    term: '95th-percentile loss',
+    what: 'A loss at or below which 95% of observed daily losses fell.',
+    why: 'It shows how large losses were near the severe end of the replay.',
+  },
+  lossContribution: {
+    term: 'Loss contribution',
+    what: 'The part of the covered portfolio’s loss attributable to a holding.',
+    why: 'It helps identify the positions that drove the loss.',
+  },
   beta: {
     term: 'β (beta)',
     what: 'How much the outcome moves, on average, for a one-unit move in the driver.',

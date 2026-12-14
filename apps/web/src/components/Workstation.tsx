@@ -15,6 +15,7 @@ import { mondayOpenNote } from '@/lib/weekendDiag';
 import { SAMPLE_MODEL, useModelFit } from './useModelFit';
 import { WeekendVerdict } from './WeekendVerdict';
 import { ModelWorkspace } from './ModelWorkspace';
+import { CustomSeries } from './CustomSeries';
 import { useRegimeFits } from './useRegimeFits';
 import { BlinkShareButton } from './BlinkShare';
 import { pairClaim, weekendClaim } from '@/lib/blink';
@@ -341,7 +342,9 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const [sentHypothesis, setSentHypothesis] = useState('');
   const hypothesisNow = useCallback(() => hypRef.current, []);
   // Live fits by default; the example model from contracts/fixtures only when the API cannot be reached.
-  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: fixedModel, labelOf, workspaceId, hypothesis: hypothesisNow });
+  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, {
+    fixed: fixedModel, customTerms: doc?.customTerms, labelOf, workspaceId, hypothesis: hypothesisNow,
+  });
   const offline = fit.run.status === 'error' && fit.run.offline;
   const yLabel = preset ? (fixedModel?.yLabel ?? WEEKEND_MODEL.yLabel) : fit.y ? labelOf(fit.y) : '';
   const modelResult = useMemo(
@@ -754,7 +757,9 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
               </label>
             )
           }
-          settings={bench}
+          settings={<>{bench}<CustomSeries request={fit.request} terms={doc.customTerms ?? []} workspaceId={workspaceId}
+            onAdd={(term) => dispatch({ type: 'customTerm', add: term })}
+            onRemove={(id) => dispatch({ type: 'removeCustomTerm', id })} /></>}
           python={modelResult?.pythonSnippet}
           actions={
             <>
@@ -794,6 +799,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
           instrumentName={labelOf}
           onCharts={() => setCenterView('charts')}
           macro={macroView}
+          weekendSeries={fixedModel ? [{ id: fixedModel.y, label: fixedModel.yLabel }, ...fixedModel.terms.flatMap((term) =>
+            'source' in term && term.source ? [{ id: term.source, label: term.label ?? term.id }] : [])] : undefined}
           state={
             fit.run.status === 'idle' ? (
               <State kind="empty" title="Pick an outcome and a driver to fit a model">

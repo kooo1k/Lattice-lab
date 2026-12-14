@@ -301,10 +301,12 @@ def list_runs(workspaceId: str | None = None, limit: int = Query(100, ge=1, le=1
                                 WHERE workspace=? GROUP BY variant, data_hash
                             )
                             SELECT runs.*, run_results.key AS result_key, tests.rerun_count,
+                                   json_extract(reproducible_results.body, '$.range') AS sample_range,
                                    original.hypothesis AS original_hypothesis FROM tests
                             JOIN runs ON runs.id = tests.id
                             JOIN runs AS original ON original.id = tests.original_id
                             LEFT JOIN run_results ON run_results.run_id = tests.id
+                            LEFT JOIN reproducible_results ON reproducible_results.key = run_results.key
                             WHERE (? IS NULL OR tests.id < ?) ORDER BY tests.id DESC LIMIT ?""",
                             (workspace, before, before, limit)).fetchall()
     return {"workspaceId": workspace, "testCount": len(family), "distinctTestCount": len(family),
@@ -315,6 +317,7 @@ def list_runs(workspaceId: str | None = None, limit: int = Query(100, ge=1, le=1
          "dataHash": row["data_hash"], "codeVersion": row["version"], "timestamp": row["timestamp"],
          "statistic": row["primary_stat"], "p": row["p"], "q": row["q"], "verdict": row["verdict"],
          "workspaceQ": family.get((row["variant"], row["data_hash"])), "reproducibilityKey": row["result_key"],
+         "range": json.loads(row["sample_range"]) if row["sample_range"] else None,
          "rerunCount": row["rerun_count"], "originalHypothesis": row["original_hypothesis"],
          "hypothesis": row["latest_hypothesis"] or row["hypothesis"] or row["original_hypothesis"]} for row in rows]}
 

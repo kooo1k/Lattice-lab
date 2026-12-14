@@ -7,7 +7,7 @@ import type { StudyResult } from '@contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, describeError, type RunRequest } from '@/lib/api';
 import { estimationOf } from '@/lib/model';
-import { modelRequest, withOutcomeLabel, type ModelTermSpec } from '@/lib/modelFit';
+import { modelRequest, withOutcomeLabel, type CustomTerm, type ModelTermSpec } from '@/lib/modelFit';
 import { seriesMetadata } from '@/lib/units';
 import type { ItemRef } from '@/lib/workspace';
 import { currentPair } from '@/lib/workspace';
@@ -41,21 +41,22 @@ export function useModelFit(
   terms: readonly string[],
   selection: SelectedRange | null,
   seq: number,
-  opts: { fixed?: FixedModel | null; labelOf?: (id: string) => string; workspaceId?: string; /** The user's hypothesis, sent with the run and kept in the ledger. */ hypothesis?: () => string } = {},
+  opts: { fixed?: FixedModel | null; customTerms?: readonly CustomTerm[]; labelOf?: (id: string) => string; workspaceId?: string; /** The user's hypothesis, sent with the run and kept in the ledger. */ hypothesis?: () => string } = {},
 ) {
   const pair = useMemo(() => (items ? currentPair({ items: [...items] }) : { y: null, x: null }), [items]);
   const est = useMemo(() => (items ? estimationOf(items) : { window: null, lags: null }), [items]);
   const regressors = useMemo(() => [pair.x, ...terms].filter((v, i, a): v is string => !!v && v !== pair.y && a.indexOf(v) === i), [pair, terms]);
   const fixed = opts.fixed ?? null;
+  const customTerms = opts.customTerms ?? [];
   const labelOf = opts.labelOf;
   const labels = regressors.map((id) => labelOf?.(id) ?? id).join('|');
   const recordedSeq = useRef(0);
-  const key = JSON.stringify([items != null, fixed, pair.y, regressors, labels, est, selection?.from, selection?.to, seq]);
+  const key = JSON.stringify([items != null, fixed, pair.y, regressors, customTerms, labels, est, selection?.from, selection?.to, seq]);
   const [run, setRun] = useState<ModelRun>({ status: 'idle' });
   const [request, setRequest] = useState<RunRequest | null>(null);
 
   useEffect(() => {
-    if (!items || (!fixed && (!pair.y || !regressors.length))) {
+    if (!items || (!fixed && (!pair.y || (!regressors.length && !customTerms.length)))) {
       setRun({ status: 'idle' });
       setRequest(null);
       return;
@@ -68,10 +69,10 @@ export function useModelFit(
       : { from: fixed?.from ?? iso(now - 365 * 86_400), to: iso(now) };
     const window = est.window ? parseInt(est.window, 10) : undefined;
     const req = fixed
-      ? modelRequest(fixed.y, fixed.terms, { window: fixed.window, lags: fixed.lags, range })
+      ? modelRequest(fixed.y, [...fixed.terms, ...customTerms], { window: fixed.window, lags: fixed.lags, range })
       : modelRequest(
           pair.y!,
-          regressors.map((id) => ({ id, label: labelOf?.(id) ?? id })),
+          [...regressors.map((id) => ({ id, label: labelOf?.(id) ?? id })), ...customTerms],
           { window: window ?? 60, lags: est.lags ?? undefined, range },
         );
     setRequest(req);
@@ -80,7 +81,7 @@ export function useModelFit(
     recordedSeq.current = seq;
     api
       .runStudy({ ...req, record, ...(opts.workspaceId ? { workspaceId: opts.workspaceId } : {}), ...(opts.hypothesis?.().trim() ? { hypothesis: opts.hypothesis().trim() } : {}) })
-      .then((result) => alive && setRun(result.payload.kind === 'model' ? { status: 'ok', result } : { status: 'error', error: `The fit returned a ${result.payload.kind}, not a model.`, offline: false }))
+      .then((result) => alive && setRun(result.payload.kind === 'model' ? { status: 'ok', result } : { status: 'error', error: result.refusal?.reason ?? 'The API could not fit this model.', offline: false }))
       .catch((e) => alive && setRun({ status: 'error', error: describeError(e), offline: e instanceof ApiError && e.status === 0 }));
     return () => {
       alive = false;

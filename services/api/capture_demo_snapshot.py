@@ -20,6 +20,7 @@ from lattice_data.recorded_fixtures import (
 )
 from lattice_data.solana_fees import DEMO_EXECUTION_POOLS, SolanaRpcClient
 from lattice_data.storage import default_field_for_instrument
+from lattice_data.wallets import RECORDED_FIXTURE_WALLET
 
 from app.provider import DataProvider
 from app.snapshot import SnapshotRecorder, snapshot_path
@@ -121,6 +122,8 @@ def capture_snapshot(path: Path, *, recorded: bool = False) -> datetime:
         provider.get_derivatives_snapshot()
         # Capture US macro release dates (CPI, FOMC, nonfarm payrolls) for event studies.
         provider.get_events()
+        if recorded:
+            provider.get_portfolio(RECORDED_FIXTURE_WALLET)
 
     archive = {
         "version": 1,

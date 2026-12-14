@@ -691,6 +691,10 @@ class StudyEvaluator:
             return build_model_context(
                 provider, params, start_dt, end_dt, range_from_iso, range_to_iso
             )
+        if model.definition.id == "edge_change" and any(is_derived_input(str(params[key])) for key in ("x", "y")):
+            pair = build_model_context(provider, {**params, "terms": [params["x"]], "regime": "all"},
+                                       start_dt, end_dt, range_from_iso, range_to_iso)
+            return ModelContext(pair.inputs, params, range_from_iso, range_to_iso, pair.provenance, pair.series_metadata)
         if model.definition.id in {"adf", "kpss"} and is_derived_input(str(params["y"])):
             name = str(params["y"])
             source = load_derived_input(provider, name, start_dt - timedelta(days=28), end_dt)

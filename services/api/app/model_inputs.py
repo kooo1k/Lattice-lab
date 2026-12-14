@@ -13,6 +13,7 @@ from lattice_data.fred_client import FredAPIError
 from lattice_data.monday_open import NY_TZ, extract_monday_open_windows
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.registry import ModelContext
+from lattice_quant.formula import formula_values, parse
 from lattice_quant.helpers import ObservationShortfall
 from lattice_quant.series_units import change_description, change_unit, percent_log_return, period_change, series_change
 
@@ -38,6 +39,7 @@ class InputSeries:
     label: str
     unit: str
     weekly: bool = False
+    extra_provenance: tuple[Provenance, ...] = ()
 
 
 def _canonical(key: str) -> str:
@@ -195,6 +197,13 @@ def _terms(params: dict[str, Any], y_key: str) -> tuple[list[dict], set[str], bo
                     "inputs": ["weekend", "regime:stressed"]}
         role = term.get("role", "regressor")
         if role == "regressor":
+            if "formula" in term:
+                if "source" in term or not isinstance(term["formula"], str):
+                    raise ApiError(400, "invalid_params", "A custom term needs a formula and its own name.")
+                sources.add(term_id)
+                seen.add(term_id)
+                terms.append({**term, "source": term_id})
+                continue
             source = term.get("source", term_id)
             if term_id == "weekend" and "source" not in term and y_key.endswith("_monday_gap"):
                 source = y_key.removesuffix("_monday_gap") + "_weekend_move"
@@ -245,11 +254,15 @@ def _align_release_changes(source: InputSeries, dates: pd.DatetimeIndex, cutoffs
 
 def build_model_context(provider: DataProvider, params: dict[str, Any], start: datetime,
                         end: datetime, range_from: str, range_to: str) -> ModelContext:
+    from app.formula_inputs import build_formula_context
+
     y_name = params["y"]
     if not isinstance(y_name, str):
         raise ApiError(400, "invalid_params", "y must name a series")
     y_key = _canonical(y_name)
     terms, sources, uses_regime = _terms(params, y_key)
+    formulas = {term["id"]: term["formula"] for term in terms if term.get("role", "regressor") == "regressor"
+                and "formula" in term}
     hourly: dict[str, Series] = {}
     daily: dict[str, InputSeries] = {}
     windows_by_asset = {}
@@ -290,7 +303,25 @@ def build_model_context(provider: DataProvider, params: dict[str, Any], start: d
         key = _canonical(name)
         if key == y_key:
             raise ApiError(400, "invalid_params", "A term cannot use the outcome as its source")
-        source = load(key)
+        if name in formulas:
+            expression = formulas[name]
+            try:
+                references = parse(expression).references()
+                if any(_canonical(ref) in {y_key, f"{y_key}_ret", f"{y_key}_change", f"{y_key}_price"}
+                       for ref in references):
+                    raise ValueError("A custom regressor cannot use the outcome it is fitted to.")
+                formula_start = start - timedelta(days=7)
+                formula = build_formula_context(provider, {"expression": expression}, formula_start, end,
+                                                formula_start.isoformat(), range_to)
+                values, unit = formula_values(formula)
+            except ObservationShortfall:
+                raise
+            except ValueError as exc:
+                raise ApiError(400, "invalid_params", str(exc)) from exc
+            source = InputSeries(values, formula.provenance[0], f"Custom formula: {expression}",
+                                 name, unit, extra_provenance=tuple(formula.provenance[1:]))
+        else:
+            source = load(key)
         frame[name] = (_align_release_changes(source, dates, cutoffs, prior_cutoff) if key == "sofr"
                        else _align(source, dates, cutoffs))
         loaded[name] = source
@@ -307,6 +338,7 @@ def build_model_context(provider: DataProvider, params: dict[str, Any], start: d
                   f"{release_detail}")
         prov.cleaning.append(CleaningStep(kind="calendar_align", count=len(frame), detail=detail))
         provenance.append(prov)
+        provenance.extend(source.extra_provenance)
     inputs = {name: frame[name] for name in frame}
     params = {**params, "terms": terms}
     if uses_regime:

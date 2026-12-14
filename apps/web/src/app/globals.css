@@ -1474,6 +1474,29 @@ body { background: var(--background); color: var(--text); }
 .mw-pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .mw-pop-head h2 { font-size: 14px; font-weight: 600; margin: 0; }
 
+.custom-series { display: grid; gap: 8px; padding: 12px 4px 4px; border-top: 1px solid var(--border); }
+.custom-series h3, .ledger-edge h3, .portfolio-note { margin: 0; }
+.custom-series form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.custom-series label, .portfolio-address label { display: grid; gap: 4px; font-size: 13px; }
+.custom-series input, .portfolio-address input { min-width: 0; height: 34px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text); }
+.custom-series input[name=expression], .portfolio-address input { font: 13px var(--monofont); }
+.custom-series input:focus-visible, .portfolio-address input:focus-visible { outline: 2px solid var(--accent); }
+.custom-series p { margin: 0; }
+.custom-actions, .portfolio-address { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.custom-terms { list-style: none; padding: 0; margin: 0; }
+.custom-terms li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 5px 0; }
+.custom-terms code { overflow-wrap: anywhere; color: var(--muted); }
+.custom-error { color: var(--negative); }
+.ledger-edge { border-top: 1px solid var(--border); margin-top: 12px; padding-bottom: 4px; }
+.ledger-edge .mw-card-head { padding-inline: 0; }
+.ledger-edge .mw-kv { max-width: 660px; }
+.portfolio-address label { width: min(420px, 77vw); }
+.portfolio-grid { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr); align-items: start; gap: 16px; }
+.portfolio-table { width: calc(100% - 32px); margin: 0 16px 12px; }
+.portfolio-note { padding: 8px 16px; }
+.portfolio-note summary { cursor: pointer; }
+@media (max-width: 900px) { .portfolio-grid { grid-template-columns: minmax(0, 1fr); } }
+
 /* Title block on an 8px rhythm: 16 toolbar→title, 4 title→formula, 16 formula→hypothesis. */
 .mw-h1 { margin: 16px 0 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mw-formula-line { margin: 4px 0 0; display: flex; align-items: baseline; flex-wrap: wrap; row-gap: 4px; color: var(--muted); font: 13px/20px var(--sans); }

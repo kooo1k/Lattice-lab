@@ -14,6 +14,7 @@ import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
 import { ReproKeyRun } from './ReproKey';
 import { State } from './State';
+import { EdgeChange } from './EdgeChange';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
 import { Term } from './Term';
@@ -189,6 +190,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                               </div>
                               <Tracker stages={stages} />
                               <ReproKeyRun run={r} />
+                              <EdgeChange run={r} nameOf={nameOf} />
                               {rowExtra?.(r)}
                             </td>
                           </tr>
