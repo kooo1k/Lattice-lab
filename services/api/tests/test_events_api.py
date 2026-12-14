@@ -112,6 +112,22 @@ def test_events_filtering_and_snapshot_replay(tmp_path, monkeypatch):
     assert snap_resp.json()["counts"]["fomc"] >= 24
 
 
+def test_only_first_release_dates_are_exposed(monkeypatch):
+    monkeypatch.setenv("LATTICE_FIXTURES", "1")
+    monkeypatch.delenv("LATTICE_SNAPSHOT", raising=False)
+    client = TestClient(app)
+    calendar = client.get("/events").json()
+    assert calendar["counts"] == {"cpi": 47, "payrolls": 47, "fomc": 31}
+    entries = {row["id"]: row for row in calendar["events"]}
+    assert entries["payrolls:2024-01-05"]["source"] == "FRED · Employment Situation"
+    assert entries["payrolls:2024-01-05"]["sourceId"] == "fred:release/50"
+    assert "payrolls:2024-01-10" not in entries
+    assert "payrolls:2025-10-03" not in entries and "payrolls:2025-11-20" in entries
+    assert "cpi:2025-10-15" not in entries and "cpi:2025-10-24" in entries
+    assert "fomc:2027-11-17" in entries
+    assert "fomc:2027-10-27" not in entries and "fomc:2027-12-15" not in entries
+
+
 def test_event_study_uses_recorded_calendar_and_only_records_explicitly(monkeypatch):
     monkeypatch.setenv("LATTICE_FIXTURES", "1")
     monkeypatch.delenv("LATTICE_SNAPSHOT", raising=False)

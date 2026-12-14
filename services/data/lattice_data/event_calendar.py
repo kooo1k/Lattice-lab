@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from lattice_contracts.models import Provenance
 
 from lattice_data.coingecko_client import format_iso_utc
-from lattice_data.fred_client import FredClient
+from lattice_data.fred_client import FredAPIError, FredClient
 
 ET_TZ = ZoneInfo("America/New_York")
 
@@ -42,24 +42,43 @@ FOMC_DECISION_DATES: tuple[str, ...] = (
     "2026-07-29", "2026-09-16", "2026-10-28", "2026-12-09",
     # 2027 (scheduled)
     "2027-01-27", "2027-03-17", "2027-04-28", "2027-06-09",
-    "2027-07-28", "2027-09-22", "2027-11-03", "2027-12-15",
+    "2027-07-28", "2027-09-15", "2027-11-17",
+    # The October 2027 strategy meeting has no scheduled policy decision.
+    # https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm
 )
 
-# Official scheduled upcoming BLS CPI release dates (08:30 ET) beyond the latest FRED release date.
-# Source: https://www.bls.gov/schedule/news_release/cpi.htm
-SCHEDULED_UPCOMING_CPI_DATES: tuple[str, ...] = (
-    "2027-01-13", "2027-02-10", "2027-03-10", "2027-04-14",
-    "2027-05-12", "2027-06-10", "2027-07-14", "2027-08-11",
-    "2027-09-15", "2027-10-13", "2027-11-10", "2027-12-10",
-)
-
-# Official scheduled upcoming BLS Employment Situation (Nonfarm Payrolls) dates (08:30 ET, first Friday).
-# Source: https://www.bls.gov/schedule/news_release/empsit.htm
-SCHEDULED_UPCOMING_PAYROLLS_DATES: tuple[str, ...] = (
-    "2027-01-08", "2027-02-05", "2027-03-05", "2027-04-02",
-    "2027-05-07", "2027-06-04", "2027-07-02", "2027-08-06",
-    "2027-09-03", "2027-10-01", "2027-11-05", "2027-12-03",
-)
+# First publication dates from the BLS annual release calendars, 2024?2027.
+# BLS did not issue standalone releases for October 2025 CPI or payrolls.
+BLS_RELEASE_DATES: dict[str, tuple[str, ...]] = {
+    "cpi": (
+        "2024-01-11", "2024-02-13", "2024-03-12", "2024-04-10",
+        "2024-05-15", "2024-06-12", "2024-07-11", "2024-08-14",
+        "2024-09-11", "2024-10-10", "2024-11-13", "2024-12-11",
+        "2025-01-15", "2025-02-12", "2025-03-12", "2025-04-10",
+        "2025-05-13", "2025-06-11", "2025-07-15", "2025-08-12",
+        "2025-09-11", "2025-10-24", "2025-12-18", "2026-01-13",
+        "2026-02-13", "2026-03-11", "2026-04-10", "2026-05-12",
+        "2026-06-10", "2026-07-14", "2026-08-12", "2026-09-11",
+        "2026-10-14", "2026-11-10", "2026-12-10", "2027-01-13",
+        "2027-02-11", "2027-03-10", "2027-04-13", "2027-05-12",
+        "2027-06-10", "2027-07-14", "2027-08-11", "2027-09-14",
+        "2027-10-14", "2027-11-10", "2027-12-10",
+    ),
+    "payrolls": (
+        "2024-01-05", "2024-02-02", "2024-03-08", "2024-04-05",
+        "2024-05-03", "2024-06-07", "2024-07-05", "2024-08-02",
+        "2024-09-06", "2024-10-04", "2024-11-01", "2024-12-06",
+        "2025-01-10", "2025-02-07", "2025-03-07", "2025-04-04",
+        "2025-05-02", "2025-06-06", "2025-07-03", "2025-08-01",
+        "2025-09-05", "2025-11-20", "2025-12-16", "2026-01-09",
+        "2026-02-11", "2026-03-06", "2026-04-03", "2026-05-08",
+        "2026-06-05", "2026-07-02", "2026-08-07", "2026-09-04",
+        "2026-10-02", "2026-11-06", "2026-12-04", "2027-01-08",
+        "2027-02-05", "2027-03-05", "2027-04-02", "2027-05-07",
+        "2027-06-04", "2027-07-02", "2027-08-06", "2027-09-03",
+        "2027-10-08", "2027-11-05", "2027-12-03",
+    ),
+}
 
 _RELEASE_TIME_ET: dict[str, time] = {
     "cpi": time(8, 30),
@@ -133,106 +152,40 @@ def build_event_calendar(
     events: list[dict[str, Any]] = []
     provenance_list: list[Provenance] = []
 
-    if "cpi" in selected_types:
-        fred_dates, fetched_at = _fetch_fred_release_dates(fred_client, FRED_CPI_RELEASE_ID)
-        fred_set = set(fred_dates)
-        all_cpi = sorted(fred_set | set(SCHEDULED_UPCOMING_CPI_DATES))
-        if fred_dates and fetched_at:
-            provenance_list.append(
-                Provenance(
-                    source="fred",
-                    endpoint="/fred/release/dates?release_id=10",
-                    fetched_at=fetched_at,
-                    as_of=fred_dates[-1],
-                    sample=sample,
-                )
-            )
-        provenance_list.append(
-            Provenance(
-                source="derived",
-                endpoint="schedule:bls.gov/cpi",
-                fetched_at=as_of_iso,
-                as_of=SCHEDULED_UPCOMING_CPI_DATES[-1],
-                sample=False,
-            )
-        )
-        for day_iso in all_cpi:
-            utc_dt, et_label = release_timestamp_utc(day_iso, "cpi")
-            events.append(
-                {
-                    "id": f"cpi:{day_iso}",
-                    "type": "cpi",
-                    "name": _EVENT_LABELS["cpi"],
-                    "date": day_iso,
-                    "timestamp": format_iso_utc(utc_dt),
-                    "releaseTimeEt": et_label,
-                    "scheduled": utc_dt > as_of_utc,
-                    "source": "fred:release/10" if day_iso in fred_set else "schedule:bls.gov/cpi",
-                }
-            )
-
-    if "payrolls" in selected_types:
-        fred_dates, fetched_at = _fetch_fred_release_dates(fred_client, FRED_PAYROLLS_RELEASE_ID)
-        fred_set = set(fred_dates)
-        all_nfp = sorted(fred_set | set(SCHEDULED_UPCOMING_PAYROLLS_DATES))
-        if fred_dates and fetched_at:
-            provenance_list.append(
-                Provenance(
-                    source="fred",
-                    endpoint="/fred/release/dates?release_id=50",
-                    fetched_at=fetched_at,
-                    as_of=fred_dates[-1],
-                    sample=sample,
-                )
-            )
-        provenance_list.append(
-            Provenance(
-                source="derived",
-                endpoint="schedule:bls.gov/empsit",
-                fetched_at=as_of_iso,
-                as_of=SCHEDULED_UPCOMING_PAYROLLS_DATES[-1],
-                sample=False,
-            )
-        )
-        for day_iso in all_nfp:
-            utc_dt, et_label = release_timestamp_utc(day_iso, "payrolls")
-            events.append(
-                {
-                    "id": f"payrolls:{day_iso}",
-                    "type": "payrolls",
-                    "name": _EVENT_LABELS["payrolls"],
-                    "date": day_iso,
-                    "timestamp": format_iso_utc(utc_dt),
-                    "releaseTimeEt": et_label,
-                    "scheduled": utc_dt > as_of_utc,
-                    "source": "fred:release/50" if day_iso in fred_set else "schedule:bls.gov/empsit",
-                }
-            )
-
-    if "fomc" in selected_types:
-        provenance_list.append(
-            Provenance(
-                source="derived",
-                endpoint="schedule:federalreserve.gov/fomc",
-                fetched_at=as_of_iso,
-                as_of=FOMC_DECISION_DATES[-1],
-                sample=False,
-            )
-        )
-        for day_iso in FOMC_DECISION_DATES:
-            utc_dt, et_label = release_timestamp_utc(day_iso, "fomc")
-            events.append(
-                {
-                    "id": f"fomc:{day_iso}",
-                    "type": "fomc",
-                    "name": _EVENT_LABELS["fomc"],
-                    "date": day_iso,
-                    "timestamp": format_iso_utc(utc_dt),
-                    "releaseTimeEt": et_label,
-                    "scheduled": utc_dt > as_of_utc,
-                    "source": "schedule:federalreserve.gov/fomc",
-                }
-            )
+    calendars = {
+        "cpi": (BLS_RELEASE_DATES["cpi"], FRED_CPI_RELEASE_ID, "Consumer Price Index", "cpi"),
+        "payrolls": (BLS_RELEASE_DATES["payrolls"], FRED_PAYROLLS_RELEASE_ID, "Employment Situation", "empsit"),
+        "fomc": (FOMC_DECISION_DATES, None, "FOMC statement", "fomc"),
+    }
+    for kind in VALID_EVENT_TYPES:
+        if kind not in selected_types:
+            continue
+        official, release_id, title, series_code = calendars[kind]
+        is_bls = release_id is not None
+        institution = "BLS" if is_bls else "Federal Reserve"
+        schedule_link = ("https://www.bls.gov/schedule/" if is_bls else
+                         "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm")
+        slug = f"schedule:bls.gov/{series_code}" if is_bls else "schedule:federalreserve.gov/fomc"
+        try:
+            fred_dates, fetched_at = _fetch_fred_release_dates(fred_client, release_id) if is_bls else ([], None)
+        except FredAPIError:
+            fred_dates, fetched_at = [], None
+        matched = set(fred_dates).intersection(official)
+        if matched and fetched_at is not None:
+            provenance_list.append(Provenance(source="fred", endpoint=f"/fred/release/dates?release_id={release_id}",
+                                              fetched_at=fetched_at, as_of=max(matched), sample=sample))
+        provenance_list.append(Provenance(source="derived", endpoint=schedule_link, fetched_at=as_of_iso,
+                                          as_of=official[-1], sample=False))
+        for day in official:
+            utc_dt, et_label = release_timestamp_utc(day, kind)
+            scheduled = utc_dt > as_of_utc
+            fred_confirmed = day in matched and not scheduled
+            source_id = f"fred:release/{release_id}" if fred_confirmed else slug
+            events.append({
+                "id": f"{kind}:{day}", "type": kind, "name": _EVENT_LABELS[kind], "date": day,
+                "timestamp": format_iso_utc(utc_dt), "releaseTimeEt": et_label, "scheduled": scheduled,
+                "source": f"{'FRED' if fred_confirmed else institution} \u00b7 {title}", "sourceId": source_id,
+            })
 
     # Filter by optional UTC start/end bounds and sort chronologically
     filtered: list[dict[str, Any]] = []
