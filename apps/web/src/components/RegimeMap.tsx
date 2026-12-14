@@ -374,7 +374,7 @@ function IntervalPlots({
   const bottom = y + 4;
   return (
     <div className="cmp-plot cmp-iv">
-      <svg viewBox={`0 0 ${PW} ${H}`} role="img" aria-label={`Correlation to BTC and ${driverLabel} per asset, ${window}-day window, with 95% intervals`}>
+      <svg viewBox={`0 0 ${PW} ${H}`} role="group" aria-label={`Correlation to BTC and ${driverLabel} per asset, ${window}-day window, with 95% intervals`}>
         {panels.map((pn) => {
           const sx = (v: number) => pn.x0 + ((v - pn.dom[0]) / (pn.dom[1] - pn.dom[0])) * panelW;
           return (

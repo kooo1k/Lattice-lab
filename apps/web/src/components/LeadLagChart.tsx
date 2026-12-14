@@ -69,7 +69,7 @@ export function LeadLagChart({ model, freq, causeName, effectName }: { model: Le
         <div className="leadlag-plot">
           <svg
             viewBox={`0 0 ${W} ${H}`}
-            role="img"
+            role="group"
             aria-label={`Correlation at each lag. ${bars.filter((b) => b.sig).length ? `Lags ${bars.filter((b) => b.sig).map((b) => lagLabel(b.lag)).join(', ')} clear the significance band.` : 'No lag clears the significance band.'}`}
             onMouseLeave={() => setHover(null)}
           >

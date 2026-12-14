@@ -826,7 +826,7 @@ function Scatter({ p, xKey, xName, ux, uy, brk, influential = [], fullRange = fa
         )}
       </div>
       {w > 0 && rows.length > 1 && (
-        <svg width={w} height={H} role="img" aria-label={`${p.spec.y} against ${xName}, ${rows.length} points. Select a point for its values.`}>
+        <svg width={w} height={H} role="group" aria-label={`${p.spec.y} against ${xName}, ${rows.length} points. Select a point for its values.`}>
           {ticks(...dy).map((v) => (
             <g key={`y${v}`}>
               <line x1={M.l} x2={w - M.r} y1={sy(v)} y2={sy(v)} className={v === 0 ? 'mf-zero' : 'mf-grid'} />
@@ -939,16 +939,38 @@ function Scatter({ p, xKey, xName, ux, uy, brk, influential = [], fullRange = fa
   );
 }
 
-/** The model settings in a popover under their button; Escape or a click outside closes it. */
 /** One weekend's values, sources and cleaning steps, in a drawer from the right. */
 function WeekDrawer({ row, p, result, u, brk, unitWord, onClose }: { row: ModelRow; p: ModelPayload; result: StudyResult; u: ReturnType<typeof modelUnits>; brk: { date: string; p: number | null } | null; unitWord: [string, string]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
+    // The opener can be a chart point (an SVG element) as well as a button.
+    const a = document.activeElement;
+    const opener = a instanceof HTMLElement || a instanceof SVGElement ? a : null;
     ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return closeRef.current();
+      if (e.key !== 'Tab' || !ref.current) return;
+      // A modal drawer keeps keyboard focus inside it until it closes.
+      const f = [...ref.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, select, [tabindex="0"]')];
+      if (f.length === 0) return;
+      const first = f[0];
+      const last = f[f.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (opener?.isConnected) opener.focus();
+    };
+  }, []);
   const terms = p.spec.terms.filter((t) => t.role === 'regressor' || !t.role);
   const after = brk ? Date.parse(row.date) >= Date.parse(brk.date) : null;
   const steps = result.provenance.flatMap((pv) => (pv.cleaning ?? []).map((c) => ({ pv, c })));
