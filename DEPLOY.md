@@ -49,6 +49,17 @@ fly deploy --app $flyApp --ha=false
 Invoke-RestMethod "https://$flyApp.fly.dev/health"
 ```
 
+Fly terminates TLS before forwarding requests to Uvicorn. The Fly process enables proxy headers and accepts them from the proxy's IPv4 range. After sharing a study, check both the decoded Blink target and its action response over the public host.
+
+```powershell
+$studyId = Read-Host 'Saved study ID from Share as Blink'
+$action = "https://$flyApp.fly.dev/actions/study/$studyId"
+(Invoke-RestMethod $action).icon
+(Invoke-RestMethod $action -Method Post -ContentType 'application/json' -Body '{}').externalLink
+```
+
+Both URLs should start with `https://` and use the public API hostname.
+
 Expect `ok` to be true and `fixtures` to be false. Use the same app and volume for subsequent deploys.
 
 ## Keep the judging Machine warm
