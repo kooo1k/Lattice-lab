@@ -1991,3 +1991,15 @@ input[type="date"]:focus, input[type="date"]:focus-within { outline: 2px solid v
 .cs-error { color: var(--red); }
 .cs-ok { color: var(--text); }
 .cs-note { color: var(--muted); margin-top: 4px !important; }
+/* Ledger › opened run › Has the link changed? */
+.lc { display: grid; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.lc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.lc-table { max-width: 720px; }
+.lc-table th { font-weight: 500; white-space: nowrap; }
+.lc-table td.n { white-space: nowrap; }
+.lc-diff th, .lc-diff td { border-top: 1px solid var(--border); }
+.lc-ph { max-width: 420px; }
+/* On-chain › Pools › wallet stress replay */
+.ws-card { grid-column: 1 / -1; }
+.ws-table-wrap { overflow-x: auto; position: relative; }
+.ws-table td.down { color: var(--red); }

@@ -284,6 +284,26 @@ export const GLOSSARY = {
     why: 'It says how long a volatile spell is expected to last.',
     match: /\bpersistence\b/i,
   },
+  linkChange: {
+    term: 'Link change',
+    what: 'The link (β or correlation) estimated in the latest window and in the window just before it, and the difference between the two with its 95% interval and p.',
+    why: 'A link that held last quarter can fade or flip; a result tested once says nothing about whether it still holds.',
+  },
+  linkStatus: {
+    term: 'Link status',
+    what: 'Unchanged when the two windows do not differ (p above 0.05); otherwise new, stronger, weaker, or held before but not now (no longer significant, or the sign flipped).',
+    why: 'It names how the link moved, not only whether it moved.',
+  },
+  portfolioStress: {
+    term: 'Wallet stress replay',
+    what: 'The wallet’s current holdings, valued at today’s prices, carried through the market’s worst past spells (by the reference asset’s falls), with the loss in each and the holdings that caused most of it.',
+    why: 'It shows what the same positions would have lost in a crash the data has already seen; it is a replay, not a forecast.',
+  },
+  pricedCoverage: {
+    term: 'Priced coverage',
+    what: 'The share of the wallet’s priced value that the replay could follow with a price history; holdings without one are listed as left out.',
+    why: 'A replay of 60% of a wallet says nothing about the other 40%.',
+  },
 } satisfies Record<string, GlossaryEntry>;
 
 export type GlossaryKey = keyof typeof GLOSSARY;

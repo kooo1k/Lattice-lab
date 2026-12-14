@@ -1,0 +1,101 @@
+{
+ "payload": {
+  "kind": "lens",
+  "lens": "table",
+  "title": "How would this wallet hold up in past market stress?",
+  "data": {
+   "windows": [
+    {
+     "from": "2026-01-15T00:00:00+00:00",
+     "to": "2026-12-06T00:00:00+00:00",
+     "days": 325,
+     "referenceFall": -55.58004506435572,
+     "topContributors": [
+      {
+       "instrumentId": "sol",
+       "weight": 1.0,
+       "lossContribution": 61.38542447643336,
+       "lossContributionUsd": 1071.5787312811663
+      }
+     ],
+     "total": -61.38542447643336,
+     "worstDay": -16.358920102529694,
+     "maxDrawdown": -61.38542447643336
+    },
+    {
+     "from": "2025-12-11T00:00:00+00:00",
+     "to": "2025-12-19T00:00:00+00:00",
+     "days": 9,
+     "referenceFall": -7.806913936921175,
+     "topContributors": [
+      {
+       "instrumentId": "sol",
+       "weight": 1.0,
+       "lossContribution": 13.314105299431962,
+       "lossContributionUsd": 232.41856167967816
+      }
+     ],
+     "total": -13.314105299431967,
+     "worstDay": -4.589825845840023,
+     "maxDrawdown": -13.314105299431967
+    }
+   ],
+   "reference": "btc",
+   "portfolioValueUsd": 3749.12589576,
+   "coveredValueUsd": 1745.65662846,
+   "pricedCoverage": 0.46561696699335064,
+   "excludedHoldings": [
+    {
+     "instrumentId": "usdc",
+     "symbol": "USDC",
+     "valueUsd": 1004.34589822,
+     "reason": "Daily price history unavailable."
+    },
+    {
+     "instrumentId": "usdt",
+     "symbol": "USDT",
+     "valueUsd": 999.11779476,
+     "reason": "Daily price history unavailable."
+    }
+   ],
+   "finding": "The covered holdings averaged a 0.27% daily loss in the replayed stress periods. Some holdings could not be replayed."
+  }
+ },
+ "stats": [
+  {
+   "name": "Stress-day returns lower (Mann-Whitney U)",
+   "value": 3448.0,
+   "ci": null,
+   "p": 0.01650387547907765,
+   "q": 0.01650387547907765
+  },
+  {
+   "name": "Stress-day mean return, %",
+   "value": -0.2705258144339936,
+   "ci": null,
+   "p": null,
+   "q": null
+  },
+  {
+   "name": "Other-day mean return, %",
+   "value": 0.9482728769798183,
+   "ci": null,
+   "p": null,
+   "q": null
+  },
+  {
+   "name": "Worst replayed window, %",
+   "value": -61.38542447643336,
+   "ci": null,
+   "p": null,
+   "q": null
+  },
+  {
+   "name": "Stress days",
+   "value": 339.0,
+   "ci": null,
+   "p": null,
+   "q": null
+  }
+ ]
+}
