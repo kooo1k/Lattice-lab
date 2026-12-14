@@ -88,6 +88,8 @@ export interface ModelWorkspaceProps {
   outcome: string;
   /** How the outcome is measured, in the API's words (the Monday-open note), shown on the formula. */
   outcomeNote?: string | null;
+  /** Custom terms the request sent, so the formula line can say what each named term computes. */
+  customTerms?: readonly { id: string; label: string; formula: string }[];
   hypothesis: string;
   onHypothesis: (text: string) => void;
   /** The text on screen is the one sent with the latest run (so the ledger has it). */
@@ -175,7 +177,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
           )}
         </div>
         <h1 className="mw-h1">{props.title}</h1>
-        {p && <Formula p={p} unitWord={props.unitWord} note={props.outcomeNote ?? null} />}
+        {p && <Formula p={p} unitWord={props.unitWord} note={props.outcomeNote ?? null} custom={props.customTerms} />}
         <Hypothesis value={props.hypothesis} onChange={props.onHypothesis} saved={props.hypothesisSaved ?? true} />
       </header>
 
@@ -332,26 +334,49 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
 }
 
 /** The model as a formula built from its spec (outcome ~ regressors), its estimator, sample size and date range. */
-function Formula({ p, unitWord, note }: { p: ModelPayload; unitWord: [string, string]; note: string | null }) {
+function Formula({
+  p,
+  unitWord,
+  note,
+  custom = [],
+}: {
+  p: ModelPayload;
+  unitWord: [string, string];
+  note: string | null;
+  custom?: readonly { id: string; label: string; formula: string }[];
+}) {
   const regs = p.spec.terms.filter((t) => t.role === 'regressor' || !t.role);
+  // Only the custom terms this fit holds: a term added since stays out until the fit includes it.
+  const defs = custom.filter((c) => regs.some((t) => t.id === c.id));
   const est = p.spec.estimator === 'HAC' ? `OLS with Newey–West errors${p.spec.hacLags ? ` (${p.spec.hacLags} lags)` : ''}` : 'OLS';
   const first = p.series[0]?.date;
   const last = p.series[p.series.length - 1]?.date;
   return (
-    <p className="mw-formula-line">
-      <code title={note ?? undefined}>
-        {p.spec.y} ~ {regs.map((t) => termLabel(t.label)).join(' + ')}
-      </code>
-      <span>{est}</span>
-      <span>
-        {p.fit.n} {p.fit.n === 1 ? unitWord[0] : unitWord[1]}
-      </span>
-      {first && last && (
+    <>
+      <p className="mw-formula-line">
+        <code title={note ?? undefined}>
+          {p.spec.y} ~ {regs.map((t) => termLabel(t.label)).join(' + ')}
+        </code>
+        <span>{est}</span>
         <span>
-          {formatDay(first)} – {formatDay(last)}
+          {p.fit.n} {p.fit.n === 1 ? unitWord[0] : unitWord[1]}
         </span>
+        {first && last && (
+          <span>
+            {formatDay(first)} – {formatDay(last)}
+          </span>
+        )}
+      </p>
+      {defs.length > 0 && (
+        <p className="mw-formula-defs">
+          {defs.map((c) => (
+            <span key={c.id}>
+              {termLabel(regs.find((t) => t.id === c.id)?.label ?? c.label)} = <code>{c.formula}</code>
+            </span>
+          ))}
+        </p>
       )}
-    </p>
+    </>
   );
 }
 

@@ -133,3 +133,24 @@ describe('workspace document (BL-02)', () => {
     expect(DEFAULT_ITEMS.find((i) => i.source === 'study' && i.studyId === 'regime_shading')).toMatchObject({ params: { y: 'btc' } });
   });
 });
+
+describe('custom formula terms', () => {
+  const base = defaultWorkspace(buildRegistry([]));
+  it('adds a named formula with its own id, ignores repeats, removes by id', () => {
+    let d = workspaceReducer(base, { type: 'formulaTerm', add: { label: 'BTC less lagged SOL', formula: 'btc_ret - 0.5 * lag(sol_ret, 1)' } });
+    d = workspaceReducer(d, { type: 'formulaTerm', add: { label: 'BTC less lagged SOL', formula: 'btc_ret - 0.5 * lag(sol_ret, 1)' } });
+    d = workspaceReducer(d, { type: 'formulaTerm', add: { label: 'ETH 5-day mean', formula: 'rolling_mean(eth_ret, 5)' } });
+    expect(d.formulaTerms).toEqual([
+      { id: 'custom1', label: 'BTC less lagged SOL', formula: 'btc_ret - 0.5 * lag(sol_ret, 1)' },
+      { id: 'custom2', label: 'ETH 5-day mean', formula: 'rolling_mean(eth_ret, 5)' },
+    ]);
+    d = workspaceReducer(d, { type: 'formulaTerm', remove: 'custom1' });
+    expect(d.formulaTerms?.map((t) => t.id)).toEqual(['custom2']);
+    d = workspaceReducer(d, { type: 'formulaTerm', remove: 'custom2' });
+    expect(d.formulaTerms).toBeUndefined();
+  });
+  it('keeps valid saved terms and drops malformed ones', () => {
+    const saved = JSON.parse(JSON.stringify({ ...base, formulaTerms: [{ id: 'custom1', label: 'S', formula: 'btc_ret' }, { id: 'btc', label: 'x', formula: 'y' }, { id: 'custom2' }] }));
+    expect(parseWorkspace(saved)?.formulaTerms).toEqual([{ id: 'custom1', label: 'S', formula: 'btc_ret' }]);
+  });
+});

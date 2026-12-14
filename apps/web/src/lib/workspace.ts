@@ -50,6 +50,8 @@ export interface WorkspaceDoc {
   watchlist: string[];
   /** Extra model terms beyond the driver X (v2 toolbar), instrument ids in order. Drawn as panes; studies use X. */
   terms?: string[];
+  /** Custom model terms: a name and a formula the API computes (Model settings › Add term › Custom series). */
+  formulaTerms?: FormulaTerm[];
   /** A fixed model the workbench fits instead of the toolbar's model (the Weekend gap starter, BL-11). */
   model?: ModelPreset;
   layout: {
@@ -219,6 +221,7 @@ export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
   const centerView = CENTER_VIEWS.includes(layout.centerView as CenterView) ? (layout.centerView as CenterView) : undefined;
   const model = v.model === 'weekend_gap' ? ('weekend_gap' as const) : undefined;
   const terms = Array.isArray(v.terms) ? [...new Set(v.terms.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 64))] : [];
+  const formulaTerms = Array.isArray(v.formulaTerms) ? v.formulaTerms.filter(isFormulaTerm).slice(0, MAX_FORMULA_TERMS) : [];
   return {
     version: WORKSPACE_VERSION,
     id: v.id,
@@ -228,6 +231,7 @@ export function parseWorkspace(raw: unknown): WorkspaceDoc | null {
     selection,
     watchlist,
     ...(terms.length ? { terms } : {}),
+    ...(formulaTerms.length ? { formulaTerms } : {}),
     ...(model ? { model } : {}),
     layout: { ...(centerView ? { centerView } : {}), bottomTab, paneStretch },
   };
@@ -263,9 +267,36 @@ export type WorkspaceAction =
   | { type: 'watch'; instrumentId: string; on: boolean }
   /** Add an extra model term (with its pane), or remove one (and its pane). */
   | { type: 'term'; add?: { instrumentId: string; pane: ItemRef }; remove?: string }
+  /** Add a custom term (a formula under its own name), or remove one by id. */
+  | { type: 'formulaTerm'; add?: { label: string; formula: string }; remove?: string }
   /** Estimation and regime settings for every item that takes them (v2 toolbar). */
   | { type: 'params'; set: { window?: string; maxlags?: number; state?: string; asset?: string } }
   | { type: 'reset'; doc: WorkspaceDoc };
+
+export interface FormulaTerm {
+  /** The term's id in the model request: custom1, custom2…, never a catalogue series id. */
+  id: string;
+  label: string;
+  formula: string;
+}
+
+export const MAX_FORMULA_TERMS = 4;
+
+function isFormulaTerm(x: unknown): x is FormulaTerm {
+  if (!isObj(x)) return false;
+  const t = x as Record<string, unknown>;
+  return (
+    typeof t.id === 'string' && /^custom\d+$/.test(t.id) &&
+    typeof t.label === 'string' && t.label.length > 0 && t.label.length <= 60 &&
+    typeof t.formula === 'string' && t.formula.length > 0 && t.formula.length <= 400
+  );
+}
+
+function nextFormulaId(list: readonly FormulaTerm[]): string {
+  let n = 1;
+  while (list.some((t) => t.id === `custom${n}`)) n++;
+  return `custom${n}`;
+}
 
 export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): WorkspaceDoc {
   switch (a.type) {
@@ -301,6 +332,21 @@ export function workspaceReducer(doc: WorkspaceDoc, a: WorkspaceAction): Workspa
     case 'clearModel': {
       const { model: _drop, ...rest } = doc; // eslint-disable-line @typescript-eslint/no-unused-vars
       return rest;
+    }
+    case 'formulaTerm': {
+      const list = doc.formulaTerms ?? [];
+      if (a.add) {
+        const label = a.add.label.trim();
+        const formula = a.add.formula.trim();
+        if (!label || !formula || list.length >= MAX_FORMULA_TERMS || list.some((t) => t.formula === formula && t.label === label)) return doc;
+        return { ...doc, formulaTerms: [...list, { id: nextFormulaId(list), label, formula }] };
+      }
+      if (a.remove) {
+        const rest = list.filter((t) => t.id !== a.remove);
+        const { formulaTerms: _drop, ...without } = doc; // eslint-disable-line @typescript-eslint/no-unused-vars
+        return rest.length ? { ...doc, formulaTerms: rest } : without;
+      }
+      return doc;
     }
     case 'paneStretch':
       return { ...doc, layout: { ...doc.layout, paneStretch: { ...doc.layout.paneStretch, ...a.stretch } } };

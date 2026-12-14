@@ -13,11 +13,13 @@ export interface CustomSeriesActions {
   check: (expression: string, name: string) => Promise<StudyResult>;
   /** Chart the checked formula as a pane. */
   onChart: (expression: string, name: string) => void;
+  /** Fit the checked formula as a model term under its name. Absent when the model takes no more custom terms. */
+  onAddTerm?: (expression: string, name: string) => void;
 }
 
 type Check = { status: 'idle' } | { status: 'checking' } | { status: 'error'; error: string } | { status: 'ok'; result: StudyResult; expression: string; name: string };
 
-export function CustomSeries({ check, onChart, onDone }: CustomSeriesActions & { onDone: () => void }) {
+export function CustomSeries({ check, onChart, onAddTerm, onDone }: CustomSeriesActions & { onDone: () => void }) {
   const [name, setName] = useState('');
   const [expression, setExpression] = useState('');
   const [state, setState] = useState<Check>({ status: 'idle' });
@@ -72,13 +74,25 @@ export function CustomSeries({ check, onChart, onDone }: CustomSeriesActions & {
         {current && summary && !summary.empty && (
           <button
             type="button"
-            className="wb-run"
+            className="wb-ctl"
             onClick={() => {
               onChart(state.expression, state.name);
               onDone();
             }}
           >
             Chart it
+          </button>
+        )}
+        {current && summary && !summary.empty && onAddTerm && (
+          <button
+            type="button"
+            className="wb-run"
+            onClick={() => {
+              onAddTerm(state.expression, state.name);
+              onDone();
+            }}
+          >
+            Add as a term
           </button>
         )}
       </div>
@@ -91,7 +105,13 @@ export function CustomSeries({ check, onChart, onDone }: CustomSeriesActions & {
               : `${summary.count} values${summary.unit ? ` in ${summary.unit}` : ''}, ${formatDay(summary.from!)} – ${formatDay(summary.to!)}.`}
           </p>
         )}
-        {current && summary && !summary.empty && <p className="cs-note">Charted as its own pane. The model fit does not take a custom series as a term yet.</p>}
+        {current && summary && !summary.empty && (
+          <p className="cs-note">
+            {onAddTerm
+              ? 'Add it as a term to fit it in the model under its name, or chart it as its own pane.'
+              : 'Chart it as its own pane. The model already has the most custom terms it takes.'}
+          </p>
+        )}
       </div>
     </form>
   );

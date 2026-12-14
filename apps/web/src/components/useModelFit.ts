@@ -9,7 +9,7 @@ import { api, ApiError, describeError, type RunRequest } from '@/lib/api';
 import { estimationOf } from '@/lib/model';
 import { modelRequest, withOutcomeLabel, type ModelTermSpec } from '@/lib/modelFit';
 import { seriesMetadata } from '@/lib/units';
-import type { ItemRef } from '@/lib/workspace';
+import type { FormulaTerm, ItemRef } from '@/lib/workspace';
 import { currentPair } from '@/lib/workspace';
 import type { SelectedRange } from './StackedChart';
 import sample from '../../../../contracts/fixtures/study_model_fit.json';
@@ -34,6 +34,7 @@ export interface FixedModel {
   from?: string;
 }
 
+const NO_TERMS: readonly FormulaTerm[] = [];
 const iso = (sec: number) => new Date(sec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 export function useModelFit(
@@ -41,21 +42,22 @@ export function useModelFit(
   terms: readonly string[],
   selection: SelectedRange | null,
   seq: number,
-  opts: { fixed?: FixedModel | null; labelOf?: (id: string) => string; workspaceId?: string; /** The user's hypothesis, sent with the run and kept in the ledger. */ hypothesis?: () => string } = {},
+  opts: { fixed?: FixedModel | null; /** Custom formula terms, fitted after the model's own terms. */ formulaTerms?: readonly FormulaTerm[]; labelOf?: (id: string) => string; workspaceId?: string; /** The user's hypothesis, sent with the run and kept in the ledger. */ hypothesis?: () => string } = {},
 ) {
   const pair = useMemo(() => (items ? currentPair({ items: [...items] }) : { y: null, x: null }), [items]);
   const est = useMemo(() => (items ? estimationOf(items) : { window: null, lags: null }), [items]);
   const regressors = useMemo(() => [pair.x, ...terms].filter((v, i, a): v is string => !!v && v !== pair.y && a.indexOf(v) === i), [pair, terms]);
   const fixed = opts.fixed ?? null;
   const labelOf = opts.labelOf;
+  const custom = opts.formulaTerms ?? NO_TERMS;
   const labels = regressors.map((id) => labelOf?.(id) ?? id).join('|');
   const recordedSeq = useRef(0);
-  const key = JSON.stringify([items != null, fixed, pair.y, regressors, labels, est, selection?.from, selection?.to, seq]);
+  const key = JSON.stringify([items != null, fixed, pair.y, regressors, labels, custom, est, selection?.from, selection?.to, seq]);
   const [run, setRun] = useState<ModelRun>({ status: 'idle' });
   const [request, setRequest] = useState<RunRequest | null>(null);
 
   useEffect(() => {
-    if (!items || (!fixed && (!pair.y || !regressors.length))) {
+    if (!items || (!fixed && (!pair.y || (!regressors.length && !custom.length)))) {
       setRun({ status: 'idle' });
       setRequest(null);
       return;
@@ -67,11 +69,12 @@ export function useModelFit(
       ? { from: iso(selection.from), to: iso(selection.to) }
       : { from: fixed?.from ?? iso(now - 365 * 86_400), to: iso(now) };
     const window = est.window ? parseInt(est.window, 10) : undefined;
+    const customSpecs: ModelTermSpec[] = custom.map((t) => ({ id: t.id, label: t.label, formula: t.formula }));
     const req = fixed
-      ? modelRequest(fixed.y, fixed.terms, { window: fixed.window, lags: fixed.lags, range })
+      ? modelRequest(fixed.y, [...fixed.terms, ...customSpecs], { window: fixed.window, lags: fixed.lags, range })
       : modelRequest(
           pair.y!,
-          regressors.map((id) => ({ id, label: labelOf?.(id) ?? id })),
+          [...regressors.map((id) => ({ id, label: labelOf?.(id) ?? id })), ...customSpecs],
           { window: window ?? 60, lags: est.lags ?? undefined, range },
         );
     setRequest(req);

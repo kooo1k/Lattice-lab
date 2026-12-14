@@ -7,6 +7,7 @@ import type { Instrument } from '@contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { estimationLabel, LAGS, regimeLabel, REGIME_SOURCES, termColor, windowWords, WINDOWS, Y_COLOR, type Estimation, type RegimeSettings } from '@/lib/model';
 import { ASSET_CLASS_WORDS, displaySymbol } from '@/lib/variables';
+import type { FormulaTerm } from '@/lib/workspace';
 import { CustomSeries, type CustomSeriesActions } from './CustomSeries';
 import { VariablePicker } from './VariablePicker';
 
@@ -127,11 +128,14 @@ function AddTerm({
   exclude,
   onAdd,
   custom,
+  customOnly = false,
 }: {
   instruments: readonly Instrument[];
   exclude: readonly string[];
   onAdd: (inst: Instrument) => void;
   custom?: CustomSeriesActions;
+  /** A fixed model takes custom terms only: no series picker. */
+  customOnly?: boolean;
 }) {
   const { open, setOpen, ref, closeToOpener } = usePopover();
   const macroTerms = instruments.filter((i) => MACRO_CLASSES.has(i.assetClass) && !exclude.includes(i.id));
@@ -143,8 +147,8 @@ function AddTerm({
       {open && (
         <div className="wb-pop wb-pop-right" role="dialog" aria-label="Add a term">
           <div className="wb-pop-title">Add a term</div>
-          <p className="wb-pop-note">The term is charted beside the others; analyses use the first term as the driver.</p>
-          {macroTerms.length > 0 && (
+          {!customOnly && <p className="wb-pop-note">The term is charted beside the others; analyses use the first term as the driver.</p>}
+          {!customOnly && macroTerms.length > 0 && (
             <div className="wb-quick" role="group" aria-label="Rates, funding and liquidity">
               <span className="wb-quick-k">Rates, funding and liquidity</span>
               {macroTerms.map((i) => (
@@ -163,17 +167,36 @@ function AddTerm({
               ))}
             </div>
           )}
-          <VariablePicker
-            instruments={instruments}
-            exclude={exclude}
-            onPick={(i) => {
-              onAdd(i);
-              setOpen(false);
-            }}
-            onClose={closeToOpener}
-          />
+          {!customOnly && (
+            <VariablePicker
+              instruments={instruments}
+              exclude={exclude}
+              onPick={(i) => {
+                onAdd(i);
+                setOpen(false);
+              }}
+              onClose={closeToOpener}
+            />
+          )}
           {custom && <CustomSeries {...custom} onDone={() => setOpen(false)} />}
         </div>
+      )}
+    </span>
+  );
+}
+
+/** A custom term in the model line: its name, its formula on hover, and a way to remove it. */
+function FormulaChip({ term, color, onRemove }: { term: FormulaTerm; color: string; onRemove?: () => void }) {
+  return (
+    <span className="wb-term-wrap">
+      <span className="wb-term wb-term-static" title={`Custom term: ${term.label} = ${term.formula}`}>
+        <span className="sq" style={{ background: color }} aria-hidden="true" />
+        {term.label}
+      </span>
+      {onRemove && (
+        <button type="button" className="wb-term-x" aria-label={`Remove ${term.label} from the model`} title="Remove from the model" onClick={onRemove}>
+          ×
+        </button>
       )}
     </span>
   );
@@ -203,6 +226,8 @@ export function Workbench({
   fixedModel,
   share,
   custom,
+  formulaTerms = [],
+  onRemoveFormulaTerm,
 }: {
   instruments: readonly Instrument[];
   y: string | null;
@@ -230,6 +255,9 @@ export function Workbench({
   share?: ReactNode;
   /** Model settings › Add term › Custom series: check a formula with the API and chart it. */
   custom?: CustomSeriesActions;
+  /** Custom formula terms in the model, after its other terms. */
+  formulaTerms?: readonly FormulaTerm[];
+  onRemoveFormulaTerm?: (id: string) => void;
   /** A workspace's fixed model (the Weekend gap starter), fitted live: its names, read-only, and a way to fit your own. */
   fixedModel?: { y: string; terms: string[]; onLeave: () => void };
 }) {
@@ -255,6 +283,13 @@ export function Workbench({
             </span>
           </span>
         ))}
+        {formulaTerms.map((t, i) => (
+          <span key={t.id} className="wb-term-group">
+            <span className="wb-op">+</span>
+            <FormulaChip term={t} color={termColor(fixedModel.terms.length + i)} onRemove={onRemoveFormulaTerm && (() => onRemoveFormulaTerm(t.id))} />
+          </span>
+        ))}
+        {custom && <AddTerm instruments={instruments} exclude={inModel} onAdd={() => undefined} custom={custom} customOnly />}
         <button type="button" className="wb-add" onClick={fixedModel.onLeave} title="Leave this model and fit outcome ~ driver from this workspace's series">
           Fit your own model
         </button>
@@ -271,6 +306,12 @@ export function Workbench({
           <span key={t} className="wb-term-group">
             <span className="wb-op">+</span>
             <Term id={t} color={termColor(i + 1)} role="Term" instruments={instruments} exclude={inModel} onRemove={() => onRemoveTerm(t)} />
+          </span>
+        ))}
+        {formulaTerms.map((t, i) => (
+          <span key={t.id} className="wb-term-group">
+            <span className="wb-op">+</span>
+            <FormulaChip term={t} color={termColor(terms.length + 1 + i)} onRemove={onRemoveFormulaTerm && (() => onRemoveFormulaTerm(t.id))} />
           </span>
         ))}
         <AddTerm instruments={instruments} exclude={inModel} onAdd={onAddTerm} custom={custom} />

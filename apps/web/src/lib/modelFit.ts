@@ -187,6 +187,8 @@ export function modelCsv(p: ModelPayload): string {
 
 export type ModelTermSpec =
   | { id: string; label?: string; source?: string }
+  /** A custom term: the API computes the formula and fits it under the label. */
+  | { id: string; label: string; formula: string }
   | { id: string; label?: string; role: 'interaction'; inputs: string[] }
   | { id: string; label?: string; role: 'regime'; state: 'calm' | 'normal' | 'stressed' };
 

@@ -33,7 +33,7 @@ import { buildRegistry, defaultParams, describePayload, splitResults, type Regis
 import { formatDay, lastDays, secToIso } from '@/lib/time';
 import type { CategoryFilter } from '@/lib/catalogue';
 import { watchField } from '@/lib/sidebar';
-import { currentPair, DEFAULT_ITEMS, refFromDef, seriesKey, studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
+import { currentPair, DEFAULT_ITEMS, MAX_FORMULA_TERMS, refFromDef, seriesKey, studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
 import { AnalysisCatalogue } from './AnalysisCatalogue';
 import { AppShell } from './AppShell';
 import { useWorkspaceList } from './WorkspaceSwitcher';
@@ -344,7 +344,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const [sentHypothesis, setSentHypothesis] = useState('');
   const hypothesisNow = useCallback(() => hypRef.current, []);
   // Live fits by default; the example model from contracts/fixtures only when the API cannot be reached.
-  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: fixedModel, labelOf, workspaceId, hypothesis: hypothesisNow });
+  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: fixedModel, formulaTerms: doc?.formulaTerms, labelOf, workspaceId, hypothesis: hypothesisNow });
   const offline = fit.run.status === 'error' && fit.run.offline;
   const yLabel = preset ? (fixedModel?.yLabel ?? WEEKEND_MODEL.yLabel) : fit.y ? labelOf(fit.y) : '';
   const modelResult = useMemo(
@@ -620,6 +620,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
           });
         }}
         onRemoveTerm={(id) => dispatch({ type: 'term', remove: id })}
+        formulaTerms={doc.formulaTerms}
+        onRemoveFormulaTerm={(id) => dispatch({ type: 'formulaTerm', remove: id })}
         onParams={(set) => dispatch({ type: 'params', set })}
         onShade={(on) => {
           const def = r.byId.get('regime_shading');
@@ -640,6 +642,10 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
                   return api.runStudy({ studyId: 'formula_series', params: ref.params, range: itemRange(ref, doc.selection), workspaceId, record: false });
                 },
                 onChart: (expression, name) => dispatch({ type: 'add', ref: refFromDef(r.byId.get('formula_series')!, { expression, name }) }),
+                onAddTerm:
+                  (doc.formulaTerms?.length ?? 0) < MAX_FORMULA_TERMS
+                    ? (expression, name) => dispatch({ type: 'formulaTerm', add: { label: name, formula: expression } })
+                    : undefined,
               }
             : undefined
         }
@@ -722,6 +728,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
         <ModelWorkspace
           title={preset ? `${workspaceName} · ${assetSymbol ?? '…'}` : `${workspaceName} · ${fit.y ? labelOf(fit.y) : 'no outcome yet'}`}
           outcome={yLabel || 'the outcome'}
+          customTerms={doc.formulaTerms}
           outcomeNote={preset ? mondayOpenNote(gapRun && gapRun !== 'error' && gapRun !== 'loading' ? gapRun : null) : null}
           asOf={asOfOf(modelResult)}
           asset={
