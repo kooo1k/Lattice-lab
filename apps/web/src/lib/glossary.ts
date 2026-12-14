@@ -248,6 +248,42 @@ export const GLOSSARY = {
     why: 'A factor that explains no more than shuffled data is noise, however large it looks.',
     match: /\bparallel analysis\b/i,
   },
+  eventStudy: {
+    term: 'Event study',
+    what: 'Lines up the price around every release of one kind and averages the moves, measured against how the price moved in the days before.',
+    why: 'One release can move a price by chance; the same move after many releases of one kind is harder to dismiss.',
+    match: /\bevent study\b/i,
+  },
+  abnormalReturn: {
+    term: 'Abnormal move',
+    what: 'The move in a period after a release minus the average move over the baseline days before it.',
+    why: 'It separates what the release added from the drift the price already had.',
+    match: /\babnormal (?:move|return)s?\b/i,
+  },
+  stationary: {
+    term: 'Stationary',
+    what: 'A series whose average and spread stay the same over time, so it keeps returning to a level.',
+    why: 'Regressions assume it; two series that each wander can look linked when they are not.',
+    match: /\bstationar(?:y|ity)\b/i,
+  },
+  realizedVol: {
+    term: 'Realized volatility',
+    what: 'How much the price actually moved: the standard deviation of its daily log returns over a window.',
+    why: 'It is the measured size of a typical day, the base for judging any move or risk figure.',
+    match: /\brealized volatility\b/i,
+  },
+  garch: {
+    term: 'GARCH and GJR',
+    what: 'Models where today’s variance depends on yesterday’s shock and yesterday’s variance; GJR lets falls count more than rises.',
+    why: 'Calm and turbulent spells cluster, so the next days’ volatility can be forecast from the recent past.',
+    match: /\bGARCH\b|\bGJR\b/,
+  },
+  persistence: {
+    term: 'Persistence',
+    what: 'How much of today’s variance carries into tomorrow (α + β, plus γ/2 in GJR); near 1 means shocks fade slowly.',
+    why: 'It says how long a volatile spell is expected to last.',
+    match: /\bpersistence\b/i,
+  },
 } satisfies Record<string, GlossaryEntry>;
 
 export type GlossaryKey = keyof typeof GLOSSARY;

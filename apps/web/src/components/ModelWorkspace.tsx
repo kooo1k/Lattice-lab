@@ -30,6 +30,7 @@ import type { RegimeFit } from './Companions';
 
 import { CorrHeatmap } from './CorrHeatmap';
 import { Term, Terms } from './Term';
+import { ReleaseStudy } from './MacroStudies';
 import { EventToggles, useEventToggles, useMacroEvents } from './EventMarkers';
 /** The API's evidence note: how far the result is from changing its answer. */
 export interface EvidenceNote {
@@ -224,6 +225,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                   <Panes p={p} u={u} linked title={`${p.spec.y} over time`} compact breakAt={brk} fullRange={fullRange} regimeStates={macro.regimes} separateOutcome onPick={setPicked} events={events} eventsOn={evOn} />
                 </section>
               </div>
+              {typeof result.params.y === 'string' && <ReleaseStudy asset={result.params.y} name={macro.yName} workspaceId={props.workspaceId} />}
             </>
           ) : (
           <>

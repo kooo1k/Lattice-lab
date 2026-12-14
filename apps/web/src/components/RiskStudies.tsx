@@ -16,13 +16,13 @@ import { verdictPill } from './ModelPage';
 import { useReportProvenance } from './ProvenanceProvider';
 import { Term } from './Term';
 
-type Load = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
+export type Load = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
 
 const pct = (v: number | null | undefined, d = 1) => (v == null ? '—' : `${v.toFixed(d)}%`);
 const sgn = (v: number | null | undefined, d = 1) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%`);
 
 /** Runs one study for the page (not recorded in the ledger), over the 730 days ending today (snapshot-aligned). */
-function useStudy(studyId: string, params: Record<string, unknown> | null): Load {
+export function useStudy(studyId: string, params: Record<string, unknown> | null, days = 730, workspaceId = 'weekend'): Load {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const key = JSON.stringify(params);
   useEffect(() => {
@@ -32,17 +32,17 @@ function useStudy(studyId: string, params: Record<string, unknown> | null): Load
     const today = new Date();
     const end = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
     api
-      .runStudy({ studyId, params, range: rangeEnding(end, 730), workspaceId: 'weekend', record: false })
+      .runStudy({ studyId, params, range: rangeEnding(end, days), workspaceId, record: false })
       .then((result) => live && setLoad({ status: 'ok', result }))
       .catch((e: unknown) => live && setLoad({ status: 'error', error: describeError(e) }));
     return () => {
       live = false;
     };
-  }, [studyId, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [studyId, key, days, workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps
   return load;
 }
 
-function Pending({ load, what }: { load: Load; what: string }) {
+export function Pending({ load, what }: { load: Load; what: string }) {
   if (load.status === 'loading') return <p className="dim bt-pad">Computing {what}…</p>;
   if (load.status === 'error')
     return (
