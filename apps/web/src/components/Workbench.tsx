@@ -7,6 +7,7 @@ import type { Instrument } from '@contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { estimationLabel, LAGS, regimeLabel, REGIME_SOURCES, termColor, windowWords, WINDOWS, Y_COLOR, type Estimation, type RegimeSettings } from '@/lib/model';
 import { ASSET_CLASS_WORDS, displaySymbol } from '@/lib/variables';
+import { CustomSeries, type CustomSeriesActions } from './CustomSeries';
 import { VariablePicker } from './VariablePicker';
 
 function usePopover() {
@@ -121,7 +122,17 @@ function Term({
 /** Macro series offered as one-click terms (any the API lists in these classes, the funding series included). */
 const MACRO_CLASSES = new Set(['rate', 'liquidity', 'fx']);
 
-function AddTerm({ instruments, exclude, onAdd }: { instruments: readonly Instrument[]; exclude: readonly string[]; onAdd: (inst: Instrument) => void }) {
+function AddTerm({
+  instruments,
+  exclude,
+  onAdd,
+  custom,
+}: {
+  instruments: readonly Instrument[];
+  exclude: readonly string[];
+  onAdd: (inst: Instrument) => void;
+  custom?: CustomSeriesActions;
+}) {
   const { open, setOpen, ref, closeToOpener } = usePopover();
   const macroTerms = instruments.filter((i) => MACRO_CLASSES.has(i.assetClass) && !exclude.includes(i.id));
   return (
@@ -161,6 +172,7 @@ function AddTerm({ instruments, exclude, onAdd }: { instruments: readonly Instru
             }}
             onClose={closeToOpener}
           />
+          {custom && <CustomSeries {...custom} onDone={() => setOpen(false)} />}
         </div>
       )}
     </span>
@@ -190,6 +202,7 @@ export function Workbench({
   onRun,
   fixedModel,
   share,
+  custom,
 }: {
   instruments: readonly Instrument[];
   y: string | null;
@@ -215,6 +228,8 @@ export function Workbench({
   onRun: () => void;
   /** "Share as Blink" for the current model. */
   share?: ReactNode;
+  /** Model settings › Add term › Custom series: check a formula with the API and chart it. */
+  custom?: CustomSeriesActions;
   /** A workspace's fixed model (the Weekend gap starter), fitted live: its names, read-only, and a way to fit your own. */
   fixedModel?: { y: string; terms: string[]; onLeave: () => void };
 }) {
@@ -258,7 +273,7 @@ export function Workbench({
             <Term id={t} color={termColor(i + 1)} role="Term" instruments={instruments} exclude={inModel} onRemove={() => onRemoveTerm(t)} />
           </span>
         ))}
-        <AddTerm instruments={instruments} exclude={inModel} onAdd={onAddTerm} />
+        <AddTerm instruments={instruments} exclude={inModel} onAdd={onAddTerm} custom={custom} />
       </div>
       )}
 

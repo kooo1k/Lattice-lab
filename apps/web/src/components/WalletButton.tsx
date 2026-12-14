@@ -4,7 +4,6 @@
 import { WalletReadyState } from '@solana/wallet-adapter-base';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { shortAddress } from '@/lib/siws';
 import { useAuth } from './WalletContext';
 
@@ -147,7 +146,6 @@ export function WalletButton() {
               </button>
             </>
           )}
-          <Link href="/portfolio" className="wallet-item" role="menuitem" onClick={() => setOpen(false)}>View portfolio</Link>
           <div aria-live="polite" className="wallet-error">
             {error ?? (signIn.status === 'error' ? signIn.message : '')}
           </div>

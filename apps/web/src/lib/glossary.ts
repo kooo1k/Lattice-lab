@@ -14,36 +14,6 @@ export interface GlossaryEntry {
 }
 
 export const GLOSSARY = {
-  customSeries: {
-    term: 'Custom series',
-    what: 'A sequence of values made by applying a formula to existing series.',
-    why: 'Use it to test an input such as a spread or a trailing average in the model.',
-  },
-  formulaLag: {
-    term: 'Lag',
-    what: 'The value from a specified number of observed rows earlier.',
-    why: 'A positive lag only uses earlier observations.',
-  },
-  edgeChange: {
-    term: 'Link change',
-    what: 'A test of how much a beta or correlation differs between two adjacent windows.',
-    why: 'The interval shows how precisely the change in the link can be measured.',
-  },
-  portfolioStress: {
-    term: 'Portfolio stress replay',
-    what: 'A replay of current holdings through past periods of market stress.',
-    why: 'It shows how the part of the portfolio with price history responded to those historical moves.',
-  },
-  lossPercentile: {
-    term: '95th-percentile loss',
-    what: 'A loss at or below which 95% of observed daily losses fell.',
-    why: 'It shows how large losses were near the severe end of the replay.',
-  },
-  lossContribution: {
-    term: 'Loss contribution',
-    what: 'The part of the covered portfolio’s loss attributable to a holding.',
-    why: 'It helps identify the positions that drove the loss.',
-  },
   beta: {
     term: 'β (beta)',
     what: 'How much the outcome moves, on average, for a one-unit move in the driver.',
@@ -313,6 +283,26 @@ export const GLOSSARY = {
     what: 'How much of today’s variance carries into tomorrow (α + β, plus γ/2 in GJR); near 1 means shocks fade slowly.',
     why: 'It says how long a volatile spell is expected to last.',
     match: /\bpersistence\b/i,
+  },
+  linkChange: {
+    term: 'Link change',
+    what: 'The link (β or correlation) estimated in the latest window and in the window just before it, and the difference between the two with its 95% interval and p.',
+    why: 'A link that held last quarter can fade or flip; a result tested once says nothing about whether it still holds.',
+  },
+  linkStatus: {
+    term: 'Link status',
+    what: 'Unchanged when the two windows do not differ (p above 0.05); otherwise new, stronger, weaker, or held before but not now (no longer significant, or the sign flipped).',
+    why: 'It names how the link moved, not only whether it moved.',
+  },
+  portfolioStress: {
+    term: 'Wallet stress replay',
+    what: 'The wallet’s current holdings, valued at today’s prices, carried through the market’s worst past spells (by the reference asset’s falls), with the loss in each and the holdings that caused most of it.',
+    why: 'It shows what the same positions would have lost in a crash the data has already seen; it is a replay, not a forecast.',
+  },
+  pricedCoverage: {
+    term: 'Priced coverage',
+    what: 'The share of the wallet’s priced value that the replay could follow with a price history; holdings without one are listed as left out.',
+    why: 'A replay of 60% of a wallet says nothing about the other 40%.',
   },
 } satisfies Record<string, GlossaryEntry>;
 

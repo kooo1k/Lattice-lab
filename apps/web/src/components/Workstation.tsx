@@ -15,7 +15,6 @@ import { mondayOpenNote } from '@/lib/weekendDiag';
 import { SAMPLE_MODEL, useModelFit } from './useModelFit';
 import { WeekendVerdict } from './WeekendVerdict';
 import { ModelWorkspace } from './ModelWorkspace';
-import { CustomSeries } from './CustomSeries';
 import { useRegimeFits } from './useRegimeFits';
 import { BlinkShareButton } from './BlinkShare';
 import { pairClaim, weekendClaim } from '@/lib/blink';
@@ -250,6 +249,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const nameOf = useCallback(
     (i: ItemRef) => {
       if (i.source === 'series') return `${symbol(i.instrumentId)} ${i.field}`;
+      // A custom series goes by the name it was given.
+      if (i.studyId === 'formula_series' && typeof i.params.name === 'string' && i.params.name) return i.params.name;
       // Not in the catalogue: the result's own title reads better than a name made from the id.
       if (!reg?.byId.has(i.studyId)) {
         const run = runs[i.key];
@@ -343,9 +344,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const [sentHypothesis, setSentHypothesis] = useState('');
   const hypothesisNow = useCallback(() => hypRef.current, []);
   // Live fits by default; the example model from contracts/fixtures only when the API cannot be reached.
-  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, {
-    fixed: fixedModel, customTerms: doc?.customTerms, labelOf, workspaceId, hypothesis: hypothesisNow,
-  });
+  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: fixedModel, labelOf, workspaceId, hypothesis: hypothesisNow });
   const offline = fit.run.status === 'error' && fit.run.offline;
   const yLabel = preset ? (fixedModel?.yLabel ?? WEEKEND_MODEL.yLabel) : fit.y ? labelOf(fit.y) : '';
   const modelResult = useMemo(
@@ -633,6 +632,17 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
         fixedModel={
           preset ? { y: WEEKEND_MODEL.yLabel, terms: WEEKEND_MODEL.terms.map((t) => t.label ?? t.id), onLeave: () => dispatch({ type: 'clearModel' }) } : undefined
         }
+        custom={
+          r.byId.has('formula_series')
+            ? {
+                check: (expression, name) => {
+                  const ref = refFromDef(r.byId.get('formula_series')!, { expression, name });
+                  return api.runStudy({ studyId: 'formula_series', params: ref.params, range: itemRange(ref, doc.selection), workspaceId, record: false });
+                },
+                onChart: (expression, name) => dispatch({ type: 'add', ref: refFromDef(r.byId.get('formula_series')!, { expression, name }) }),
+              }
+            : undefined
+        }
         ranIn={ranIn}
         onRun={() => {
           runModel();
@@ -763,9 +773,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
               </label>
             )
           }
-          settings={<>{bench}<CustomSeries request={fit.request} terms={doc.customTerms ?? []} workspaceId={workspaceId}
-            onAdd={(term) => dispatch({ type: 'customTerm', add: term })}
-            onRemove={(id) => dispatch({ type: 'removeCustomTerm', id })} /></>}
+          settings={bench}
           python={modelResult?.pythonSnippet}
           actions={
             <>
@@ -805,8 +813,6 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
           instrumentName={labelOf}
           onCharts={() => setCenterView('charts')}
           macro={macroView}
-          weekendSeries={fixedModel ? [{ id: fixedModel.y, label: fixedModel.yLabel }, ...fixedModel.terms.flatMap((term) =>
-            'source' in term && term.source ? [{ id: term.source, label: term.label ?? term.id }] : [])] : undefined}
           state={
             fit.run.status === 'idle' ? (
               <State kind="empty" title="Pick an outcome and a driver to fit a model">

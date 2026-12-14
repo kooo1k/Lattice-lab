@@ -185,15 +185,8 @@ export function modelCsv(p: ModelPayload): string {
   return [head, ...rows].map((r) => r.join(',')).join('\n');
 }
 
-export interface CustomTerm {
-  id: string;
-  label: string;
-  formula: string;
-}
-
 export type ModelTermSpec =
   | { id: string; label?: string; source?: string }
-  | CustomTerm
   | { id: string; label?: string; role: 'interaction'; inputs: string[] }
   | { id: string; label?: string; role: 'regime'; state: 'calm' | 'normal' | 'stressed' };
 

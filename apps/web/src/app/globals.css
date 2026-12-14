@@ -1476,29 +1476,6 @@ body { background: var(--background); color: var(--text); }
 .mw-pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .mw-pop-head h2 { font-size: 14px; font-weight: 600; margin: 0; }
 
-.custom-series { display: grid; gap: 8px; padding: 12px 4px 4px; border-top: 1px solid var(--border); }
-.custom-series h3, .ledger-edge h3, .portfolio-note { margin: 0; }
-.custom-series form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.custom-series label, .portfolio-address label { display: grid; gap: 4px; font-size: 13px; }
-.custom-series input, .portfolio-address input { min-width: 0; height: 34px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text); }
-.custom-series input[name=expression], .portfolio-address input { font: 13px var(--monofont); }
-.custom-series input:focus-visible, .portfolio-address input:focus-visible { outline: 2px solid var(--accent); }
-.custom-series p { margin: 0; }
-.custom-actions, .portfolio-address { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
-.custom-terms { list-style: none; padding: 0; margin: 0; }
-.custom-terms li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 5px 0; }
-.custom-terms code { overflow-wrap: anywhere; color: var(--muted); }
-.custom-error { color: var(--negative); }
-.ledger-edge { border-top: 1px solid var(--border); margin-top: 12px; padding-bottom: 4px; }
-.ledger-edge .mw-card-head { padding-inline: 0; }
-.ledger-edge .mw-kv { max-width: 660px; }
-.portfolio-address label { width: min(420px, 77vw); }
-.portfolio-grid { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr); align-items: start; gap: 16px; }
-.portfolio-table { width: calc(100% - 32px); margin: 0 16px 12px; }
-.portfolio-note { padding: 8px 16px; }
-.portfolio-note summary { cursor: pointer; }
-@media (max-width: 900px) { .portfolio-grid { grid-template-columns: minmax(0, 1fr); } }
-
 /* Title block on an 8px rhythm: 16 toolbar→title, 4 title→formula, 16 formula→hypothesis. */
 .mw-h1 { margin: 16px 0 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mw-formula-line { margin: 4px 0 0; display: flex; align-items: baseline; flex-wrap: wrap; row-gap: 4px; color: var(--muted); font: 13px/20px var(--sans); }
@@ -2002,3 +1979,27 @@ input[type="date"]:focus, input[type="date"]:focus-within { outline: 2px solid v
 .ph-title { width: 30%; margin-bottom: 14px; }
 .ph-chart { height: 220px; }
 .lp-sec + .lp-strip { margin-top: 40px; }
+/* Model settings › Add term › Custom series */
+.cs { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.cs-field { display: grid; gap: 4px; font-size: 11.5px; color: var(--muted); }
+.cs-field input { height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 12.5px; min-width: 0; }
+.cs-field input.mono { font-family: var(--mono); font-size: 12px; }
+.cs-help { margin: 0; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.cs-actions { display: flex; gap: 8px; }
+.cs-actions .wb-ctl, .cs-actions .wb-run { height: 28px; padding: 0 12px; }
+.cs-status p { margin: 0; font-size: 12px; line-height: 1.45; }
+.cs-error { color: var(--red); }
+.cs-ok { color: var(--text); }
+.cs-note { color: var(--muted); margin-top: 4px !important; }
+/* Ledger › opened run › Has the link changed? */
+.lc { display: grid; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.lc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.lc-table { max-width: 720px; }
+.lc-table th { font-weight: 500; white-space: nowrap; }
+.lc-table td.n { white-space: nowrap; }
+.lc-diff th, .lc-diff td { border-top: 1px solid var(--border); }
+.lc-ph { max-width: 420px; }
+/* On-chain › Pools › wallet stress replay */
+.ws-card { grid-column: 1 / -1; }
+.ws-table-wrap { overflow-x: auto; position: relative; }
+.ws-table td.down { color: var(--red); }

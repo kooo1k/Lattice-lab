@@ -12,9 +12,9 @@ import { ALPHA, DERIVED_NAMES, fmtQ, pipeline, plainHypothesis, type Stage } fro
 import { ParamSummary } from './ParamSummary';
 import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
+import { LinkChange } from './LinkChange';
 import { ReproKeyRun } from './ReproKey';
 import { State } from './State';
-import { EdgeChange } from './EdgeChange';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
 import { Term } from './Term';
@@ -190,7 +190,9 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                               </div>
                               <Tracker stages={stages} />
                               <ReproKeyRun run={r} />
-                              <EdgeChange run={r} nameOf={nameOf} />
+                              {typeof r.params.x === 'string' && typeof r.params.y === 'string' && r.params.x !== r.params.y && (
+                                <LinkChange studyId={r.studyId} x={r.params.x} y={r.params.y} nameOf={nameOf} workspaceId={ws} />
+                              )}
                               {rowExtra?.(r)}
                             </td>
                           </tr>

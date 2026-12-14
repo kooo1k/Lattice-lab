@@ -1,93 +1,98 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
-import { api, describeError, type RunRequest } from '@/lib/api';
-import type { CustomTerm } from '@/lib/modelFit';
-import { plainError } from '@/lib/provenance';
-import { Term } from './Term';
+// "Custom series" in Model settings › Add term: a name and a formula, checked by the API's formula_series study over the
+// workspace's range. The answer is worded here (lib/formula); the API parses and computes. A checked series can be
+// charted as its own pane.
+import type { StudyResult } from '@contracts';
+import { useState } from 'react';
+import { formulaError, formulaSummary } from '@/lib/formula';
+import { formatDay } from '@/lib/time';
 
-export function CustomSeries({ request, terms, workspaceId, onAdd, onRemove }: {
-  request: RunRequest | null;
-  terms: readonly CustomTerm[];
-  workspaceId: string;
-  onAdd: (term: CustomTerm) => void;
-  onRemove: (id: string) => void;
-}) {
-  const [label, setLabel] = useState('');
+export interface CustomSeriesActions {
+  /** Run the formula through the API over the workspace's range (not recorded in the ledger). */
+  check: (expression: string, name: string) => Promise<StudyResult>;
+  /** Chart the checked formula as a pane. */
+  onChart: (expression: string, name: string) => void;
+}
+
+type Check = { status: 'idle' } | { status: 'checking' } | { status: 'error'; error: string } | { status: 'ok'; result: StudyResult; expression: string; name: string };
+
+export function CustomSeries({ check, onChart, onDone }: CustomSeriesActions & { onDone: () => void }) {
+  const [name, setName] = useState('');
   const [expression, setExpression] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [preview, setPreview] = useState<{ term: CustomTerm; count: number; unit: string; request: RunRequest } | null>(null);
-
-  async function check(event: FormEvent) {
-    event.preventDefault();
-    if (!request || !expression.trim()) return;
-    setBusy(true);
-    setError('');
-    setPreview(null);
-    try {
-      const term = { id: `custom_${crypto.randomUUID()}`, label: label.trim() || 'Custom series', formula: expression.trim() };
-      if (terms.some((item) => item.formula === term.formula)) throw new Error('This formula is already in the model.');
-      const result = await api.runStudy({ studyId: 'formula_series', range: request.range, workspaceId,
-        params: { expression: term.formula, name: term.label } });
-      if (result.payload.kind !== 'pane' || !result.payload.lines[0]?.points.length) {
-        throw new Error(result.refusal?.reason ?? 'The formula did not produce any values in this sample.');
-      }
-      setPreview({ term, count: result.payload.lines[0].points.length, unit: String(result.params.unit), request });
-    } catch (err) {
-      setError(plainError(describeError(err)));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function add() {
-    if (!preview || preview.request !== request || !request) return;
-    setBusy(true);
-    setError('');
-    try {
-      const modelTerms = JSON.parse(String(request.params.terms));
-      const result = await api.runStudy({ ...request, workspaceId, params: {
-        ...request.params, terms: JSON.stringify([...modelTerms, preview.term]),
-      } });
-      if (result.payload.kind !== 'model') throw new Error(result.refusal?.reason ?? 'The model could not use this formula.');
-      onAdd(preview.term);
-      setPreview(null);
-      setLabel('');
-      setExpression('');
-    } catch (err) {
-      setError(plainError(describeError(err)));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const [state, setState] = useState<Check>({ status: 'idle' });
+  const label = name.trim() || 'Custom series';
+  const run = () => {
+    const expr = expression.trim();
+    if (!expr) return;
+    setState({ status: 'checking' });
+    check(expr, label)
+      .then((result) => setState({ status: 'ok', result, expression: expr, name: label }))
+      .catch((e: unknown) => setState({ status: 'error', error: formulaError(e) }));
+  };
+  const summary = state.status === 'ok' ? formulaSummary(state.result) : null;
+  // A check is stale once the formula or the name changes.
+  const current = state.status === 'ok' && state.expression === expression.trim() && state.name === label;
 
   return (
-    <section className="custom-series" aria-label="Custom series">
-      <h3><Term k="customSeries">Custom series</Term></h3>
-      {!!terms.length && <ul className="custom-terms">
-        {terms.map((term) => <li key={term.id}>
-          <span><b>{term.label}</b> <code>{term.formula}</code></span>
-          <button type="button" className="wb-link" onClick={() => onRemove(term.id)} aria-label={`Remove ${term.label}`}>Remove</button>
-        </li>)}
-      </ul>}
-      <form onSubmit={check}>
-        <label>Series name <input name="seriesName" value={label} placeholder="Lagged SOL spread" maxLength={120}
-          onChange={(e) => { setLabel(e.target.value); setPreview(null); }} disabled={busy} /></label>
-        <label>Formula <input name="expression" value={expression} placeholder="btc_ret - 0.5 * lag(sol_ret, 1)"
-          aria-describedby="formula-help" autoComplete="off" spellCheck={false} maxLength={1024}
-          onChange={(e) => { setExpression(e.target.value); setPreview(null); setError(''); }} disabled={busy} /></label>
-        <p id="formula-help" className="dim small">Use series IDs, arithmetic, <Term k="formulaLag">lags</Term> and trailing windows such as <code>rolling_mean(sol_ret, 7)</code>.</p>
-        <div className="custom-actions">
-          <button type="submit" className="quiet-button" disabled={busy || !request || !expression.trim() || terms.length >= 8}>Check formula</button>
-          {preview && preview.request === request && <>
-            <span role="status" className="dim small">{preview.count} values · {preview.unit === '1' ? 'unitless' : preview.unit}</span>
-            <button type="button" className="btn-primary" onClick={() => void add()} disabled={busy}>Add regressor</button>
-          </>}
-          {busy && <span role="status" className="dim small">Checking…</span>}
-        </div>
-      </form>
-      {error && <p role="alert" className="custom-error">{error}</p>}
-    </section>
+    <form
+      className="cs"
+      aria-label="Custom series"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run();
+      }}
+    >
+      <div className="wb-quick-k">Custom series</div>
+      <label className="cs-field">
+        <span>Name</span>
+        <input name="customName" value={name} onChange={(e) => setName(e.target.value)} placeholder="Custom series" maxLength={60} autoComplete="off" />
+      </label>
+      <label className="cs-field">
+        <span>Formula</span>
+        <input
+          name="customFormula"
+          className="mono"
+          value={expression}
+          onChange={(e) => setExpression(e.target.value)}
+          placeholder="btc_ret - 0.5 * lag(sol_ret, 1)"
+          spellCheck={false}
+          autoComplete="off"
+          aria-describedby="cs-help"
+        />
+      </label>
+      <p id="cs-help" className="cs-help">
+        Series names from the search; _ret for daily returns, _change for daily changes. + - * /, brackets, lag(x, n), rolling_mean, rolling_sum,
+        rolling_std, rolling_min, rolling_max (x, n).
+      </p>
+      <div className="cs-actions">
+        <button type="submit" className="wb-ctl" disabled={!expression.trim() || state.status === 'checking'}>
+          {state.status === 'checking' ? 'Checking…' : 'Check'}
+        </button>
+        {current && summary && !summary.empty && (
+          <button
+            type="button"
+            className="wb-run"
+            onClick={() => {
+              onChart(state.expression, state.name);
+              onDone();
+            }}
+          >
+            Chart it
+          </button>
+        )}
+      </div>
+      <div role="status" className="cs-status">
+        {state.status === 'error' && <p className="cs-error">{state.error}</p>}
+        {state.status === 'ok' && summary && (
+          <p className={summary.empty ? 'cs-error' : 'cs-ok'}>
+            {summary.empty
+              ? summary.empty
+              : `${summary.count} values${summary.unit ? ` in ${summary.unit}` : ''}, ${formatDay(summary.from!)} – ${formatDay(summary.to!)}.`}
+          </p>
+        )}
+        {current && summary && !summary.empty && <p className="cs-note">Charted as its own pane. The model fit does not take a custom series as a term yet.</p>}
+      </div>
+    </form>
   );
 }
