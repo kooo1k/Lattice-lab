@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { api, type MacroEvent } from '@/lib/api';
 import { fmtNum, fmtP, verdictInfo } from '@/lib/format';
 import { ALPHA, fmtQ } from '@/lib/ledger';
-import { diagnostic, signed, termLabel } from '@/lib/modelFit';
+import { coefDigits, diagnostic, signed, termLabel } from '@/lib/modelFit';
 import { SOURCE_LABEL } from '@/lib/provenance';
 import { formatClock, formatDay } from '@/lib/time';
 import { seriesMetadata } from '@/lib/units';
@@ -65,7 +65,7 @@ export function MacroAnswerCard({ result, p, unitWord }: { result: StudyResult; 
         <ul className="mw-ans-lines">
           {rows.map(({ c, name, q }) => (
             <li key={c.term}>
-              {name}: {c.estimate >= 0 ? 'positive' : 'negative'}, {strength(q, c.p)} · β {signed(c.estimate, 2)} {ci(c.ciLow, c.ciHigh)}
+              {name}: {c.estimate >= 0 ? 'positive' : 'negative'}, {strength(q, c.p)} · β {signed(c.estimate, coefDigits(c.ciLow, c.ciHigh))} {ci(c.ciLow, c.ciHigh, coefDigits(c.ciLow, c.ciHigh))}
               {q != null && <> · q {fmtQ(q)}</>}
             </li>
           ))}
@@ -93,9 +93,9 @@ export function MacroAnswerCard({ result, p, unitWord }: { result: StudyResult; 
                 <tr key={c.term}>
                   <th title={c.label}>{name}</th>
                   <td className="n mono" title={unit ?? undefined}>
-                    {signed(c.estimate, 2)}
+                    {signed(c.estimate, coefDigits(c.ciLow, c.ciHigh))}
                   </td>
-                  <td className="n mono">{ci(c.ciLow, c.ciHigh)}</td>
+                  <td className="n mono">{ci(c.ciLow, c.ciHigh, coefDigits(c.ciLow, c.ciHigh))}</td>
                   <td className="n mono">{fmtP(c.p)}</td>
                   <td className="n mono">{q != null ? fmtQ(q) : '—'}</td>
                 </tr>
@@ -198,11 +198,11 @@ export function CoefficientPlot({ result, p }: { result: StudyResult; p: ModelPa
             <div className="mw-coef-name">
               <span title={c.label}>{name}</span>
               <span className="dim">
-                β {signed(c.estimate, 2)} {ci(c.ciLow, c.ciHigh)}
+                β {signed(c.estimate, coefDigits(c.ciLow, c.ciHigh))} {ci(c.ciLow, c.ciHigh, coefDigits(c.ciLow, c.ciHigh))}
                 {unit ? ` · ${unit}` : ''}
               </span>
             </div>
-            <svg viewBox={`0 0 ${W} 34`} preserveAspectRatio="none" width="100%" height="34" role="img" aria-label={`${name}: β ${signed(c.estimate, 2)}, 95% interval ${ci(c.ciLow, c.ciHigh)}`}>
+            <svg viewBox={`0 0 ${W} 34`} preserveAspectRatio="none" width="100%" height="34" role="img" aria-label={`${name}: β ${signed(c.estimate, coefDigits(c.ciLow, c.ciHigh))}, 95% interval ${ci(c.ciLow, c.ciHigh, coefDigits(c.ciLow, c.ciHigh))}`}>
               <line x1={sx(0)} x2={sx(0)} y1={2} y2={32} className="mf-zero" />
               <line x1={sx(c.ciLow)} x2={sx(c.ciHigh)} y1={17} y2={17} className={sig ? 'mw-coef-ci sig' : 'mw-coef-ci'} />
               <line x1={sx(c.ciLow)} x2={sx(c.ciLow)} y1={12} y2={22} className={sig ? 'mw-coef-ci sig' : 'mw-coef-ci'} />
@@ -210,9 +210,9 @@ export function CoefficientPlot({ result, p }: { result: StudyResult; p: ModelPa
               <circle cx={sx(c.estimate)} cy={17} r={4.5} className={sig ? 'mw-coef-dot sig' : 'mw-coef-dot'} />
             </svg>
             <div className="mw-coef-axis dim" aria-hidden="true">
-              <span>{signed(-ext, 2)}</span>
+              <span>{signed(-ext, coefDigits(ext))}</span>
               <span>0</span>
-              <span>{signed(ext, 2)}</span>
+              <span>{signed(ext, coefDigits(ext))}</span>
             </div>
           </div>
         );

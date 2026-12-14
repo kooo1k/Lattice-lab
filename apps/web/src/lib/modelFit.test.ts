@@ -125,3 +125,16 @@ describe('model fit', () => {
     expect(inputPanes(p, { y: 'raw', x: units.x }, 'Y').flatMap((g) => g.series.map((s) => s.key))).toEqual(['a', 'c', 'b']);
   });
 });
+
+describe('coefficient decimals', () => {
+  it('keeps 2 for ordinary sizes and adds decimals for fine-scale coefficients', async () => {
+    const { coefDigits } = await import('./modelFit');
+    expect(coefDigits(-0.11, 0.03)).toBe(2);
+    expect(coefDigits(-1.14, 0.58)).toBe(2);
+    expect(coefDigits(1.46e-5, 7.9e-4)).toBe(5);
+    expect(coefDigits(-1.55e-6, -3.3e-7)).toBe(7);
+    expect(coefDigits(1.31)).toBe(2);
+    expect(coefDigits(0.0009)).toBe(5);
+    expect(coefDigits(null, null)).toBe(2);
+  });
+});

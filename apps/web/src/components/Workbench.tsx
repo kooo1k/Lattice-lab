@@ -6,7 +6,7 @@ import { DYNAMICS, type DynamicsId } from '@/lib/riskStudies';
 import type { Instrument } from '@contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { estimationLabel, LAGS, regimeLabel, REGIME_SOURCES, termColor, windowWords, WINDOWS, Y_COLOR, type Estimation, type RegimeSettings } from '@/lib/model';
-import { displaySymbol } from '@/lib/variables';
+import { ASSET_CLASS_WORDS, displaySymbol } from '@/lib/variables';
 import { VariablePicker } from './VariablePicker';
 
 function usePopover() {
@@ -108,8 +108,12 @@ function Term({
   );
 }
 
+/** Macro series offered as one-click terms (any the API lists in these classes, the funding series included). */
+const MACRO_CLASSES = new Set(['rate', 'liquidity', 'fx']);
+
 function AddTerm({ instruments, exclude, onAdd }: { instruments: readonly Instrument[]; exclude: readonly string[]; onAdd: (inst: Instrument) => void }) {
   const { open, setOpen, ref } = usePopover();
+  const macroTerms = instruments.filter((i) => MACRO_CLASSES.has(i.assetClass) && !exclude.includes(i.id));
   return (
     <span className="wb-add-wrap" ref={ref}>
       <button type="button" className="wb-add" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -119,6 +123,25 @@ function AddTerm({ instruments, exclude, onAdd }: { instruments: readonly Instru
         <div className="wb-pop wb-pop-right" role="dialog" aria-label="Add a term">
           <div className="wb-pop-title">Add a term</div>
           <p className="wb-pop-note">The term is charted beside the others; analyses use the first term as the driver.</p>
+          {macroTerms.length > 0 && (
+            <div className="wb-quick" role="group" aria-label="Rates, funding and liquidity">
+              <span className="wb-quick-k">Rates, funding and liquidity</span>
+              {macroTerms.map((i) => (
+                <button
+                  key={i.id}
+                  type="button"
+                  className="wb-chip"
+                  title={`${i.name} · ${ASSET_CLASS_WORDS[i.assetClass] ?? i.assetClass}`}
+                  onClick={() => {
+                    onAdd(i);
+                    setOpen(false);
+                  }}
+                >
+                  {displaySymbol(i.symbol)}
+                </button>
+              ))}
+            </div>
+          )}
           <VariablePicker
             instruments={instruments}
             exclude={exclude}

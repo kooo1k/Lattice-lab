@@ -1876,3 +1876,7 @@ b.rt-calm { color: var(--chart-1); } b.rt-stressed { color: var(--warning); } b.
 .vol-pair .mw-kv th, .vol-pair .mw-kv td { font-size: 13px; }
 @media (max-width: 1100px) { .ev-cards { grid-template-columns: minmax(0, 1fr); } }
 .vol-pair table.bt-pad { display: table; width: calc(100% - 40px); margin: 4px 20px 12px; padding: 0; }
+.wb-quick { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 4px; }
+.wb-quick-k { width: 100%; color: var(--dim); font-size: 11px; }
+.wb-chip { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); cursor: pointer; }
+.wb-chip:hover, .wb-chip:focus-visible { border-color: var(--accent); color: var(--accent); }

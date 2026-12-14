@@ -58,7 +58,18 @@ export function describeError(err: unknown): string {
 /** Longest wait for one API answer. */
 const REQUEST_TIMEOUT_MS = 120_000;
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** Busy answers worth waiting out: the study queue is full (503) or the per-minute limit was reached (429). */
+const BUSY = new Set([429, 503]);
+const BUSY_RETRIES = 3;
+
+/** Seconds the API asked us to wait (Retry-After), kept between 1 and 10; 2 when it did not say. */
+export function retryDelayMs(header: string | null, attempt: number): number {
+  const s = Number(header);
+  const base = Number.isFinite(s) && s > 0 ? s : 2;
+  return Math.min(10, Math.max(1, base)) * 1000 * (attempt + 1);
+}
+
+async function request<T>(path: string, init?: RequestInit, attempt = 0): Promise<T> {
   if (!API_CONFIGURED) throw new ApiError(0, 'not_configured', 'The API address is not set (NEXT_PUBLIC_API_URL)', path);
   let res: Response;
   try {
@@ -72,6 +83,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     });
   } catch {
     throw new ApiError(0, 'network', `Cannot reach the API at ${API_URL}`, path);
+  }
+  if (BUSY.has(res.status) && attempt < BUSY_RETRIES) {
+    await new Promise((r) => setTimeout(r, retryDelayMs(res.headers.get('Retry-After'), attempt)));
+    return request<T>(path, init, attempt + 1);
   }
   const text = await res.text();
   let body: unknown = null;
