@@ -94,7 +94,9 @@ def realized(ctx: ModelContext) -> StudyResult:
     note["text"] = "The intervals show how much the estimates vary when contiguous blocks of price observations are resampled."
     return StudyResult(
         study_id="realized_volatility", range=Range(from_=ctx.range_from, to=ctx.range_to),
-        params={"asset": str(ctx.params["asset"]), "window": window}, verdict="conditional", stats=stats,
+        params={"asset": str(ctx.params["asset"]), "window": window,
+                **({"pool": str(ctx.params["pool"])} if ctx.params.get("pool") else {})},
+        verdict="conditional", stats=stats,
         payload=LensPayload(lens="table", title="How variable were prices?", data={
             "unit": "% per daily bar", "estimates": rows, "unavailable": unavailable, "finding": finding,
             "evidenceNote": note, "columns": ["Estimator", "Volatility", "95% low", "95% high"],

@@ -715,7 +715,8 @@ class StudyEvaluator:
             return build_formula_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
 
         if model.definition.id in {"realized_volatility", "garch"}:
-            return build_volatility_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso)
+            return build_volatility_context(provider, params, start_dt, end_dt, range_from_iso, range_to_iso,
+                                            prefer_pool=model.definition.id == "realized_volatility")
 
         if model.definition.id in _WEEKEND_HOURLY_STUDY_IDS:
             asset = str(
