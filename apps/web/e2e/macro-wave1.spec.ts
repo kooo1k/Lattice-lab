@@ -42,5 +42,12 @@ test('macro workspace shows releases, stationarity, warnings and volatility', as
   await expect(st.locator('tbody tr')).toHaveCount(8, { timeout: 120_000 });
   await expect(st).toContainText('daily change');
 
+  await page.getByRole('tab', { name: 'Volatility' }).click();
+  await expect(page.getByRole('region', { name: 'Realized volatility' }).getByText('Close to close')).toBeVisible({ timeout: 120_000 });
+  const forecast = page.getByRole('region', { name: 'Volatility forecast' });
+  await expect(forecast.locator('svg[role="img"]')).toBeVisible({ timeout: 120_000 });
+  await forecast.getByRole('button', { name: 'GARCH', exact: true }).click();
+  await expect(forecast.locator('svg[role="img"]')).toBeVisible({ timeout: 120_000 });
+
   expect(errors).toEqual([]);
 });

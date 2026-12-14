@@ -30,7 +30,7 @@ import type { RegimeFit } from './Companions';
 
 import { CorrHeatmap } from './CorrHeatmap';
 import { Term, Terms } from './Term';
-import { AssumptionWarnings, ReleaseStudy, StationarityTable } from './MacroStudies';
+import { AssumptionWarnings, ReleaseStudy, StationarityTable, VolatilityCards } from './MacroStudies';
 import { EventToggles, useEventToggles, useMacroEvents } from './EventMarkers';
 /** The API's evidence note: how far the result is from changing its answer. */
 export interface EvidenceNote {
@@ -67,7 +67,7 @@ export function breakOf(r: StudyResult | null | undefined): { date: string; p: n
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
 
-type Tab = 'Diagnostics' | 'Experiments' | 'Data & cleaning' | 'Provenance';
+type Tab = 'Diagnostics' | 'Volatility' | 'Experiments' | 'Data & cleaning' | 'Provenance';
 const TABS: Tab[] = ['Diagnostics', 'Experiments', 'Data & cleaning', 'Provenance'];
 
 export interface ModelWorkspaceProps {
@@ -259,7 +259,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
 
           <section className="card mw-tabs" aria-label="Model details" ref={tabsRef}>
             <div className="tabs-v4" role="tablist" aria-label="Model details">
-              {TABS.map((t) => (
+              {(macro ? (['Diagnostics', 'Volatility', ...TABS.slice(1)] as Tab[]) : TABS).map((t) => (
                 <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
                   {t}
                 </button>
@@ -293,6 +293,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
                   </div>
                 </>
               )}
+              {tab === 'Volatility' && macro && typeof result.params.y === 'string' && <VolatilityCards asset={result.params.y} name={macro.yName} workspaceId={props.workspaceId} />}
               {tab === 'Experiments' && <Experiments workspaceId={props.workspaceId} studyName={props.studyName} instrumentName={props.instrumentName} />}
               {tab === 'Data & cleaning' && (
                 <div className="mw-data">
