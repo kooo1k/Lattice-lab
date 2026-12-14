@@ -21,6 +21,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from lattice_contracts.models import StudyResult
 from lattice_quant.registry import identify_result
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.provider import ApiError, get_provider, is_fixture_mode, is_snapshot_mode
 from app.auth import router as auth_router
@@ -82,25 +84,37 @@ async def lifespan(server: FastAPI):
         STUDY_EXECUTOR.shutdown()
 
 
-app = FastAPI(title="Lattice API", version="0.1.0", lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=parse_allowed_origins(),
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=[
-        "Content-Type",
-        "Authorization",
-        "X-Request-Id",
-        "X-Accept-Action-Version",
-        "X-Accept-Blockchain-Ids",
-    ],
-    expose_headers=[
-        "X-Lattice-Data-Mode",
-        "X-Lattice-Snapshot-At",
-        "X-Request-Id",
-        "Retry-After",
-    ],
-)
+class LatticeAPI(FastAPI):
+    def build_middleware_stack(self) -> ASGIApp:
+        from app.actions import ACTION_HEADERS, is_action_path
+
+        core = super().build_middleware_stack()
+        # Wrap ServerErrorMiddleware as well as the rate limiter and route handlers.
+        cors = CORSMiddleware(
+            core, allow_origins=parse_allowed_origins(), allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["Content-Type", "Authorization", "X-Request-Id",
+                           "X-Accept-Action-Version", "X-Accept-Blockchain-Ids"],
+            expose_headers=["X-Lattice-Data-Mode", "X-Lattice-Snapshot-At", "X-Request-Id", "Retry-After"],
+        )
+
+        async def with_cors(scope: Scope, receive: Receive, send: Send) -> None:
+            if scope["type"] != "http" or not is_action_path(scope["path"]):
+                await cors(scope, receive, send)
+                return
+
+            async def send_action(message: Message) -> None:
+                if message["type"] == "http.response.start":
+                    headers = MutableHeaders(scope=message)
+                    for name, value in ACTION_HEADERS.items():
+                        headers.setdefault(name, value)
+                await send(message)
+
+            await core(scope, receive, send_action)
+
+        return with_cors
+
+
+app = LatticeAPI(title="Lattice API", version="0.1.0", lifespan=lifespan)
 app.include_router(__import__("app.actions", fromlist=["actions_router"]).actions_router(app))
 app.include_router(auth_router)
 app.include_router(hypotheses_router)

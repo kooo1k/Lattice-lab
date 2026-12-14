@@ -12,8 +12,39 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main as app_main
-from app.executor import BoundedStudyExecutor
+from app.executor import BoundedStudyExecutor, StudyQueueFullError, StudyTimeoutError
 from app.main import app
+
+
+@pytest.mark.parametrize(("status", "failure"), [
+    (400, app_main.ApiError(400, "invalid_params", "Bad study parameters")),
+    (429, None),
+    (503, StudyQueueFullError()),
+    (504, StudyTimeoutError(1)),
+    (500, RuntimeError("unexpected failure")),
+])
+def test_browser_can_read_api_errors(monkeypatch, status, failure):
+    monkeypatch.setenv("LATTICE_FIXTURES", "1")
+    monkeypatch.delenv("LATTICE_SNAPSHOT", raising=False)
+    monkeypatch.setenv("LATTICE_RATE_LIMIT_ENABLED", "1")
+    monkeypatch.setattr(app_main.RATE_LIMITER, "check", lambda *a, **kw: 5 if status == 429 else None)
+
+    async def fail(*args):
+        raise failure
+
+    monkeypatch.setattr(app_main.STUDY_EXECUTOR, "run", fail)
+    client = TestClient(app, raise_server_exceptions=False)
+    origin = {"Origin": "http://localhost:3000"}
+    success = client.get("/health", headers=origin)
+    response = client.post("/studies/run", json={"studyId": "model_fit"}, headers=origin)
+    assert response.status_code == status, response.text
+    for name in ("Access-Control-Allow-Origin", "Access-Control-Expose-Headers", "Vary"):
+        assert response.headers[name] == success.headers[name]
+    assert response.json()["error"]["requestId"]
+    if status in (429, 503, 504):
+        assert int(response.headers["Retry-After"]) > 0
+    denied = client.post("/studies/run", json={}, headers={"Origin": "https://untrusted.example"})
+    assert "Access-Control-Allow-Origin" not in denied.headers
 
 
 @pytest.mark.anyio

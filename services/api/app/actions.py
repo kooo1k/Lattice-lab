@@ -42,14 +42,15 @@ def mounted_app() -> FastAPI:
     return app
 
 
+def is_action_path(path: str) -> bool:
+    return path == "/actions.json" or path.startswith(("/actions/hypothesis/", "/actions/study/"))
+
+
 def actions_router(app: FastAPI) -> APIRouter:
     # Handle public Blink preflights before the application's private origin policy.
     @app.middleware("http")
     async def action_preflight(request: Request, call_next):
-        path = request.url.path
-        if request.method == "OPTIONS" and (path == "/actions.json" or path.startswith(
-            ("/actions/hypothesis/", "/actions/study/")
-        )):
+        if request.method == "OPTIONS" and is_action_path(request.url.path):
             return Response(status_code=204, headers=ACTION_HEADERS)
         return await call_next(request)
 
