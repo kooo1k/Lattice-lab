@@ -55,11 +55,17 @@ export function describeError(err: unknown): string {
   return String(err);
 }
 
+/** Longest wait for one API answer. */
+const REQUEST_TIMEOUT_MS = 120_000;
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!API_CONFIGURED) throw new ApiError(0, 'not_configured', 'The API address is not set (NEXT_PUBLIC_API_URL)', path);
   let res: Response;
   try {
     res = await fetch(API_URL + path, {
+      // An API that accepts the connection but never answers ends as "not answering", not as an endless spinner.
+      // The API's own study limit is 45 s, so this only trips when the API is stuck.
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       ...init,
       // Only bodies need a content type; leaving it off GETs avoids a CORS preflight per request.
       headers: { ...(init?.body != null ? { 'Content-Type': 'application/json' } : {}), ...(init?.headers ?? {}) },

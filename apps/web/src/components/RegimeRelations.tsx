@@ -7,6 +7,7 @@
 import type { Instrument, StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { api, describeError } from '@/lib/api';
+import { plainError } from '@/lib/provenance';
 import { fmtNum, fmtP } from '@/lib/format';
 import { ALPHA, rangeEnding } from '@/lib/regimeMap';
 
@@ -127,7 +128,7 @@ export function RegimeRelations({ asOf, instruments }: { asOf: number | null; in
           {result ? ` · ${result.range.from.slice(0, 10)} to ${result.range.to.slice(0, 10)}` : ''}
         </span>
       </div>
-      {load.status === 'error' && <p className="dim">Not run: {load.error}</p>}
+      {load.status === 'error' && <p className="dim">Not run: <span title={load.error}>{plainError(load.error)}</span></p>}
       {refusal && <p className="dim">Not run: {refusal}</p>}
       <table className="rm-rel">
         <thead>

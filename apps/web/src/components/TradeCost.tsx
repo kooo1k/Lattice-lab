@@ -4,6 +4,7 @@
 // from the API's execution_cost study: the pool fee and the price-impact bound shown apart, then their total. Past
 // the largest recorded trade the API gives no estimate from trades, only the reserve-scenario bound, and the page
 // says so. The recorded trade sizes are drawn as the API returns them, with the requested size marked.
+import { plainError } from '@/lib/provenance';
 import type { StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { api, describeError, type WeekendAsset } from '@/lib/api';
@@ -147,7 +148,7 @@ export function TradeCost() {
       </form>
 
       {run.status === 'idle' && <p className="dim tc-pad">Pick a pool and a trade size, then Estimate.</p>}
-      {run.status === 'error' && <p className="dim tc-pad">The estimate did not run: {run.error}</p>}
+      {run.status === 'error' && <p className="dim tc-pad">The estimate did not run: <span title={run.error}>{plainError(run.error)}</span></p>}
       {run.status === 'ok' && !data && <p className="dim tc-pad">The API returned no cost data for this pool.</p>}
       {data && run.status === 'ok' && (
         <div className="tc-body">

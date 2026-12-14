@@ -469,8 +469,16 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   if (registry.status === 'loading') return shell(<State kind="loading" title="Loading the study catalogue…" />);
   if (registry.status === 'error')
     return shell(
-      <State kind="error" title="Could not load the study catalogue" error={registry.error} action={{ label: 'Retry', onClick: reloadCatalogue }}>
-        {API_URL ? `The workstation needs its study catalogue from the API at ${API_URL}.` : 'The workstation needs the Lattice API, and no API address is set for this deployment.'}
+      <State
+        kind="error"
+        title="Could not load the study catalogue"
+        error={registry.error}
+        action={[
+          { label: 'Retry', onClick: reloadCatalogue },
+          { label: 'See the recorded Weekend gap example', href: '/' },
+        ]}
+      >
+        {API_URL ? 'The workstation runs every study on the Lattice API.' : 'The workstation needs the Lattice API, and no API address is set for this deployment.'}
       </State>,
     );
   if (!entry && mounted)

@@ -57,6 +57,8 @@ export function HypothesisLab() {
   const router = useRouter();
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [asOf, setAsOf] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [listTry, setListTry] = useState(0);
   const defaults = useMemo<LabBuilder>(() => {
     const to = asOf ?? today();
     return { cause: DEFAULT_WEEKEND_ASSET, effect: '', timing: 'weekend', direction: 'either', freq: '1w', from: WEEKEND_MODEL.from.slice(0, 10), to, alpha: 0.05 };
@@ -69,12 +71,19 @@ export function HypothesisLab() {
   const seq = useRef(0);
 
   useEffect(() => {
-    api.instruments().then(setInstruments).catch(() => setInstruments([]));
+    setListError(null);
+    api
+      .instruments()
+      .then(setInstruments)
+      .catch((e: unknown) => {
+        setInstruments([]);
+        setListError(describeError(e));
+      });
     api
       .health()
       .then((h) => setAsOf(h.snapshotAt ? h.snapshotAt.slice(0, 10) : today()))
       .catch(() => setAsOf(today()));
-  }, []);
+  }, [listTry]);
   // The controls start from the link's settings, else the defaults, once the data date is known.
   useEffect(() => {
     if (b || !asOf) return;
@@ -136,7 +145,7 @@ export function HypothesisLab() {
           <label>
             <span>Cause</span>
             <select name="cause" value={b?.cause ?? ''} onChange={(e) => set({ cause: e.target.value })} disabled={!b || !series.length}>
-              {!series.length && <option value="">Loading…</option>}
+              {!series.length && <option value="">{listError ? 'Series unavailable' : 'Loading…'}</option>}
               {series.map((i) => (
                 <option key={i.id} value={i.id}>
                   {i.symbol} · {i.name}
@@ -219,7 +228,12 @@ export function HypothesisLab() {
         )}
       </section>
 
-      {run.status === 'idle' && (
+      {run.status === 'idle' && listError && (
+        <State kind="error" title="The series list did not load" error={listError} action={{ label: 'Retry', onClick: () => setListTry((n) => n + 1) }}>
+          Tests need the Lattice API. Nothing was run.
+        </State>
+      )}
+      {run.status === 'idle' && !listError && (
         <State kind="empty" title="Set the test and press Run tests">
           The API runs the battery for that timing and gives one verdict with everything behind it.
         </State>

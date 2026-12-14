@@ -7,7 +7,7 @@ import type { Instrument, Series, SourceHealth } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { api, describeError } from '@/lib/api';
 import type { LoggedCall } from '@/lib/apiCalls';
-import { SOURCE_LABEL } from '@/lib/provenance';
+import { SOURCE_LABEL, plainError } from '@/lib/provenance';
 import { WEEKEND_MODEL } from '@/lib/modelFit';
 import { watchField } from '@/lib/sidebar';
 import { ageWords, cleaningRows, endpointRows, ruleName, sourceRows } from '@/lib/sources';
@@ -172,7 +172,7 @@ export function SourcesPage() {
       <section className="card src-card" aria-label="Endpoints called">
         <h2>Endpoints called</h2>
         {calls.status === 'loading' && <p className="dim">Reading the call log…</p>}
-        {calls.status === 'error' && <p className="dim">The call log did not load: {calls.error}</p>}
+        {calls.status === 'error' && <p className="dim">The call log did not load: <span title={calls.error}>{plainError(calls.error)}</span></p>}
         {calls.status === 'ok' &&
           (eps.length ? (
             <table className="table-v4">
@@ -217,7 +217,7 @@ export function SourcesPage() {
         <h2>Cleaning rules applied</h2>
         <p className="dim small">Each step as the series report it in their provenance, for every series in the catalogue.</p>
         {clean.status === 'loading' && <p className="dim">Reading every series…</p>}
-        {clean.status === 'error' && <p className="dim">The series did not load: {clean.error}</p>}
+        {clean.status === 'error' && <p className="dim">The series did not load: <span title={clean.error}>{plainError(clean.error)}</span></p>}
         {clean.status === 'ok' && (
           <>
             {rules.length ? (
