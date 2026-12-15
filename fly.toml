@@ -1,4 +1,5 @@
-app = "lattice-api"
+app = "lattice-lab"
+primary_region = "sin"
 
 [build]
   dockerfile = "Dockerfile"
