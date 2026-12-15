@@ -118,6 +118,46 @@ To replay a local snapshot, put it at `data/demo-snapshot.json.gz` and start the
 - Concentrated pool depth is unavailable when the snapshot has no active tick ranges.
 - There are no accounts. Visitor-specific ledger workspaces use the browser’s ID to separate their recorded runs and corrections.
 
+## Roadmap
+
+Lattice today tests a claim on clean data and records every test. Next: turning claims that pass into verified signals a fund can rely on, and keeping them verified.
+
+### Phase 2: verified signals
+
+**Stronger verification**
+- Pre-registration: lock the claim, sample, test and pass threshold before any result is shown.
+- Robustness grid: rerun each test across windows, lags, frequencies and estimators, and show where it holds.
+- Economic significance after costs: effect size, information coefficient, decay and turnover, not only p-values.
+- Probability of backtest overfitting for every signal check.
+- Leakage and look-ahead checks built from each series' release times and revision history (point-in-time macro data).
+- More methods: dynamic correlation, market impact, risk contribution and macro surprise indices.
+
+**Signals that stay verified**
+- Signal catalogue: every verified signal with its full lineage, from API call to verdict.
+- Out-of-sample decay tracking, with re-test notices when a verified link weakens, breaks or changes regime (in-app, email, Telegram, Discord or webhook).
+- Lead-lag, regime-aware and event-driven links between series.
+- A verification report you can export for each result.
+
+**More data**
+- Crypto derivatives: funding, open interest, liquidations and Deribit options, with historical backfill.
+- ETF and corporate treasury flows; stablecoin supply and net issuance.
+- Other central banks' balance sheets, global rates and major currencies.
+- Upload your own data (CSV, Parquet) and have it cleaned and aligned like everything else.
+
+**Working with Lattice**
+- Accounts and subscriptions.
+- Python SDK: cleaned series with provenance, and studies run from code.
+- Shareable live views, guided onboarding, keyboard shortcuts, and a Chinese and English interface.
+
+### Phase 3: teams
+- Team workspaces, with review and sign-off before a result moves to the next stage.
+- Audit log of saved analyses.
+- Signal and research API, after a data-licensing review.
+- Tail-risk methods: extreme value theory and tail dependence.
+
+### Not scheduled
+- A Lattice MCP server, so other tools can call the same verification engine. Lattice itself stays deterministic: no AI inside the tests or the verdicts.
+
 ## Changelog since 1 Dec 2026
 
 - **Data.** Added tokenized-stock weekend history and pool fees, verified macro release dates, and snapshot capture and coverage checks.
