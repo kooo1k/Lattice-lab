@@ -272,7 +272,7 @@ const rateValue = (n: number, digits = 1) => `${fmtNum(n * 100, digits)}%`;
 /** The release calendar and the switched-on types, shared by the equity and drawdown charts. */
 type EventItems = { all: MacroEvent[]; on: ReadonlySet<string> } | null;
 
-function Results({ data, result }: { data: BacktestData; result: StudyResult }) {
+export function Results({ data, result, showRepro = true }: { data: BacktestData; result: StudyResult; showRepro?: boolean }) {
   // Macro releases: off by default on the equity and drawdown charts.
   const allEvents = useMacroEvents();
   const [evOn, evToggle] = useEventToggles(false);
@@ -330,7 +330,7 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
             {typeof note.additionalObservations === 'number' && <> About {note.additionalObservations} more weekends.</>}
           </p>
         )}
-        <ReproKey result={result} />
+        {showRepro && <ReproKey result={result} />}
       </section>
 
       <section className="card bt-chart" aria-label="Equity and drawdown">
