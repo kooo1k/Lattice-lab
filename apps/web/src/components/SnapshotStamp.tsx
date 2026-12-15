@@ -4,19 +4,28 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatSnapshot } from '@/lib/time';
 
-let pending: ReturnType<typeof api.health> | undefined;
+type Health = Awaited<ReturnType<typeof api.health>>;
+let pending: Promise<Health> | undefined;
 
-export function useSnapshotAt() {
-  const [snapshotAt, setSnapshotAt] = useState<string | null>(null);
+function useHealth() {
+  const [health, setHealth] = useState<Health | null>(null);
   useEffect(() => {
     let active = true;
     pending ??= api.health();
-    pending.then((health) => {
-      if (active && health.snapshotAt) setSnapshotAt(health.snapshotAt);
+    pending.then((result) => {
+      if (active) setHealth(result);
     }).catch(() => { pending = undefined; });
     return () => { active = false; };
   }, []);
-  return snapshotAt;
+  return health;
+}
+
+export function useSnapshotAt() {
+  return useHealth()?.snapshotAt ?? null;
+}
+
+export function useSnapshotMode() {
+  return useHealth()?.dataMode === 'snapshot';
 }
 
 export function SnapshotStamp() {

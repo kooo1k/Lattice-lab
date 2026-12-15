@@ -43,6 +43,7 @@ import { VerdictBadge } from './StudyResultView';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
 import { Terms } from './Term';
+import { useSnapshotMode } from './SnapshotStamp';
 type Run =
   | { status: 'idle' }
   | { status: 'running'; spec: HypothesisSpec }
@@ -56,6 +57,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const TESTABLE = new Set(['crypto', 'solana_token', 'tokenized_stock', 'tokenized_commodity', 'rate', 'liquidity', 'fx']);
 
 export function HypothesisLab() {
+  const snapshot = useSnapshotMode();
   const params = useSearchParams();
   const router = useRouter();
   const [instruments, setInstruments] = useState<Instrument[]>([]);
@@ -276,7 +278,7 @@ export function HypothesisLab() {
                 <span className="dim">Your note:</span> {run.note}
               </p>
             )}
-            {stale?.status === 'stale' && (
+            {!snapshot && stale?.status === 'stale' && (
               <p className="lab-stale small" role="status">
                 <span className="stale-tag">stale</span> {stale.reason}
               </p>

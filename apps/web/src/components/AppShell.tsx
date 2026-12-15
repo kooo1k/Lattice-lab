@@ -16,7 +16,7 @@ import { sourceStatusLabel } from '@/lib/sources';
 import { setThemeMode, useThemeMode } from '@/lib/themeMode';
 import { ApiCallsButton } from './ApiCallsPanel';
 import { ChartAttribution, DataAttribution } from './DataAttribution';
-import { useSnapshotAt } from './SnapshotStamp';
+import { useSnapshotAt, useSnapshotMode } from './SnapshotStamp';
 import { useProvenance, useProvenanceUsage } from './ProvenanceProvider';
 import { WalletButton } from './WalletButton';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
@@ -155,7 +155,7 @@ function SampleBadge() {
 
 // ---------- status bar ----------
 
-function DataTools() {
+function DataTools({ snapshot }: { snapshot: boolean }) {
   const provs = useProvenance();
   if (provs.length === 0) return null;
   const cgFeeds = [...new Set(provs.filter((p) => p.source === 'coingecko').map(feedLabel))];
@@ -173,10 +173,10 @@ function DataTools() {
       {others.map((o) => (
         <span key={o}>{o}</span>
       ))}
-      {lastFetch && <span>Last refresh {formatClock(lastFetch)}</span>}
-      <ApiCallsButton />
+      {!snapshot && lastFetch && <span>Last refresh {formatClock(lastFetch)}</span>}
+      {!snapshot && <ApiCallsButton />}
       <span className="sb-right">
-        <StaleSummary />
+        {!snapshot && <StaleSummary />}
         {anySample(provs) && <span>sample data</span>}
       </span>
     </div>
@@ -206,6 +206,8 @@ export function AppShell({
   scroll?: boolean;
   children: ReactNode;
 }) {
+  const snapshot = useSnapshotMode();
+  const snapshotAt = useSnapshotAt();
   return (
     <div className={workspace ? 'shell shell-scroll has-ws' : 'shell shell-scroll'}>
       <header className="header">
@@ -231,9 +233,10 @@ export function AppShell({
         )}
       </header>
       <div className="shell-body">{children}</div>
-      <DataTools />
+      <DataTools snapshot={snapshot} />
       <footer className="statusbar app-footer">
         <DataAttribution /> <span aria-hidden="true">·</span> <ChartAttribution />
+        {snapshot && snapshotAt && <><span aria-hidden="true">·</span><ApiCallsButton snapshotAt={snapshotAt} /></>}
       </footer>
     </div>
   );

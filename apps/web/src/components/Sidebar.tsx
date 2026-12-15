@@ -11,6 +11,7 @@ import { formatDay, lastDays } from '@/lib/time';
 import type { ItemRef } from '@/lib/workspace';
 import { useReportProvenance } from './ProvenanceProvider';
 import { RetryButton, State } from './State';
+import { useSnapshotMode } from './SnapshotStamp';
 
 // ---------- watchlist ----------
 
@@ -107,6 +108,7 @@ export function Watchlist({
   instrumentsError?: string | null;
   onRetryInstruments?: () => void;
 }) {
+  const snapshot = useSnapshotMode();
   const loads = useWatchSeries(ids, instruments);
   const groups = useMemo(
     () =>
@@ -186,7 +188,7 @@ export function Watchlist({
                 </button>
                 <span className="watch-meta mono dim small" title={series ? provenanceTitle([series.provenance], cadence) : undefined}>
                   {series && last ? `${series.field} · ${formatDay(last[0], false)}` : load?.status === 'error' ? load.error : inst?.assetClass.replace(/_/g, ' ')}
-                  {fresh?.status === 'stale' && (
+                  {!snapshot && fresh?.status === 'stale' && (
                     <span className="stale-tag" title={fresh.reason}>
                       stale
                     </span>

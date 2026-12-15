@@ -32,6 +32,7 @@ import { resolveColor, withAlpha } from '@/lib/theme';
 import { useThemeMode } from '@/lib/themeMode';
 
 import { EventOverlay } from './EventMarkers';
+import { useSnapshotMode } from './SnapshotStamp';
 import { placeEvents } from '@/lib/events';
 import type { MacroEvent } from '@/lib/api';
 export interface SelectedRange {
@@ -665,8 +666,9 @@ export function StackedChart({
 
 /** TR-02: a pane whose data is older than its source's rhythm allows says so next to its title. */
 function StaleChip({ lines }: { lines: readonly ChartLine[] }) {
+  const snapshot = useSnapshotMode();
   const worst = lines.map((l) => worstFreshness(l.provenance, l.cadence)).find((f) => f?.status === 'stale');
-  if (!worst) return null;
+  if (snapshot || !worst) return null;
   return (
     <span className="stale-tag" title={worst.reason}>
       stale · {worst.age}
