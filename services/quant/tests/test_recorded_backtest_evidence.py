@@ -71,8 +71,10 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
     assert note["closestCheck"]["value"] == pytest.approx(.84141673)
     model = post("/studies/run", demo["weekendModel"])
     assert json.loads(model["params"]["evidenceNote"])["sampleSize"] == 75
-    spec = post("/hypothesis/parse", {"claim": "Weekend trading in NVDAx predicts Monday's open"})
-    spec["sample"].update(demo["weekendGap"]["range"])
+    spec = {"claim": "Weekend trading in NVDAx predicts Monday's open", "direction": "any",
+            "cause": {"instrumentId": "nvdax", "transform": "weekend_return"},
+            "effect": {"instrumentId": "nvdax", "transform": "monday_gap"},
+            "sample": {**demo["weekendGap"]["range"], "freq": "1w"}}
     hypothesis = post("/hypothesis/run", spec)
     assert hypothesis["evidenceNote"]["minimumDetectableEffect"] == pytest.approx(note["minimumDetectableEffect"])
     assert client.get(f"/hypothesis/{hypothesis['id']}").json()["evidenceNote"] == hypothesis["evidenceNote"]

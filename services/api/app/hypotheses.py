@@ -1,17 +1,15 @@
-"""Parse supported claims and execute their quant battery against real inputs."""
+"""Execute structured hypothesis specs against real inputs."""
 from datetime import datetime, timedelta
-import re
 
 import pandas as pd
 from fastapi import APIRouter, Request
-from lattice_contracts.models import CleaningStep, HypothesisSpec, Instrument, Provenance
+from lattice_contracts.models import CleaningStep, HypothesisSpec, Provenance
 from lattice_data.adapters.fred import FredAdapter
 from lattice_data.fred_client import FredAPIError
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.hypothesis_battery import choose_battery, claim_type
 from lattice_quant.hypothesis_runner import HypothesisEvidenceResult, run_hypothesis
 from lattice_quant.registry import ModelContext
-from pydantic import BaseModel, Field
 
 from app.actions import blink_url, load_result, save_result
 from app.executor import STUDY_EXECUTOR
@@ -22,70 +20,6 @@ from app.source_calls import source_feed
 
 
 router = APIRouter()
-ALIASES = {
-    "us10y_real": ("real yields", "real yield", "10y real yield", "10-year real yield", "10y real yields"),
-    "us10y": ("10-year yield", "10y yield", "treasury yields", "nominal yields"),
-    "usd_broad": ("the dollar", "dollar index", "broad dollar"),
-    "nvdax": ("tokenized nvda", "tokenized nvidia", "nvda", "nvidia"),
-    "tslax": ("tokenized tsla", "tokenized tesla", "tsla", "tesla"),
-}
-
-
-class ParseRequest(BaseModel):
-    claim: str = Field(min_length=1, max_length=600)
-
-
-def _matched_instruments(text: str, provider: DataProvider) -> list[Instrument]:
-    aliases = {}
-    for inst in provider.instruments():
-        for name in (inst.id, inst.name, inst.symbol, inst.ids.underlying, *ALIASES.get(inst.id, ())):
-            if name:
-                aliases.setdefault(name.casefold(), inst)
-    pattern = "|".join(re.escape(name) for name in sorted(aliases, key=len, reverse=True))
-    if not pattern:
-        return []
-    matches = [aliases[m.group()] for m in re.finditer(rf"(?<!\w)(?:{pattern})(?!\w)", text.casefold())]
-    return list({inst.id: inst for inst in matches}.values())
-
-
-def _transform(inst: Instrument) -> str:
-    return "diff" if default_field_for_instrument(inst) == "yield" else "return"
-
-
-def parse_claim(claim: str, provider: DataProvider) -> HypothesisSpec:
-    text = claim.strip().casefold()
-    candidates = _matched_instruments(text, provider)
-    if re.search(r"\b(?:does not|doesn't|do not|cannot|can't|no evidence)\b", text):
-        raise ApiError(400, "unsupported_claim", "State a directional or association claim to test")
-    weekend = "weekend" in text and "monday" in text and ("open" in text or "gap" in text)
-    if weekend:
-        if len(candidates) != 1 or candidates[0].asset_class != "tokenized_stock":
-            raise ApiError(400, "unsupported_claim", "A weekend opening claim needs one known tokenized stock")
-        cause = effect = candidates[0]
-        x, y = "weekend_return", "monday_gap"
-    else:
-        supported = re.search(r"predict|forecast|\bleads\b|granger|\bcorrelat\w*|cointegrat|assoc|move[sd]? with", text)
-        if len(candidates) != 2 or not supported:
-            raise ApiError(400, "unsupported_claim", "Name two known instruments and a prediction, correlation, or cointegration claim")
-        cause, effect = candidates
-        if re.search(r"\b(?:predicted|forecast|forecasted) by\b", text):
-            cause, effect = effect, cause
-        x, y = ("level", "level") if "cointegrat" in text else (_transform(cause), _transform(effect))
-    direction = "any"
-    if re.search(r"\b(?:negative\w*|opposite|inverse\w*)\b", text):
-        direction = "opposite"
-    elif re.search(r"\b(?:positive\w*|same sign|same direction)\b", text):
-        direction = "same"
-    end = provider.as_of()
-    spec = HypothesisSpec(
-        claim=claim.strip(), cause={"instrumentId": cause.id, "transform": x},
-        effect={"instrumentId": effect.id, "transform": y,
-                "horizon": "Monday 10:00 ET hourly bar" if weekend else None},
-        direction=direction, sample={"from": (end - timedelta(days=100 if weekend else 365)).isoformat(),
-                                     "to": end.isoformat(), "freq": "1w" if weekend else "1d"},
-    )
-    choose_battery(spec)
-    return spec
 
 
 def _regular_context(spec: HypothesisSpec, provider: DataProvider, start: datetime, end: datetime) -> ModelContext:
@@ -155,14 +89,6 @@ def _context(spec: HypothesisSpec, provider: DataProvider) -> ModelContext:
                                            start=start, end=end, fill_gaps=False, observed_only=True)
     return ModelContext({asset: _series(series)}, {"asset": asset},
                         spec.sample.from_, spec.sample.to, [series.provenance])
-
-
-@router.post("/hypothesis/parse")
-def parse(body: ParseRequest):
-    try:
-        return parse_claim(body.claim, get_provider()).model_dump(by_alias=True, mode="json")
-    except ValueError as exc:
-        raise ApiError(400, "unsupported_claim", str(exc)) from exc
 
 
 @router.post("/hypothesis/run")
