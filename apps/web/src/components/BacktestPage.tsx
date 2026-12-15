@@ -37,6 +37,7 @@ import { ReproKey } from './ReproKey';
 import { StressCard, VarEsCard } from './RiskStudies';
 import { ResultPlaceholder } from './ResultPlaceholder';
 import { State } from './State';
+import { useSnapshotAt } from './SnapshotStamp';
 
 import { Term, Terms } from './Term';
 import { EventToggles, SvgEventMarks, useEventToggles, useMacroEvents } from './EventMarkers';
@@ -78,6 +79,7 @@ function pickAsset(list: WeekendAssets | null, wanted: string | null): string | 
 }
 
 export function BacktestPage() {
+  const snapshotAt = useSnapshotAt();
   const [assets, setAssets] = useState<WeekendAssets | null>(null);
   const [assetsError, setAssetsError] = useState<string | null>(null);
   const [wanted, setWanted] = useState<string | null>(null);
@@ -133,7 +135,7 @@ export function BacktestPage() {
               ))}
             </select>
           </label>
-          {asOf && (
+          {asOf && !snapshotAt && (
             <span className="mw-asof">
               Data as of {formatDay(asOf, false)} {formatClock(asOf)}
             </span>

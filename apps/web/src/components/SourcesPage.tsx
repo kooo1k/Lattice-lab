@@ -11,7 +11,7 @@ import type { LoggedCall } from '@/lib/apiCalls';
 import { SOURCE_LABEL, plainError } from '@/lib/provenance';
 import { WEEKEND_MODEL } from '@/lib/modelFit';
 import { watchField } from '@/lib/sidebar';
-import { ageWords, cleaningRows, endpointRows, ruleName, sourceRows } from '@/lib/sources';
+import { ageWords, cleaningRows, endpointRows, ruleName, sourceRows, sourceStatusLabel } from '@/lib/sources';
 import { formatClock, formatDay } from '@/lib/time';
 import { State } from './State';
 
@@ -118,12 +118,6 @@ export function SourcesPage() {
               <dt>Data mode</dt>
               <dd>{h.dataMode ?? '—'}</dd>
             </div>
-            {h.snapshotAt && (
-              <div>
-                <dt>Snapshot captured</dt>
-                <dd>{when(h.snapshotAt)}</dd>
-              </div>
-            )}
             <div>
               <dt>API version</dt>
               <dd className="mono">{h.version}</dd>
@@ -156,7 +150,7 @@ export function SourcesPage() {
                   <td>
                     <b>{sourceName(r.source)}</b>
                   </td>
-                  <td>{r.status ? <span className={`pill pill-sm ${r.status === 'live' ? 'pill-pos' : r.status === 'down' ? 'pill-neg' : 'pill-warn'}`}>{r.status.replace(/_/g, ' ')}</span> : <span className="dim">not reported</span>}</td>
+                  <td>{r.status ? <span className={`pill pill-sm ${r.status === 'live' ? 'pill-pos' : r.status === 'down' ? 'pill-neg' : 'pill-warn'}`}>{sourceStatusLabel(r.status, h?.snapshotAt)}</span> : <span className="dim">not reported</span>}</td>
                   <td className="mono nowrap">{when(r.lastSuccess)}</td>
                   <td className="n mono" title={r.freshnessSeconds != null ? `${Math.round(r.freshnessSeconds)} s since the last successful fetch` : undefined}>
                     {ageWords(r.freshnessSeconds)}
@@ -180,7 +174,6 @@ export function SourcesPage() {
           <>
             <p className="dim small">
               Every upstream endpoint the API can use, by provider and purpose. {countBasisWords(catalogue.value).note}
-              {catalogue.value.snapshotAt ? ` Snapshot captured ${when(catalogue.value.snapshotAt)}.` : ''}
             </p>
             <table className="table-v4 src-cat">
               <thead>

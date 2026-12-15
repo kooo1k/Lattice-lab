@@ -28,6 +28,10 @@ export function formatClock(t: Iso): string {
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`;
 }
 
+export function formatSnapshot(t: Iso): string {
+  return `Snapshot · ${formatDay(t)}, ${formatClock(t)}`;
+}
+
 /** Index of the value in a sorted ascending array closest to t. Returns -1 for an empty array. */
 export function nearestIndex(sorted: readonly number[], t: number): number {
   if (sorted.length === 0) return -1;

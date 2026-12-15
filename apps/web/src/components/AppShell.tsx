@@ -11,10 +11,12 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api, describeError } from '@/lib/api';
 import { staleItems } from '@/lib/freshness';
 import { anySample, feedLabel, hasCoinGecko, plainError, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
-import { formatClock, formatDay } from '@/lib/time';
+import { formatClock, formatSnapshot } from '@/lib/time';
+import { sourceStatusLabel } from '@/lib/sources';
 import { setThemeMode, useThemeMode } from '@/lib/themeMode';
 import { ApiCallsButton } from './ApiCallsPanel';
 import { ChartAttribution, DataAttribution } from './DataAttribution';
+import { useSnapshotAt } from './SnapshotStamp';
 import { useProvenance, useProvenanceUsage } from './ProvenanceProvider';
 import { WalletButton } from './WalletButton';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
@@ -86,14 +88,9 @@ function CommandBarPlaceholder() {
 function LiveStatus() {
   const [sources, setSources] = useState<SourceHealth[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // In snapshot mode the API serves a recorded capture: the sources read as degraded because they are not live.
-  const [snapshotAt, setSnapshotAt] = useState<string | null>(null);
+  const snapshotAt = useSnapshotAt();
   useEffect(() => {
     let alive = true;
-    api
-      .health()
-      .then((h) => alive && setSnapshotAt(h.dataMode === 'snapshot' && h.snapshotAt ? h.snapshotAt : null))
-      .catch(() => undefined);
     const load = () =>
       api
         .sources()
@@ -111,6 +108,12 @@ function LiveStatus() {
     };
   }, []);
 
+  if (snapshotAt)
+    return (
+      <time className="live snapshot-status" dateTime={snapshotAt}>
+        {formatSnapshot(snapshotAt)}
+      </time>
+    );
   if (error)
     return (
       <span className="live" title={plainError(error)}>
@@ -125,15 +128,8 @@ function LiveStatus() {
         Checking…
       </span>
     );
-  if (snapshotAt)
-    return (
-      <span className="live" title={`The API serves a recorded snapshot of CoinGecko and FRED data captured ${formatDay(snapshotAt, false)} ${formatClock(snapshotAt)}. No live requests are made.`}>
-        <span className="dot dot-idle" aria-hidden="true" />
-        <span className="live-text">Snapshot · {formatDay(snapshotAt, false)}</span>
-      </span>
-    );
   const s = summarizeSources(sources);
-  const detail = sources.map((x) => `${SOURCE_LABEL[x.source] ?? x.source}: ${x.status.replace('_', ' ')}${x.feeds.length ? ` (${x.feeds.join(', ')})` : ''}`).join('\n');
+  const detail = sources.map((x) => `${SOURCE_LABEL[x.source] ?? x.source}: ${sourceStatusLabel(x.status)}${x.feeds.length ? ` (${x.feeds.join(', ')})` : ''}`).join('\n');
   const label = s.total > 0 && s.live === s.total ? 'Live' : s.label;
   return (
     <span className="live" title={detail}>
