@@ -15,6 +15,7 @@ import { watchField } from '@/lib/sidebar';
 import { ageWords, cleaningRows, endpointRows, ruleName, sourceRows, sourceStatusLabel } from '@/lib/sources';
 import { formatClock, formatDay } from '@/lib/time';
 import { State } from './State';
+import { AppPageHeader } from './AppPageHeader';
 
 type Load<T> = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; value: T };
 
@@ -107,25 +108,7 @@ export function SourcesPage() {
 
   return (
     <div className="page sources">
-      <header className="page-head">
-        <div>
-          <h1 className="page-title">Sources</h1>
-          <p className="page-sub">Where every number comes from: each source, the endpoints called, their failures, and the cleaning applied to each series.</p>
-          <p className="page-sub small">Data by CoinGecko API · FRED</p>
-        </div>
-        {h && (
-          <dl className="src-mode" aria-label="Data mode">
-            <div>
-              <dt>Data mode</dt>
-              <dd>{h.dataMode ?? '—'}</dd>
-            </div>
-            <div>
-              <dt>API version</dt>
-              <dd className="mono">{h.version}</dd>
-            </div>
-          </dl>
-        )}
-      </header>
+      <AppPageHeader title="Sources" metadata={h ? `Data mode ${h.dataMode ?? '—'} · API version ${h.version}` : undefined} />
 
       {sources.status === 'error' && <State kind="error" title="The source status did not load" error={sources.error} action={{ label: 'Retry', onClick: () => setSeq((n) => n + 1) }} />}
       {sources.status === 'loading' && <State kind="loading" title="Reading the source status…" />}

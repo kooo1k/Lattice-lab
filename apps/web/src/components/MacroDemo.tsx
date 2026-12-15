@@ -8,6 +8,7 @@ import { provenanceTitle } from '@/lib/freshness';
 import { modelUnits } from '@/lib/units';
 import { cellKey, regimeMapAssets, regimeMapTable, type Edge } from '@/lib/regimeMap';
 import { AppShell } from './AppShell';
+import { AppPageHeader } from './AppPageHeader';
 import { CoefficientsTable, FitSummary, Panes } from './ModelFitView';
 import { useReportProvenance } from './ProvenanceProvider';
 import { State } from './State';
@@ -61,7 +62,7 @@ export function MacroDemo() {
   return (
     <AppShell workspace="macro">
       <main className="page bt">
-        <h1 className="mw-h1">Macro liquidity{symbol && ` · ${symbol}`}</h1>
+        <AppPageHeader title={symbol ? `Macro liquidity · ${symbol}` : 'Macro liquidity'} />
         {STUDIES.map(({ key, title }) => {
           const run = runs[key];
           return (

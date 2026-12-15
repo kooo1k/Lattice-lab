@@ -35,6 +35,7 @@ import { feedLabel, plainError } from '@/lib/provenance';
 import { tickerQuote } from '@/lib/ticker';
 import { formatDay } from '@/lib/time';
 import { AppShell } from './AppShell';
+import { AppPageHeader } from './AppPageHeader';
 import { useReportProvenance } from './ProvenanceProvider';
 import { MarketState } from './MarketState';
 import { RegimeRelations } from './RegimeRelations';
@@ -109,10 +110,7 @@ export function RegimeMap() {
   return (
     <AppShell>
       <div className="rm">
-        <div className="rm-intro">
-          <h1>Regime map</h1>
-          <span className="cmp-asof">{data.asOf ? `Data to ${formatDay(new Date(data.asOf - 86_400_000).toISOString())} · daily close UTC` : ''}</span>
-        </div>
+        <AppPageHeader title="Regime map" metadata={data.asOf ? `Through ${formatDay(new Date(data.asOf - 86_400_000).toISOString())} · daily close UTC` : undefined} />
         <MarketState asOf={data.asOf} outcome="btc" outcomeName={data.instruments.find((i) => i.id === 'btc')?.name ?? 'btc'} />
         <RegimeRelations asOf={data.asOf} instruments={data.instruments} />
 

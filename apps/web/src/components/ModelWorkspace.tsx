@@ -33,6 +33,8 @@ import { CorrHeatmap } from './CorrHeatmap';
 import { Term, Terms } from './Term';
 import { AssumptionWarnings, ReleaseStudy, StationarityTable, VolatilityCards } from './MacroStudies';
 import { EventToggles, useEventToggles, useMacroEvents } from './EventMarkers';
+import { AppPageHeader } from './AppPageHeader';
+import { useSnapshotAt } from './SnapshotStamp';
 /** The API's evidence note: how far the result is from changing its answer. */
 export interface EvidenceNote {
   text: string;
@@ -126,6 +128,7 @@ export interface ModelWorkspaceProps {
 
 export function ModelWorkspace(props: ModelWorkspaceProps) {
   const { result, gap, contrast } = props;
+  const snapshotAt = useSnapshotAt();
   const p = result?.payload.kind === 'model' ? (result.payload as ModelPayload) : null;
   const u = useMemo(() => modelUnits(result), [result]);
   const [tab, setTab] = useState<Tab>('Diagnostics');
@@ -142,6 +145,11 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
   const reg = p ? firstRegressor(p) : null;
   const influential = useMemo(() => influenceOf(gap)?.flagged ?? [], [gap]);
   const [fullRange, setFullRange] = useState(false);
+  const formula = p ? formulaSummary(p, props.unitWord) : '';
+  const updated = props.asOf && !snapshotAt ? `Data as of ${formatDay(props.asOf, false)} ${formatClock(props.asOf)}` : '';
+  const metadata = [formula, updated].filter(Boolean).join(' · ');
+  const definitions = props.customTerms?.filter((term) => p?.spec.terms.some((t) => t.id === term.id))
+    .map((term) => `${termLabel(term.label)} = ${term.formula}`) ?? [];
   const rangeToggle = (
     <label className="mw-range">
       <input name="fullRange" type="checkbox" checked={fullRange} onChange={(e) => setFullRange(e.target.checked)} /> Show full range
@@ -150,15 +158,8 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
 
   return (
     <div className="mw">
-      <header className="mw-head">
-        <div className="mw-row">
+      <AppPageHeader title={props.title} metadata={metadata} metadataDetail={[metadata, props.outcomeNote, ...definitions].filter(Boolean).join('\n')} actions={<>
           <div className="mw-asset">{props.asset}</div>
-          {props.asOf && (
-            <span className="mw-asof" title={props.asOf}>
-              Data as of {formatDay(props.asOf, false)} {formatClock(props.asOf)}
-            </span>
-          )}
-          <span className="mw-spacer" />
           {props.actions}
           <button type="button" className="btn-primary mw-run" onClick={props.onRun} disabled={props.running}>
             {props.running ? 'Running…' : 'Run model'}
@@ -176,11 +177,8 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
               {props.settings}
             </Panel>
           )}
-        </div>
-        <h1 className="mw-h1">{props.title}</h1>
-        {p && <Formula p={p} unitWord={props.unitWord} note={props.outcomeNote ?? null} custom={props.customTerms} />}
-        <Hypothesis value={props.hypothesis} onChange={props.onHypothesis} saved={props.hypothesisSaved ?? true} />
-      </header>
+      </>} />
+      <Hypothesis value={props.hypothesis} onChange={props.onHypothesis} saved={props.hypothesisSaved ?? true} />
 
       {props.banner}
 
@@ -335,50 +333,17 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
 }
 
 /** The model as a formula built from its spec (outcome ~ regressors), its estimator, sample size and date range. */
-function Formula({
-  p,
-  unitWord,
-  note,
-  custom = [],
-}: {
-  p: ModelPayload;
-  unitWord: [string, string];
-  note: string | null;
-  custom?: readonly { id: string; label: string; formula: string }[];
-}) {
+function formulaSummary(p: ModelPayload, unitWord: [string, string]): string {
   const regs = p.spec.terms.filter((t) => t.role === 'regressor' || !t.role);
-  // Only the custom terms this fit holds: a term added since stays out until the fit includes it.
-  const defs = custom.filter((c) => regs.some((t) => t.id === c.id));
   const est = p.spec.estimator === 'HAC' ? `OLS with Newey–West errors${p.spec.hacLags ? ` (${p.spec.hacLags} lags)` : ''}` : 'OLS';
   const first = p.series[0]?.date;
   const last = p.series[p.series.length - 1]?.date;
-  return (
-    <>
-      <p className="mw-formula-line">
-        <code title={note ?? undefined}>
-          {p.spec.y} ~ {regs.map((t) => termLabel(t.label)).join(' + ')}
-        </code>
-        <span>{est}</span>
-        <span>
-          {p.fit.n} {p.fit.n === 1 ? unitWord[0] : unitWord[1]}
-        </span>
-        {first && last && (
-          <span>
-            {formatDay(first)} – {formatDay(last)}
-          </span>
-        )}
-      </p>
-      {defs.length > 0 && (
-        <p className="mw-formula-defs">
-          {defs.map((c) => (
-            <span key={c.id}>
-              {termLabel(regs.find((t) => t.id === c.id)?.label ?? c.label)} = <code>{c.formula}</code>
-            </span>
-          ))}
-        </p>
-      )}
-    </>
-  );
+  return [
+    `${p.spec.y} ~ ${regs.map((t) => termLabel(t.label)).join(' + ')}`,
+    est,
+    `${p.fit.n} ${p.fit.n === 1 ? unitWord[0] : unitWord[1]}`,
+    first && last ? `${formatDay(first)} – ${formatDay(last)}` : '',
+  ].filter(Boolean).join(' · ');
 }
 
 /** "⋯": Model settings, Compare runs, Copy as Python. */

@@ -37,6 +37,7 @@ import { useReportProvenance } from './ProvenanceProvider';
 import { BlinkCard } from './BlinkShare';
 import { ParamSummary } from './ParamSummary';
 import { State } from './State';
+import { AppPageHeader } from './AppPageHeader';
 import { AssumptionWarnings } from './MacroStudies';
 import { VerdictBadge } from './StudyResultView';
 import { useWorkspaceList } from './WorkspaceSwitcher';
@@ -144,12 +145,14 @@ export function HypothesisLab() {
 
   return (
     <div className="lab">
+      <AppPageHeader title={cause ? `Hypothesis lab · ${cause.symbol}` : 'Hypothesis lab'} actions={
+        <button type="submit" className="btn-primary" form="lab-builder" disabled={busy || problems.length > 0}>
+          {busy ? 'Testing…' : 'Run tests'}
+        </button>
+      } />
       <section className="lab-card lab-claim" aria-label="Test builder">
-        <div className="lab-head">
-          <h2>Build a test</h2>
-          <span className="muted small">every setting is explicit; nothing is read from the note</span>
-        </div>
         <form
+          id="lab-builder"
           className="lab-builder"
           onSubmit={(e) => {
             e.preventDefault();
@@ -230,9 +233,6 @@ export function HypothesisLab() {
             <span>Hypothesis note (optional)</span>
             <input name="note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} autoComplete="off" placeholder="Your own words, saved with the run" />
           </label>
-          <button type="submit" className="btn-run" disabled={busy || problems.length > 0}>
-            {busy ? 'Testing…' : 'Run tests'}
-          </button>
         </form>
         {b && instruments.length > 0 && problems.length > 0 && <div className="dim small">{problems.join(' ')}</div>}
         {b && b.timing !== 'same' && b.timing !== 'weekend' && b.freq && (

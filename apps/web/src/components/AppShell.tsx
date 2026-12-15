@@ -10,7 +10,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, describeError } from '@/lib/api';
 import { staleItems } from '@/lib/freshness';
-import { anySample, feedLabel, hasCoinGecko, plainError, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
+import { anySample, feedLabel, plainError, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
 import { formatClock, formatSnapshot } from '@/lib/time';
 import { sourceStatusLabel } from '@/lib/sources';
 import { setThemeMode, useThemeMode } from '@/lib/themeMode';
@@ -32,7 +32,7 @@ function Logo() {
           <path d="M6 8.5v1.5a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8.5M12 13v2.5" />
         </svg>
       </span>
-      Lattice
+      <span className="logo-name">Lattice</span>
     </Link>
   );
 }
@@ -71,15 +71,13 @@ function PageNav() {
   );
 }
 
-/** Placeholder on pages without a command bar. */
-function CommandBarPlaceholder() {
+function MobilePageNav() {
+  const path = usePathname();
   return (
-    <label className="cmdbar is-idle">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="cmd-icon">
-        <path d="M5 12h14M13 6l6 6-6 6" />
-      </svg>
-      <input name="commandBar" aria-label="Command bar" placeholder="Search series, studies…" disabled title="Search works inside a workspace" />
-    </label>
+    <details className="app-mobile-nav" key={path}>
+      <summary>Pages</summary>
+      <PageNav />
+    </details>
   );
 }
 
@@ -151,15 +149,9 @@ function SampleBadge() {
 
 // ---------- status bar ----------
 
-function StatusBar() {
+function DataTools() {
   const provs = useProvenance();
-  const credit = <><DataAttribution /><ChartAttribution /></>;
-  if (provs.length === 0)
-    return (
-      <footer className="statusbar">
-        <span className="sb-right">{credit}</span>
-      </footer>
-    );
+  if (provs.length === 0) return null;
   const cgFeeds = [...new Set(provs.filter((p) => p.source === 'coingecko').map(feedLabel))];
   const others = sourcesOf(provs)
     .filter((s) => s !== 'coingecko' && s !== 'derived')
@@ -170,7 +162,7 @@ function StatusBar() {
   let lastFetch: string | null = null;
   for (const p of provs) if (!lastFetch || Date.parse(p.fetchedAt) > Date.parse(lastFetch)) lastFetch = p.fetchedAt;
   return (
-    <footer className="statusbar">
+    <div className="app-data-tools" aria-label="Data details">
       {cgFeeds.length > 0 && <span className="cg">CoinGecko · {cgFeeds.join(', ')}</span>}
       {others.map((o) => (
         <span key={o}>{o}</span>
@@ -180,9 +172,8 @@ function StatusBar() {
       <span className="sb-right">
         <StaleSummary />
         {anySample(provs) && <span>sample data</span>}
-        {credit}
       </span>
-    </footer>
+    </div>
   );
 }
 
@@ -214,9 +205,9 @@ export function AppShell({
       <header className="header">
         <div className="header-main">
           <Logo />
-          <PageNav />
+          <div className="app-desktop-nav"><PageNav /></div>
+          <MobilePageNav />
           <div className="header-right">
-            {commandBar ?? <CommandBarPlaceholder />}
             <LiveStatus />
             <SampleBadge />
             <WalletButton />
@@ -227,31 +218,17 @@ export function AppShell({
           <div className="header-ws">
             <div className="header-ws-inner">
               <WorkspaceSwitcher active={workspace} />
-              <DataCredit />
+              {commandBar}
             </div>
           </div>
         )}
       </header>
       <div className="shell-body">{children}</div>
-      <StatusBar />
+      <DataTools />
+      <footer className="statusbar app-footer">
+        <DataAttribution /> <span aria-hidden="true">·</span> <ChartAttribution />
+      </footer>
     </div>
-  );
-}
-
-/** "Data by CoinGecko API" and the last refresh, beside the workspace tabs, whenever CoinGecko data is on screen. */
-function DataCredit() {
-  const provs = useProvenance();
-  if (!hasCoinGecko(provs)) return null;
-  let last: string | null = null;
-  for (const p of provs) if (!last || Date.parse(p.fetchedAt) > Date.parse(last)) last = p.fetchedAt;
-  return (
-    <span className="ws-credit">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-        <ellipse cx="12" cy="5" rx="8" ry="3" />
-        <path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" />
-      </svg>
-      Data by CoinGecko API{last ? ` · Updated ${formatClock(last)}` : ''}
-    </span>
   );
 }
 

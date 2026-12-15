@@ -36,6 +36,7 @@ import { watchField } from '@/lib/sidebar';
 import { currentPair, DEFAULT_ITEMS, MAX_FORMULA_TERMS, refFromDef, seriesKey, studyName, type ItemRef, type StudyRef } from '@/lib/workspace';
 import { AnalysisCatalogue } from './AnalysisCatalogue';
 import { AppShell } from './AppShell';
+import { AppPageHeader } from './AppPageHeader';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 import { CommandBar } from './CommandBar';
 import { ResultPlaceholder } from './ResultPlaceholder';
@@ -300,6 +301,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   // fallback when it fails. The centre shows the model by default; "Charts and tests" keeps the panes and tests.
   // The view is saved with the workspace; a starter workspace says which it opens on (BL-11).
   const onchain = workspaceId === 'onchain';
+  const [railOpen, setRailOpen] = useState(false);
   // Macro releases on the stacked panes: off by default, these charts are dense.
   const chartEvents = useMacroEvents();
   const [evOn, evToggle] = useEventToggles(false);
@@ -504,7 +506,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
       <State
         kind="empty"
         title={`There is no workspace called “${workspaceId}” in this browser`}
-        action={[{ label: 'Open Macro liquidity', href: '/app' }]}
+        action={[{ label: 'Open Macro liquidity', href: '/app/macro' }]}
       >
         Workspaces are saved in the browser they were made in. Make a new one with ＋ in the header.
       </State>,
@@ -849,10 +851,17 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
         />
       ) : (
       <>
-      {bench}
+      {centerView === 'pools' ? <AppPageHeader title={`On-chain Solana${pair.y ? ` · ${symbol(pair.y)}` : ''}`} /> : bench}
 
       <div className="ws-body">
-        <aside className="side" aria-label="Model, sample, watchlist and analyses">
+        <aside className={`side app-left-rail${railOpen ? ' is-open' : ''}`} aria-label="Model, sample, watchlist and analyses">
+          <button className="app-rail-toggle" type="button" aria-expanded={railOpen} aria-label={`${railOpen ? 'Collapse' : 'Expand'} workspace panels`} onClick={() => setRailOpen((open) => !open)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="M9 5v14" />
+            </svg>
+          </button>
+          {railOpen && <>
           <ModelPanel
             instruments={instruments}
             y={pair.y}
@@ -917,6 +926,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
             onFocus={focusItem}
             onRemove={(key) => dispatch({ type: 'remove', key })}
           />
+          </>}
         </aside>
 
         <main className="center">
@@ -924,8 +934,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
             <>
               <CenterTabs view={centerView} onView={setCenterView} pools />
               <div className="center-pools">
-                <TradeCost />
                 <OnchainScreen studyIds={catalogueIds} instruments={instruments} />
+                <TradeCost />
               </div>
             </>
           ) : centerView !== 'charts' ? (
@@ -1000,7 +1010,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
           inspector
         ) : centerView !== 'charts' && centerView !== 'pools' && modelResult ? (
           <ModelRail result={modelResult} name={modelName} sample={modelIsSample} onInspect={() => setFocus('model')} />
-        ) : (
+        ) : lensTabs.length > 0 ? (
           <LensPanel
             tabs={lensTabs}
             active={doc.lensTab}
@@ -1010,7 +1020,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
             onRetry={(key) => retry([key])}
             selected={selection != null}
           />
-        )}
+        ) : null}
       </div>
       </>
       )}

@@ -2049,3 +2049,78 @@ input[type="date"]:focus, input[type="date"]:focus-within { outline: 2px solid v
 .mw-settings .wb-term { overflow: visible; }
 /* "live": values the API read now although it replays a recorded snapshot (wallet balances) */
 .tag-live { margin-left: var(--space-4); color: var(--positive); border: 1px solid color-mix(in srgb, var(--positive) 50%, transparent); border-radius: 3px; padding: 0 var(--space-4); font-size: var(--type-xs); line-height: var(--line-xs); }
+
+/* All application routes share the same page width, toolbar and title row. */
+.shell { --shell-max: 1600px; --head-h: 48px; --rail-closed: 48px; --rail-left: 240px; --rail-right: 320px; }
+.shell.has-ws { --head-h: 84px; }
+.shell .header-main, .shell .header-ws-inner, .shell-body, .app-data-tools, .shell .app-footer {
+  width: 100%;
+  max-width: var(--shell-max);
+  margin-inline: auto;
+  padding-inline: var(--page-gutter);
+  min-width: 0;
+}
+.shell .header-main { height: 48px; min-height: 48px; flex-wrap: nowrap; padding-block: 0; gap: var(--space-12); }
+.app-desktop-nav { min-width: 0; }
+.shell .nav-link, .shell .header-right { font-size: var(--type-sm); line-height: var(--line-sm); }
+.shell .nav-link { height: 32px; }
+.shell .header-ws { padding: 0; }
+.shell .header-ws-inner { justify-content: space-between; align-items: center; gap: var(--space-8); min-height: 36px; }
+.shell .ws-tab { height: 32px; font-size: var(--type-base); }
+.shell .header-ws-inner .cmdbar-wrap { min-width: 0; width: min(264px, 34vw); flex: none; }
+.shell .header-ws-inner .cmdbar { height: 28px; }
+.shell .header-ws-inner .cmd-pop { width: min(520px, calc(100vw - 2 * var(--page-gutter))); left: auto; right: 0; }
+.app-mobile-nav { display: none; }
+
+.shell-body :is(.page, .mw, .lab, .rm) { max-width: none; width: 100%; margin: 0; padding: var(--space-12) 0; min-width: 0; }
+.shell-body .ws { min-width: 0; }
+.app-page-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); min-height: 40px; max-height: 56px; }
+.app-page-heading { min-width: 0; }
+.app-page-heading h1, .app-page-heading p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-page-heading h1 { font-size: var(--type-lg); line-height: var(--line-lg); font-weight: 600; }
+.app-page-heading p { font-size: var(--type-sm); line-height: var(--line-sm); color: var(--muted); }
+.app-page-actions { display: flex; align-items: center; gap: var(--space-8); min-width: 0; }
+.app-page-actions :is(label, select, .mw-asset) { max-width: 100%; min-width: 0; }
+.app-page-actions select { max-width: min(240px, 100%); }
+.app-page-actions :is(button.btn-primary, .quiet-button, select) { min-height: 32px; font-size: var(--type-base); }
+
+.shell .app-footer { min-height: 28px; height: 28px; padding-block: 0; margin-top: var(--space-8); gap: var(--space-4); flex-wrap: nowrap; white-space: nowrap; font-size: var(--type-xs); line-height: var(--line-xs); overflow-x: auto; }
+.app-data-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4) var(--space-12); margin-top: var(--space-16); color: var(--muted); font-size: var(--type-xs); line-height: var(--line-xs); }
+.app-data-tools .sb-right { gap: var(--space-8); }
+
+.shell .ws-body { align-items: flex-start; min-height: 0; gap: var(--space-8); }
+.shell .app-left-rail { flex: 0 0 var(--rail-closed); width: var(--rail-closed); border: 1px solid var(--border); border-radius: 8px; }
+.shell .app-left-rail.is-open { flex-basis: var(--rail-left); width: var(--rail-left); }
+.app-rail-toggle { height: var(--rail-closed); width: 100%; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--text-2); }
+.app-rail-toggle:hover { background: var(--hover); }
+.shell .ws-body > :is(.lens, .inspector, .mr) { flex: 0 0 var(--rail-right); width: var(--rail-right); min-width: 0; }
+.shell .center, .shell .center-pools { min-width: 0; }
+.shell .ws > .app-page-header { margin-block: var(--space-8); }
+
+@media (max-width: 1023px) {
+  .shell .ws-body { flex-direction: column; align-items: stretch; }
+  .shell .app-left-rail.is-open, .shell .ws-body > :is(.lens, .inspector, .mr) { flex: none; width: 100%; }
+  .shell .app-left-rail { flex: none; }
+}
+@media (max-width: 760px) {
+  .app-desktop-nav { display: none; }
+  .app-mobile-nav { position: relative; display: block; flex: none; }
+  .app-mobile-nav summary { color: var(--muted); cursor: pointer; font-size: var(--type-sm); }
+  .app-mobile-nav .page-nav { position: absolute; z-index: 5; top: 100%; left: 0; width: max-content; max-width: calc(100vw - 2 * var(--page-gutter)); flex-direction: column; align-items: stretch; padding: var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+  .shell .header-main, .shell .header-right { gap: var(--space-4); }
+  .shell .header-right:has(.snapshot-status) { margin-left: auto; flex: none; flex-wrap: nowrap; }
+  .shell .snapshot-status { font-size: var(--type-xs); line-height: var(--line-xs); }
+  .app-page-header { gap: var(--space-4); max-height: none; align-items: stretch; flex-direction: column; }
+  .app-page-actions { flex-wrap: wrap; gap: var(--space-4); }
+  .shell .header-ws-inner { flex-wrap: wrap; gap: var(--space-4); }
+  .shell .header-ws-inner .cmdbar-wrap { width: 100%; }
+  .shell .header-ws-inner .cmd-pop { left: 0; right: auto; }
+  .shell.has-ws { --head-h: 116px; }
+  .shell .badge-sample { padding-inline: var(--space-4); font-size: var(--type-xs); }
+}
+@media (max-width: 520px) {
+  .shell .logo-name { display: none; }
+  .shell .logo-mark { width: 24px; height: 24px; }
+  .shell .theme-toggle { width: 24px; height: 24px; }
+  .shell .nav-link { height: 28px; }
+}

@@ -16,6 +16,7 @@ import { runLink } from '@/lib/linkChange';
 import { LinkChange } from './LinkChange';
 import { ReproKeyRun } from './ReproKey';
 import { State } from './State';
+import { AppPageHeader } from './AppPageHeader';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
 import { Term } from './Term';
@@ -73,15 +74,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
 
   return (
     <div className="page ledger">
-      <header className="page-head">
-        <div>
-          <p className="page-kicker">Research ledger · every test, recorded</p>
-          <h1 className="page-title">Research ledger</h1>
-          <p className="page-sub">
-            Every run in a workspace, with each p corrected for all the tests run there. A result counts only if it survives that correction.
-          </p>
-        </div>
-      </header>
+      <AppPageHeader title="Research ledger" metadata="Each p-value is corrected for the tests run in its workspace." />
 
       <div className="ledger-bar">
         <div className="ledger-filter" role="group" aria-label="Show">

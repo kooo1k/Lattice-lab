@@ -39,6 +39,7 @@ import { ReproKey } from './ReproKey';
 import { StressCard, VarEsCard } from './RiskStudies';
 import { ResultPlaceholder } from './ResultPlaceholder';
 import { State } from './State';
+import { AppPageHeader } from './AppPageHeader';
 import { useSnapshotAt } from './SnapshotStamp';
 
 import { Term, Terms } from './Term';
@@ -113,11 +114,18 @@ export function BacktestPage() {
   };
   const asOf = result?.provenance.map((p) => p.asOf).filter(Boolean).sort().pop() ?? null;
   const ex = data?.exposure;
+  const metadata = [
+    spec && `${spec.yLabel} ~ ${spec.xLabel}`,
+    result?.method.model,
+    data && `${data.heldOut} held-out of ${data.sampleSize ?? '—'} weekends since ${formatDay(spec?.from ?? '')}`,
+    spec?.poolLabel && `Traded in ${spec.poolLabel}`,
+    ex && (ex.label || ex.notionalUsd != null) && `Exposure ${ex.label ?? `${usd0(ex.notionalUsd!)} per trade${ex.capitalUsd != null ? ` from ${usd0(ex.capitalUsd)} starting equity` : ''}`}`,
+    asOf && !snapshotAt && `Data as of ${formatDay(asOf, false)} ${formatClock(asOf)}`,
+  ].filter(Boolean).join(' · ');
 
   return (
     <div className="page bt">
-      <header className="mw-head">
-        <div className="mw-row">
+      <AppPageHeader title={spec ? `Signal check · ${spec.symbol}` : 'Signal check'} metadata={metadata} actions={<>
           <label className="mw-select">
             <span className="sr-only">Asset</span>
             <select
@@ -137,12 +145,6 @@ export function BacktestPage() {
               ))}
             </select>
           </label>
-          {asOf && !snapshotAt && (
-            <span className="mw-asof">
-              Data as of {formatDay(asOf, false)} {formatClock(asOf)}
-            </span>
-          )}
-          <span className="mw-spacer" />
           <Link className="quiet-button" href={assetId ? `/app/weekend?asset=${encodeURIComponent(assetId)}` : '/app/weekend'}>
             Weekend model
           </Link>
@@ -152,24 +154,7 @@ export function BacktestPage() {
           <button type="button" className="btn-primary mw-run" onClick={() => setSeq((n) => n + 1)} disabled={!req || run.status === 'loading'}>
             {req && run.status === 'loading' ? 'Running…' : 'Run backtest'}
           </button>
-        </div>
-        <h1 className="mw-h1">Signal check{spec && ` · ${spec.symbol}`}</h1>
-        <p className="mw-formula-line">
-          {spec && <span>{spec.yLabel} ~ {spec.xLabel}</span>}
-          {result && <span>{result.method.model}</span>}
-          {data && (
-            <span>
-              {data.heldOut} held-out of {data.sampleSize ?? '—'} weekends since {formatDay(spec?.from ?? '')}
-            </span>
-          )}
-          {spec?.poolLabel && <span>traded in {spec.poolLabel}</span>}
-          {ex && (ex.label || ex.notionalUsd != null) && (
-            <span title={data?.costRange?.sizeNote ?? undefined}>
-              exposure {ex.label ?? `${usd0(ex.notionalUsd!)} per trade${ex.capitalUsd != null ? ` from ${usd0(ex.capitalUsd)} starting equity` : ''}`}
-            </span>
-          )}
-        </p>
-      </header>
+      </>} metadataDetail={[metadata, data?.costRange?.sizeNote].filter(Boolean).join('\n')} />
 
       {!assets && !assetsError && <ResultPlaceholder status="Loading the tokenized stocks…" charts={1} />}
       {assetsError && <State kind="error" title="The asset list did not load" error={assetsError} action={{ label: 'Retry', onClick: () => window.location.reload() }} />}
