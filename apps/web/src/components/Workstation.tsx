@@ -48,7 +48,6 @@ import { useReportProvenance } from './ProvenanceProvider';
 import type { SelectedRange } from './StackedChart';
 import { BottomPanel } from './BottomPanel';
 import { VerdictBadge } from './StudyResultView';
-import { TradeCost } from './TradeCost';
 import { useWorkspace } from './useWorkspace';
 
 import { EventToggles, useEventToggles, useMacroEvents } from './EventMarkers';
@@ -935,7 +934,6 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
               <CenterTabs view={centerView} onView={setCenterView} pools />
               <div className="center-pools">
                 <OnchainScreen studyIds={catalogueIds} instruments={instruments} />
-                <TradeCost />
               </div>
             </>
           ) : centerView !== 'charts' ? (

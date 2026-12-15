@@ -154,13 +154,13 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                         <tr className={isOpen ? 'ledger-open' : undefined}>
                           <td>
                             <b>{studyName(r.studyId)}</b>
-                            {r.statistic && <div className="dim small">{r.statistic}</div>}
+                            {r.statistic && <div className="dim small ledger-statistic" title={r.statistic}>{r.statistic}</div>}
                           </td>
                           <td className="ledger-hyp">
                             <HypothesisCell latest={plainHypothesis(r.hypothesis)} original={plainHypothesis(r.originalHypothesis)} />
                           </td>
                           <td className="ledger-params">
-                            <ParamSummary studyId={r.studyId} params={r.params} nameOf={nameOf} />
+                            <ParamSummary studyId={r.studyId} params={r.params} nameOf={nameOf} limit={0} />
                           </td>
                           <td className="nowrap">
                             {formatDay(r.timestamp, false)} {formatClock(r.timestamp)}

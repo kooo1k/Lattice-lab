@@ -258,6 +258,8 @@ export function HypothesisLab() {
       )}
 
       {result && (
+        <>
+        <VerdictCard result={result} />
         <div className="lab-grid">
           <section className="lab-card lab-main" aria-label="Test battery">
             <div className="lab-head">
@@ -323,7 +325,6 @@ export function HypothesisLab() {
             </div>
           ) : (
             <aside className="lab-side" aria-label="Verdict and actions">
-              <VerdictCard result={result} />
               <section className="lab-card">
                 <h2 className="lab-h">What would change the verdict</h2>
                 {result.wouldChange.length ? (
@@ -346,6 +347,7 @@ export function HypothesisLab() {
             </aside>
           )}
         </div>
+        </>
       )}
     </div>
   );

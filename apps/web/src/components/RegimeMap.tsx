@@ -36,6 +36,7 @@ import { tickerQuote } from '@/lib/ticker';
 import { formatDay } from '@/lib/time';
 import { AppShell } from './AppShell';
 import { AppPageHeader } from './AppPageHeader';
+import { InfoNote } from './InfoNote';
 import { useReportProvenance } from './ProvenanceProvider';
 import { MarketState } from './MarketState';
 import { RegimeRelations } from './RegimeRelations';
@@ -112,18 +113,18 @@ export function RegimeMap() {
       <div className="rm">
         <AppPageHeader title="Regime map" metadata={data.asOf ? `Through ${formatDay(new Date(data.asOf - 86_400_000).toISOString())} · daily close UTC` : undefined} />
         <MarketState asOf={data.asOf} outcome="btc" outcomeName={data.instruments.find((i) => i.id === 'btc')?.name ?? 'btc'} />
-        <RegimeRelations asOf={data.asOf} instruments={data.instruments} />
-
         <section className="rm-snap" aria-labelledby="rm-snap">
       <div className="cmp">
         <div className="cmp-main">
           <div className="cmp-intro">
             <div>
-              <h2 id="rm-snap">Cross-asset snapshot</h2>
-              <p>
-                Each asset&rsquo;s correlation to BTC and its β to {driver.words}, with 95% intervals. Filled dots stay significant after correcting for
-                testing every asset at once (q &lt; {ALPHA}); hollow dots do not.
-              </p>
+              <div className="app-inline-heading">
+                <h2 id="rm-snap">Cross-asset snapshot</h2>
+                <InfoNote label="How to read the interval plots">
+                  Each asset&rsquo;s correlation to BTC and β to {driver.words} has a 95% interval. Filled dots meet q &lt; {ALPHA} after correcting for
+                  all assets tested together. Hollow dots miss that threshold.
+                </InfoNote>
+              </div>
             </div>
             {loading && (
               <span className="cmp-asof cmp-progress" role="status">
@@ -329,6 +330,7 @@ export function RegimeMap() {
         </aside>
       </div>
         </section>
+        <RegimeRelations asOf={data.asOf} instruments={data.instruments} />
       </div>
     </AppShell>
   );
@@ -412,7 +414,7 @@ function IntervalPlots({
   const H = y + AXIS_H;
   const bottom = y + 4;
   return (
-    <div className="cmp-plot cmp-iv">
+    <div className="cmp-plot cmp-iv app-chart-scroll" tabIndex={0} aria-label="Scrollable correlation and beta plots">
       <svg viewBox={`0 0 ${PW} ${H}`} role="group" aria-label={`Correlation to BTC and ${driverLabel} per asset, ${window}-day window, with 95% intervals`}>
         {panels.map((pn) => {
           const sx = (v: number) => pn.x0 + ((v - pn.dom[0]) / (pn.dom[1] - pn.dom[0])) * panelW;

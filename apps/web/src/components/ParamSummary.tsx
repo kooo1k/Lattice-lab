@@ -70,7 +70,7 @@ export function ParamSummary({
   if (!s.relation && !s.chips.length) return <span className="dim">—</span>;
   return (
     <div className="psum">
-      {s.relation && <div className="psum-rel">{s.relation}</div>}
+      {s.relation && <div className="psum-rel" title={s.relation}>{s.relation}</div>}
       {s.chips.length > 0 && (
         <div className="psum-chips">
           {shown.map((c) => (

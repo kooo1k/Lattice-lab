@@ -40,6 +40,7 @@ import { StressCard, VarEsCard } from './RiskStudies';
 import { ResultPlaceholder } from './ResultPlaceholder';
 import { State } from './State';
 import { AppPageHeader } from './AppPageHeader';
+import { InfoNote } from './InfoNote';
 import { useSnapshotAt } from './SnapshotStamp';
 
 import { Term, Terms } from './Term';
@@ -304,20 +305,22 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
         <ReproKey result={result} />
       </section>
 
-      <section className="card bt-chart" aria-label="Equity and drawdown">
-        <div className="mw-card-head">
-          <h2>{mc ? 'Equity over resampled paths' : 'Equity'}</h2>
-          <span className="dim">stepwise: equity changes only when a trade closes · $10,000 start · {label}</span>
+      <section className="app-grid" aria-label="Equity and drawdown">
+        <div className="card bt-chart app-span-8">
+          <div className="mw-card-head">
+            <h2>{mc ? 'Equity over resampled paths' : 'Equity'}</h2>
+            <InfoNote label="How to read equity">Equity changes only when a trade closes. The strategy starts at $10,000 and applies {label}.</InfoNote>
+          </div>
+          <EventToggles on={evOn} toggle={evToggle} />
+          <div className="app-chart-primary bt-plot"><EquityChart points={data.equity} mc={mc} events={evItems} /></div>
         </div>
-        <EventToggles on={evOn} toggle={evToggle} />
-        <EquityChart points={data.equity} mc={mc} events={evItems} />
-        <div className="mw-card-head">
-          <h2>
-            <Term k="drawdown">Drawdown</Term>
-          </h2>
-          <span className="dim">from the running peak</span>
+        <div className="card bt-chart app-span-4">
+          <div className="mw-card-head">
+            <h2><Term k="drawdown">Drawdown</Term></h2>
+            <span className="dim">from the running peak</span>
+          </div>
+          <div className="app-chart-secondary bt-plot"><DrawdownChart points={data.equity} events={evItems} /></div>
         </div>
-        <DrawdownChart points={data.equity} events={evItems} />
       </section>
 
       <div className="bt-pair">
@@ -327,9 +330,9 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
               Maximum <Term k="drawdown">drawdown</Term>
             </h2>
             <span className="dim">{mc ? `across ${mc.maxDrawdownPct.samples.length.toLocaleString('en-US')} resampled paths` : 'not returned'}</span>
+            {mc?.detail && <InfoNote label="How paths are resampled">{mc.detail}</InfoNote>}
           </div>
           {mc ? <Histogram values={mc.maxDrawdownPct.samples} unit="%" marker={{ value: mc.maxDrawdownPct.median, label: `median ${fmtNum(mc.maxDrawdownPct.median, 1)}%` }} xLabel="largest fall from a peak, %" tone="neg" /> : <p className="dim bt-pad">The API returned no resampled paths.</p>}
-          {mc?.detail && <p className="dim small bt-pad">{mc.detail}</p>}
         </section>
         <section className="card" aria-label="Per-trade returns">
           <div className="mw-card-head">
@@ -364,13 +367,13 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
         </section>
       </div>
 
-      <section className="card bt-detail" aria-label="Trade list">
+      <details className="card bt-detail app-details" aria-label="Trade list" open>
+        <summary>Details · trades</summary>
         <div className="mw-card-head">
-          <h2>Trade list</h2>
           <span className="dim">{data.trades.length} trades · each forecast uses only weekends before its entry</span>
         </div>
         <TradeList data={data} />
-      </section>
+      </details>
     </>
   );
 }
