@@ -2,6 +2,7 @@
 import hashlib
 import json
 from dataclasses import replace
+from math import sqrt
 
 import numpy as np
 import pandas as pd
@@ -94,6 +95,41 @@ def _weekend_source(spec: HypothesisSpec, ctx: ModelContext) -> tuple[StudyResul
                              {"x": "x", "y": "y"}, spec.sample.from_, spec.sample.to, ctx.provenance,
                              json.loads(source.params["seriesMetadata"]))
     return source, raw_ctx, pair_ctx
+
+
+def _lead_lag_profile(ctx: ModelContext, *, weekly: bool) -> LensPayload | None:
+    pair = pd.DataFrame(ctx.inputs)
+    shift_frequency = None
+    if weekly:
+        # Keep offsets in calendar weeks, including when a week is missing or a holiday shifts the session.
+        pair.index = pair.index.tz_convert("America/New_York").tz_localize(None).to_period("W-SUN")
+        if not pair.index.is_unique:
+            return None
+        shift_frequency = pair.index.freq
+
+    lags, correlations, counts, bands = [], [], [], []
+    for lag in range(-5, 6):
+        driver = pair.x.shift(lag, freq=shift_frequency)
+        aligned = pd.concat([driver, pair.y], axis=1, join="inner").dropna()
+        n = len(aligned)
+        if n < 3 or (aligned.nunique() < 2).any():
+            continue
+        correlation = float(aligned.x.corr(aligned.y))
+        if np.isfinite(correlation):
+            lags.append(lag)
+            correlations.append(correlation)
+            counts.append(n)
+            bands.append(1.96 / sqrt(n))
+    if not lags:
+        return None
+    return LensPayload(lens="leadlag", title="Descriptive lead–lag profile", data={
+        "lags": lags, "corr": correlations, "n": counts, "bandByLag": bands,
+        "band": bands[lags.index(0)] if 0 in lags else None,
+        "lagConvention": "Positive offset means the driver leads the outcome.",
+        "lagUnit": "calendar week" if weekly else "aligned observation",
+        "detail": "Pearson correlations with approximate pointwise 95% reference bands of ±1.96/√n. "
+                  "The profile is descriptive and does not enter the hypothesis tests or verdict.",
+    })
 
 
 def _direction(spec: HypothesisSpec, ctx: ModelContext, kind: str,
@@ -246,5 +282,7 @@ def run_hypothesis(spec: HypothesisSpec, ctx: ModelContext) -> HypothesisResult:
         changes.append("New held-out evidence, loss of the requested direction, or detected instability would change this verdict.")
     digest = hashlib.sha256((spec.model_dump_json(by_alias=True) + json.dumps(
         [test.model_dump(mode="json", by_alias=True) for test in tests], sort_keys=True)).encode()).hexdigest()[:16]
+    profile = _lead_lag_profile(pair_ctx, weekly=spec.sample.freq == "1w") if preparation_error is None else None
     return HypothesisEvidenceResult(id=f"hyp_{digest}", spec=spec, tests=tests, overall=overall,
-                                    passed=int(passed), total=len(plan), would_change=changes, evidenceNote=note)
+                                    passed=int(passed), total=len(plan), would_change=changes, evidenceNote=note,
+                                    lead_lag=profile)
