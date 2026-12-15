@@ -14,6 +14,7 @@ import type {
 } from '@contracts';
 import type { LoggedCall } from './apiCalls';
 import { visitorId } from './visitor';
+import { waitToRetry, withRequestSlot } from './requestQueue';
 
 /**
  * The Lattice API's address, from NEXT_PUBLIC_API_URL only (inlined at build time). Locally `next dev` reads it from
@@ -61,28 +62,14 @@ export function describeError(err: unknown): string {
 /** Longest wait for one API answer. */
 const REQUEST_TIMEOUT_MS = 120_000;
 
-/** Busy answers worth waiting out: the study queue is full (503) or the per-minute limit was reached (429). */
-const BUSY = new Set([429, 503]);
-const BUSY_RETRIES = 3;
-/** 503s that clear on their own. Others (a missing key, a missing snapshot, a source that is down) are final. */
-const BUSY_CODES = new Set(['study_queue_full', 'session_capacity']);
+const BUSY_RETRIES = 4;
 
-const errorCode = (body: unknown): string | null => {
-  const e = body && typeof body === 'object' ? (body as { error?: { code?: unknown } }).error : undefined;
-  return typeof e?.code === 'string' ? e.code : null;
-};
-
-/** Wait and ask again only when the API is busy: the per-minute limit (429) or a full queue (503 with a busy code). */
-export function worthRetrying(status: number, code: string | null): boolean {
-  if (!BUSY.has(status)) return false;
-  return status === 429 || code == null || BUSY_CODES.has(code);
-}
-
-/** Seconds the API asked us to wait (Retry-After), kept between 1 and 10; 2 when it did not say. */
-export function retryDelayMs(header: string | null, attempt: number): number {
-  const s = Number(header);
-  const base = Number.isFinite(s) && s > 0 ? s : 2;
-  return Math.min(10, Math.max(1, base)) * 1000 * (attempt + 1);
+/** Retry-After can contain seconds or an HTTP date. */
+export function retryDelayMs(header: string | null): number {
+  const value = header?.trim();
+  if (!value) return 2000;
+  const seconds = /^\d+$/.test(value) ? Number(value) : (Date.parse(value) - Date.now()) / 1000;
+  return Number.isNaN(seconds) ? 2000 : Math.min(15, Math.max(1, seconds)) * 1000;
 }
 
 /** Filled by request() with the API's data-mode header (live, snapshot, fixtures) when a caller needs it. */
@@ -90,8 +77,7 @@ interface ResponseMeta {
   dataMode: string | null;
 }
 
-async function request<T>(path: string, init?: RequestInit, attempt = 0, meta?: ResponseMeta): Promise<T> {
-  if (!API_CONFIGURED) throw new ApiError(0, 'not_configured', 'The API address is not set (NEXT_PUBLIC_API_URL)', path);
+async function sendRequest(path: string, init?: RequestInit) {
   let res: Response;
   try {
     res = await fetch(API_URL + path, {
@@ -114,13 +100,39 @@ async function request<T>(path: string, init?: RequestInit, attempt = 0, meta?: 
       body = text;
     }
   }
-  if (attempt < BUSY_RETRIES && worthRetrying(res.status, errorCode(body))) {
-    await new Promise((r) => setTimeout(r, retryDelayMs(res.headers.get('Retry-After'), attempt)));
-    return request<T>(path, init, attempt + 1, meta);
+  return { res, body };
+}
+
+const PROTECTED_STUDIES = new Set(['/studies/run', '/studies/run-batch', '/studies/rerun']);
+
+async function request<T>(path: string, init?: RequestInit, meta?: ResponseMeta): Promise<T> {
+  if (!API_CONFIGURED) throw new ApiError(0, 'not_configured', 'The API address is not set (NEXT_PUBLIC_API_URL)', path);
+  const endpoint = path.split('?')[0];
+  const protectedRequest = init?.method === 'POST'
+    ? PROTECTED_STUDIES.has(endpoint)
+    : endpoint.startsWith('/portfolio/');
+  const send = () => sendRequest(path, init);
+  let busyRetries = 0;
+  let retriedTimeout = false;
+  for (;;) {
+    const { res, body } = await (protectedRequest ? withRequestSlot(send) : send());
+    if (res.ok) {
+      if (meta) meta.dataMode = res.headers.get('X-Lattice-Data-Mode');
+      return body as T;
+    }
+
+    const error = toApiError(res.status, body, endpoint);
+    const busy = error.status === 429 ||
+      (error.status === 503 && (error.code === 'study_queue_full' || error.code === 'session_capacity'));
+    if (busy && busyRetries < BUSY_RETRIES) {
+      busyRetries += 1;
+    } else if (error.status === 504 && !retriedTimeout) {
+      retriedTimeout = true;
+    } else {
+      throw error;
+    }
+    await waitToRetry(retryDelayMs(res.headers.get('Retry-After')));
   }
-  if (!res.ok) throw toApiError(res.status, body, path.split('?')[0]);
-  if (meta) meta.dataMode = res.headers.get('X-Lattice-Data-Mode');
-  return body as T;
 }
 
 export interface Range {
@@ -243,7 +255,7 @@ export const api = {
   /** A wallet's current holdings. live: the API read the balances now rather than from the recorded snapshot. */
   portfolio: async (wallet: string): Promise<{ portfolio: Portfolio; live: boolean }> => {
     const meta: ResponseMeta = { dataMode: null };
-    const portfolio = await request<Portfolio>(`/portfolio/${encodeURIComponent(wallet)}`, undefined, 0, meta);
+    const portfolio = await request<Portfolio>(`/portfolio/${encodeURIComponent(wallet)}`, undefined, meta);
     return { portfolio, live: meta.dataMode === 'live' };
   },
   /** US macro release dates (CPI, FOMC, payrolls), past and scheduled, with their release time in New York. */

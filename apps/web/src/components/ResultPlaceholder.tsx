@@ -1,11 +1,16 @@
+'use client';
+
+import { useQueuedRequests } from './useQueuedRequests';
+
 // A quiet placeholder in the shape of a result page (a verdict card, then two cards with chart areas), shown while the
 // API works so the page keeps its layout and nothing looks frozen. The status line names what is being waited for.
 export function ResultPlaceholder({ status, charts = 2 }: { status: string; charts?: 0 | 1 | 2 }) {
+  const queued = useQueuedRequests();
   return (
     <div className="ph-result" aria-busy="true">
       <p className="ph-status" role="status">
         <span className="spinner" aria-hidden="true" />
-        {status}
+        {queued ? 'Queued…' : status}
       </p>
       <div className="ph-card" aria-hidden="true">
         <div className="ph-lines">

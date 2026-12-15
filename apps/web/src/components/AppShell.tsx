@@ -20,6 +20,12 @@ import { useSnapshotAt } from './SnapshotStamp';
 import { useProvenance, useProvenanceUsage } from './ProvenanceProvider';
 import { WalletButton } from './WalletButton';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { useQueuedRequests } from './useQueuedRequests';
+
+function QueueStatus() {
+  const queued = useQueuedRequests();
+  return queued ? <span role="status" className="muted small">Queued…</span> : null;
+}
 
 function Logo() {
   return (
@@ -208,6 +214,7 @@ export function AppShell({
           <div className="app-desktop-nav"><PageNav /></div>
           <MobilePageNav />
           <div className="header-right">
+            <QueueStatus />
             <LiveStatus />
             <SampleBadge />
             <WalletButton />
