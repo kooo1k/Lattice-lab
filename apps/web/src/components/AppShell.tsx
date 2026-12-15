@@ -11,7 +11,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api, describeError } from '@/lib/api';
 import { staleItems } from '@/lib/freshness';
 import { anySample, feedLabel, plainError, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
-import { formatClock, formatSnapshot } from '@/lib/time';
+import { formatClock } from '@/lib/time';
 import { sourceStatusLabel } from '@/lib/sources';
 import { setThemeMode, useThemeMode } from '@/lib/themeMode';
 import { ApiCallsButton } from './ApiCallsPanel';
@@ -97,12 +97,7 @@ function LiveStatus() {
     };
   }, []);
 
-  if (snapshotAt)
-    return (
-      <time className="live snapshot-status" dateTime={snapshotAt}>
-        {formatSnapshot(snapshotAt)}
-      </time>
-    );
+  if (snapshotAt) return null;
   if (error)
     return (
       <span className="live" title={plainError(error)}>
@@ -198,12 +193,12 @@ export function AppShell({
       <header className="header">
         <div className="header-main">
           <Logo />
+          <LiveStatus />
+          <QueueStatus />
+          <SampleBadge />
           <div className="app-desktop-nav"><PageNav /></div>
           <MobilePageNav />
           <div className="header-right">
-            <QueueStatus />
-            <LiveStatus />
-            <SampleBadge />
             <WalletButton />
             <ThemeToggle />
           </div>
