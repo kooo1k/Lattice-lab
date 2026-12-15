@@ -12,7 +12,7 @@ Charting apps plot two lines and leave you to eyeball them. AI chatbots tell a c
 
 Try it: <https://latticelab.vercel.app> · Run the full engine locally: see [Setup](#setup).
 
-Demo video (link added at submission)
+Demo video [Watch the 2:19 demo](https://youtu.be/jcOyXf8VvNo)
 
 ## What's in the workbench
 
