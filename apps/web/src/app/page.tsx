@@ -3,6 +3,7 @@
 // lines (the workstation's answer card in short). The page places numbers and computes nothing.
 import type { ModelPayload } from '@contracts';
 import Link from 'next/link';
+import { Logo } from '@/components/Logo';
 import type { ReactNode } from 'react';
 import { fmtNum, fmtP, verdictInfo } from '@/lib/format';
 import { LandingDataUsed } from '@/components/LandingDataUsed';
@@ -42,13 +43,7 @@ export default async function Landing() {
   return (
     <div className="lp">
       <header className="lp-nav">
-        <Link href="/" className="logo" aria-label="Lattice home">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" strokeWidth="1.8" aria-hidden="true">
-            <path d="M4 4h16v16H4z" />
-            <path d="M4 12h16M12 4v16" />
-          </svg>
-          Lattice
-        </Link>
+        <Logo />
         <nav aria-label="Product">
           <Link href="/app">Workstation</Link>
           <Link href="/app/regime-map">Regime map</Link>

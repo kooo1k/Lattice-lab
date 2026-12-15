@@ -21,26 +21,11 @@ import { useProvenance, useProvenanceUsage } from './ProvenanceProvider';
 import { WalletButton } from './WalletButton';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { useQueuedRequests } from './useQueuedRequests';
+import { Logo } from './Logo';
 
 function QueueStatus() {
   const queued = useQueuedRequests();
   return queued ? <span role="status" className="muted small">Queued…</span> : null;
-}
-
-function Logo() {
-  return (
-    <Link href="/" className="logo" aria-label="Lattice home">
-      <span className="logo-mark" aria-hidden="true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <circle cx="6" cy="6" r="2.5" />
-          <circle cx="18" cy="6" r="2.5" />
-          <circle cx="12" cy="18" r="2.5" />
-          <path d="M6 8.5v1.5a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8.5M12 13v2.5" />
-        </svg>
-      </span>
-      <span className="logo-name">Lattice</span>
-    </Link>
-  );
 }
 
 /** The page navigation, in the design's order. Workstation covers every workspace except On-chain. The Notebook is
