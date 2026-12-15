@@ -2,7 +2,7 @@
 
 Lattice transforms complicated market data into clean, aligned, verified signals that researchers can link, test and build on, across macro and crypto. It is built for researchers and PMs at small and mid-sized crypto funds whose returns are driven by macro.
 
-Lattice is in beta: the hosted demo runs on a 14 Dec 2026 snapshot, and some features need the local engine. Results are statistical research, not investment advice.
+Lattice is in beta, and some features need the local engine. Results are statistical research, not investment advice.
 
 ## Why Lattice
 
@@ -10,11 +10,7 @@ Charting apps plot two lines and leave you to eyeball them. AI chatbots tell a c
 
 > Statistical association is not a trading recommendation. Lattice's only opinion is statistical: whether a relationship holds, how uncertain it is, and when it changed.
 
-## Live app
-
-[Open the hosted demo](https://latticelab.vercel.app)
-
-The hosted demo serves real API responses recorded from the 14 Dec 2026 snapshot. The app labels the recordings with the snapshot date. Custom Lab tests, recording runs to the ledger, re-runs, and wallet features need the live engine. Run the engine locally using [Setup](#setup).
+Try it: <https://latticelab.vercel.app> · Run the full engine locally: see [Setup](#setup).
 
 Demo video (link added at submission)
 
@@ -27,10 +23,6 @@ Demo video (link added at submission)
 - Regime map: asset exposures and Bitcoin’s calm, normal, and stressed regimes.
 - On-chain: Solana pool screen, honeypot filter, wallet sign-in, and Blinks.
 - Sources: endpoint catalogue, data freshness, and cleaning rules.
-
-## How the hosted demo works
-
-Lattice captures a dated snapshot from live data sources, then runs the demo against that snapshot and saves the API responses. The app uses the live engine when it can reach the API. If the API becomes unreachable, the app automatically shows those recorded responses and displays a banner with the snapshot date.
 
 ## Screenshots
 
@@ -81,7 +73,7 @@ Data by CoinGecko API. The endpoint paths below are the ones used by the CoinGec
 
 ## Data and snapshot mode
 
-The demo snapshot was captured from live APIs on 14 Dec 2026 at 10:49 UTC. The local API's snapshot mode replays that archive for market studies and reports the capture time. Wallet holdings and wallet studies use live CoinGecko data when a key is configured.
+The local API's snapshot mode replays a captured archive for market studies and reports the capture time. Wallet holdings and wallet studies use live CoinGecko data when a key is configured.
 
 FRED provides the US 10-year real yield (`DFII10`), 10- and 2-year Treasury yields (`DGS10`, `DGS2`), broad dollar index (`DTWEXBGS`), PCE price index (`PCEPI`), payrolls (`PAYEMS`), bank reserves (`WRESBAL`), and release dates. The adapters use availability timestamps to align observations.
 
@@ -160,7 +152,7 @@ To replay a local snapshot, put it at `data/demo-snapshot.json.gz` and start the
 
 ## Limitations
 
-- MSFTx and QQQx have no hourly history in the demo snapshot.
+- MSFTx and QQQx have no hourly history in the local demo snapshot.
 - Concentrated pool depth is unavailable when the snapshot has no active tick ranges.
 - There are no accounts. Visitor-specific ledger workspaces use the browser’s ID to separate their recorded runs and corrections.
 
