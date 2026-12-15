@@ -1,5 +1,7 @@
 'use client';
 
+import { studyDisplayName } from '@/lib/studyNames';
+
 // Lens panel (BL-07): one tab per lens study in the workspace; each recomputes on the selected range.
 import type { StudyResult } from '@contracts';
 import { formatDay } from '@/lib/time';
@@ -97,7 +99,7 @@ function LensResult({ result, selected, onInspect }: { result: StudyResult; sele
   return (
     <div className="lens-result">
       <div className="lens-title">
-        <h3>{p.title}</h3>
+        <h3>{studyDisplayName(result.studyId, p.title)}</h3>
         <VerdictBadge verdict={result.verdict} />
         {onInspect && (
           <button type="button" className="btn-mini insp-open" onClick={onInspect} title="Inspect: Glance, Explain, Prove">

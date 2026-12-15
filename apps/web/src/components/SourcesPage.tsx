@@ -9,11 +9,15 @@ import { api, describeError, type SourceCatalogue } from '@/lib/api';
 import { countBasisWords } from '@/lib/landingSources';
 import type { LoggedCall } from '@/lib/apiCalls';
 import { SOURCE_LABEL, plainError } from '@/lib/provenance';
+import { reasonLabel } from '@/lib/reasons';
 import { WEEKEND_MODEL } from '@/lib/modelFit';
 import { watchField } from '@/lib/sidebar';
-import { ageWords, cleaningRows, endpointRows, ruleName, sourceRows } from '@/lib/sources';
+import { ageWords, cleaningRows, endpointRows, ruleName, sourceRows, sourceStatusLabel } from '@/lib/sources';
 import { formatClock, formatDay } from '@/lib/time';
 import { State } from './State';
+import { AppPageHeader } from './AppPageHeader';
+import { ResultPlaceholder } from './ResultPlaceholder';
+import { useSnapshotAt } from './SnapshotStamp';
 
 type Load<T> = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; value: T };
 
@@ -72,6 +76,7 @@ async function catalogueSeries(insts: Instrument[], hourly: (id: string) => bool
 }
 
 export function SourcesPage() {
+  const snapshotAt = useSnapshotAt();
   const [seq, setSeq] = useState(0);
   const health = useLoad(() => api.health(), seq);
   const sources = useLoad<SourceHealth[]>(() => api.sources(), seq);
@@ -103,37 +108,17 @@ export function SourcesPage() {
   const rows = useMemo(() => (sources.status === 'ok' ? sourceRows(sources.value, eps) : []), [sources, eps]);
   const rules = useMemo(() => (clean.status === 'ok' ? cleaningRows(clean.value.series, nameOf) : []), [clean]); // eslint-disable-line react-hooks/exhaustive-deps
   const h = health.status === 'ok' ? health.value : null;
+  const header = <AppPageHeader title="Sources" metadata={h ? `${h.dataMode === 'snapshot' ? 'Snapshot' : h.dataMode === 'fixtures' ? 'Sample data' : h.dataMode === 'live' ? 'Live data' : 'Data status unavailable'} · API version ${h.version}` : undefined} />;
+
+  if (sources.status === 'loading' || (sources.status === 'ok' && catalogue.status === 'loading')) {
+    return <div className="page sources">{header}<ResultPlaceholder status="Reading the source status and endpoints…" charts={0} /></div>;
+  }
 
   return (
     <div className="page sources">
-      <header className="page-head">
-        <div>
-          <h1 className="page-title">Sources</h1>
-          <p className="page-sub">Where every number comes from: each source, the endpoints called, their failures, and the cleaning applied to each series.</p>
-          <p className="page-sub small">Data by CoinGecko API · FRED</p>
-        </div>
-        {h && (
-          <dl className="src-mode" aria-label="Data mode">
-            <div>
-              <dt>Data mode</dt>
-              <dd>{h.dataMode ?? '—'}</dd>
-            </div>
-            {h.snapshotAt && (
-              <div>
-                <dt>Snapshot captured</dt>
-                <dd>{when(h.snapshotAt)}</dd>
-              </div>
-            )}
-            <div>
-              <dt>API version</dt>
-              <dd className="mono">{h.version}</dd>
-            </div>
-          </dl>
-        )}
-      </header>
+      {header}
 
       {sources.status === 'error' && <State kind="error" title="The source status did not load" error={sources.error} action={{ label: 'Retry', onClick: () => setSeq((n) => n + 1) }} />}
-      {sources.status === 'loading' && <State kind="loading" title="Reading the source status…" />}
       {sources.status === 'ok' && (
         <section className="card src-card" aria-label="Sources">
           <h2>Data sources</h2>
@@ -156,7 +141,7 @@ export function SourcesPage() {
                   <td>
                     <b>{sourceName(r.source)}</b>
                   </td>
-                  <td>{r.status ? <span className={`pill pill-sm ${r.status === 'live' ? 'pill-pos' : r.status === 'down' ? 'pill-neg' : 'pill-warn'}`}>{r.status.replace(/_/g, ' ')}</span> : <span className="dim">not reported</span>}</td>
+                  <td>{r.status ? <span className={`pill pill-sm ${r.status === 'live' ? 'pill-pos' : r.status === 'down' ? 'pill-neg' : 'pill-warn'}`}>{sourceStatusLabel(r.status, snapshotAt)}</span> : <span className="dim">not reported</span>}</td>
                   <td className="mono nowrap">{when(r.lastSuccess)}</td>
                   <td className="n mono" title={r.freshnessSeconds != null ? `${Math.round(r.freshnessSeconds)} s since the last successful fetch` : undefined}>
                     {ageWords(r.freshnessSeconds)}
@@ -180,7 +165,6 @@ export function SourcesPage() {
           <>
             <p className="dim small">
               Every upstream endpoint the API can use, by provider and purpose. {countBasisWords(catalogue.value).note}
-              {catalogue.value.snapshotAt ? ` Snapshot captured ${when(catalogue.value.snapshotAt)}.` : ''}
             </p>
             <table className="table-v4 src-cat">
               <thead>
@@ -215,7 +199,7 @@ export function SourcesPage() {
             {failed.map((e, i) => (
               <span key={`${e.source} ${e.endpoint}`}>
                 {i ? '; ' : ''}
-                <span className="mono">{e.endpoint}</span> {e.failures}×{e.lastFailure ? ` (last: ${e.lastFailure})` : ''}
+                <span className="mono">{e.endpoint}</span> {e.failures}×{e.lastFailure ? ` (last: ${reasonLabel(e.lastFailure)})` : ''}
               </span>
             ))}
             .
@@ -269,7 +253,7 @@ export function SourcesPage() {
                 {noHourly.map((a, i) => (
                   <span key={a.asset}>
                     {i ? '; ' : ''}
-                    {a.symbol} ({a.ineligibleReason ?? 'not listed as eligible'})
+                    {a.symbol} ({reasonLabel(a.ineligibleReason ?? 'Not eligible')})
                   </span>
                 ))}
                 .

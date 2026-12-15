@@ -2,6 +2,16 @@
 // steps each series reports in its provenance (GET /series), grouped for display. Nothing here invents a number.
 import type { Provenance, Series, SourceHealth } from '@contracts';
 import type { LoggedCall } from './apiCalls';
+import { formatSnapshot } from './time';
+
+export function sourceStatusLabel(status: string, snapshotAt?: string | null): string {
+  const labels: Record<string, string> = {
+    snapshot: snapshotAt ? formatSnapshot(snapshotAt) : 'Snapshot',
+    not_connected: 'Not connected',
+    degraded: 'Degraded',
+  };
+  return Object.hasOwn(labels, status) ? labels[status] : status;
+}
 
 /** A call that answered: live ('ok') or replayed from the recorded demo snapshot ('snapshot'). */
 const answered = (s: string | number | undefined) => s == null || s === 'ok' || s === 'snapshot';

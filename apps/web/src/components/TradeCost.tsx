@@ -5,16 +5,23 @@
 // the largest recorded trade the API gives no estimate from trades, only the reserve-scenario bound, and the page
 // says so. The recorded trade sizes are drawn as the API returns them, with the requested size marked.
 import { plainError } from '@/lib/provenance';
+import { reasonLabel } from '@/lib/reasons';
 import type { StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { api, describeError, type WeekendAsset } from '@/lib/api';
 import { fmtBps } from '@/lib/backtest';
 import { WEEKEND_MODEL } from '@/lib/modelFit';
-import { formatClock, formatDay } from '@/lib/time';
+import { DEFAULT_POOL } from '@/lib/pools';
+import { formatClock, formatDay, secToIso } from '@/lib/time';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
 import { verdictPill } from './ModelPage';
+import { State } from './State';
+import { useDataAsOf } from './useDataAsOf';
+import { useEngineOffline } from './EngineBoundary';
 
 import { Term } from './Term';
 type Run = { status: 'idle' } | { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; result: StudyResult };
+const DEFAULT_NOTIONAL = 1000;
 
 interface CostData {
   feeBps: number | null;
@@ -67,12 +74,14 @@ function costData(r: StudyResult): CostData | null {
 const usd = (v: number | null) => (v == null ? '—' : `$${v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(2)}`);
 
 export function TradeCost() {
+  const asOf = useDataAsOf();
+  const offline = useEngineOffline();
   const [assets, setAssets] = useState<WeekendAsset[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [pool, setPool] = useState('');
-  const [size, setSize] = useState('1000');
+  const [size, setSize] = useState(String(DEFAULT_NOTIONAL));
   const [run, setRun] = useState<Run>({ status: 'idle' });
-  const [seq, setSeq] = useState(0);
+  const [applied, setApplied] = useState<{ pool: string; notional: number } | null>(null);
   useEffect(() => {
     let live = true;
     api
@@ -80,32 +89,37 @@ export function TradeCost() {
       .then((r) => {
         if (!live) return;
         setAssets(r.assets);
-        const first = r.assets.find((a) => a.poolAddress);
-        if (first?.poolAddress) setPool((p) => p || first.poolAddress!);
+        const eligible = r.assets.filter((a) => a.eligible && a.poolAddress);
+        const initial = eligible.find((a) => a.poolAddress === DEFAULT_POOL.address) ?? eligible[0];
+        if (initial?.poolAddress) {
+          setPool(initial.poolAddress);
+          setApplied({ pool: initial.poolAddress, notional: DEFAULT_NOTIONAL });
+        }
       })
       .catch((e: unknown) => live && setListError(describeError(e)));
     return () => {
       live = false;
     };
   }, []);
-  const notional = Number(size);
-  const valid = Number.isFinite(notional) && notional > 0;
+  const draftNotional = Number(size);
+  const valid = Number.isFinite(draftNotional) && draftNotional > 0;
   useEffect(() => {
-    if (!seq || !pool || !valid) return;
+    if (!applied || asOf == null) return;
     let live = true;
     setRun({ status: 'loading' });
-    const to = new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const to = secToIso(asOf / 1000);
     api
-      .runStudy({ studyId: 'execution_cost', params: { pool, notionalUsd: notional }, range: { from: WEEKEND_MODEL.from, to }, workspaceId: 'onchain' })
+      .runStudy({ studyId: 'execution_cost', params: { pool: applied.pool, notionalUsd: applied.notional }, range: { from: WEEKEND_MODEL.from, to }, workspaceId: 'onchain' })
       .then((result) => live && setRun({ status: 'ok', result }))
       .catch((e: unknown) => live && setRun({ status: 'error', error: describeError(e) }));
     return () => {
       live = false;
     };
-  }, [seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [applied, asOf]);
   const pools = (assets ?? []).filter((a) => a.poolAddress);
   const noPool = (assets ?? []).filter((a) => !a.poolAddress);
-  const row = pools.find((a) => a.poolAddress === pool) ?? null;
+  const row = pools.find((a) => a.poolAddress === applied?.pool) ?? null;
+  const notional = applied?.notional ?? DEFAULT_NOTIONAL;
   const data = useMemo(() => (run.status === 'ok' ? costData(run.result) : null), [run]);
   const beyond = !!data && (data.unavailableReason === 'insufficient trade sizes' || (data.largestTradeUsd != null && notional > data.largestTradeUsd));
 
@@ -119,35 +133,46 @@ export function TradeCost() {
         className="tc-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid && pool) setSeq((n) => n + 1);
+          if (valid && pool) setApplied({ pool, notional: draftNotional });
         }}
       >
         <label>
           <span>Pool</span>
-          <select name="pool" value={pool} onChange={(e) => setPool(e.target.value)} disabled={!pools.length}>
+          <select name="pool" value={pool} onChange={(e) => setPool(e.target.value)} disabled={offline || !pools.length} title={offline ? NEEDS_ENGINE : undefined}>
             {!pools.length && <option value="">{listError ? 'The pool list did not load' : 'Loading the pools…'}</option>}
             {pools.map((a) => (
-              <option key={a.poolAddress!} value={a.poolAddress!}>
-                {a.poolLabel ?? a.symbol}
+              <option key={a.poolAddress!} value={a.poolAddress!} disabled={!a.eligible}>
+                {a.poolLabel ?? a.symbol}{!a.eligible && ` · ${reasonLabel(a.ineligibleReason ?? 'Not eligible')}`}
+              </option>
+            ))}
+            {noPool.filter((a) => !a.eligible).map((a) => (
+              <option key={a.asset} value={a.asset} disabled>
+                {a.symbol} · {reasonLabel(a.ineligibleReason ?? 'Not eligible')}
               </option>
             ))}
           </select>
         </label>
         <label>
           <span>Trade size, USD</span>
-          <input name="tradeSize" type="number" min={1} step="any" inputMode="decimal" value={size} onChange={(e) => setSize(e.target.value)} aria-invalid={!valid} />
+          <input name="tradeSize" type="number" min={1} step="any" inputMode="decimal" value={size} onChange={(e) => setSize(e.target.value)} aria-invalid={!valid} disabled={offline} title={offline ? NEEDS_ENGINE : undefined} />
         </label>
-        <button type="submit" className="btn-primary" disabled={!valid || !pool || run.status === 'loading'}>
+        <button type="submit" className="btn-primary" disabled={offline || !valid || !pool || run.status === 'loading'} title={offline ? NEEDS_ENGINE : undefined}>
           {run.status === 'loading' ? 'Estimating…' : 'Estimate'}
         </button>
         {noPool.length > 0 && (
           <span className="dim small tc-nopool">
-            {noPool.map((a) => `${a.symbol}: ${a.poolUnavailableReason ?? 'no pool listed'}`).join(' · ')}
+            {noPool.map((a) => `${a.symbol}: ${reasonLabel(a.ineligibleReason ?? a.poolUnavailableReason ?? 'No pool listed')}`).join(' · ')}
           </span>
         )}
       </form>
 
-      {run.status === 'idle' && <p className="dim tc-pad">Pick a pool and a trade size, then Estimate.</p>}
+      {(!assets && !listError || run.status === 'loading') && (
+        <div className="tc-loading">
+          <State kind="loading" title={assets ? 'Estimating the trade cost…' : 'Reading the trading pools…'} compact />
+        </div>
+      )}
+      {run.status === 'idle' && assets && !applied && <p className="dim tc-pad">Pick a pool and a trade size, then Estimate.</p>}
+      {listError && <State kind="error" title="The trading pools did not load" error={listError} compact />}
       {run.status === 'error' && <p className="dim tc-pad">The estimate did not run: <span title={run.error}>{plainError(run.error)}</span></p>}
       {run.status === 'ok' && !data && <p className="dim tc-pad">The API returned no cost data for this pool.</p>}
       {data && run.status === 'ok' && (
@@ -158,7 +183,7 @@ export function TradeCost() {
                 <Term k="poolFee">Pool fee</Term>
               </dt>
               <dd>{data.feeBps != null ? `${fmtBps(data.feeBps)} bp` : '—'}</dd>
-              <dd className="dim small">{data.feeKnown ? 'read from the pool' : (data.feeReason ?? 'not known')}</dd>
+              <dd className="dim small">{data.feeKnown ? 'read from the pool' : reasonLabel(data.feeReason ?? 'Not known')}</dd>
             </div>
             <div>
               <dt>Price impact</dt>
@@ -180,7 +205,7 @@ export function TradeCost() {
                       '—'
                     )}
                   </dd>
-                  <dd className="dim small">{data.boundLabel ?? data.unavailableReason ?? ''}</dd>
+                  <dd className="dim small">{data.boundLabel ?? reasonLabel(data.unavailableReason ?? '')}</dd>
                 </>
               )}
             </div>
@@ -192,7 +217,7 @@ export function TradeCost() {
             <div>
               <dt>Verdict</dt>
               <dd>{verdictPill(run.result.verdict, ' pill-sm') ?? '—'}</dd>
-              <dd className="dim small">{data.unavailableReason ?? ''}</dd>
+              <dd className="dim small">{reasonLabel(data.unavailableReason ?? '')}</dd>
             </div>
           </dl>
           <SizeStrip sizes={data.sizes} smallest={data.smallestTradeUsd} largest={data.largestTradeUsd} mark={notional} />

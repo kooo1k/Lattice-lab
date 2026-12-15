@@ -218,6 +218,7 @@ export function Panes({
   influential = [],
   fullRange = true,
   regimeStates,
+  primaryRegimeOverlay = false,
   separateOutcome = false,
   onPick,
   events,
@@ -240,6 +241,8 @@ export function Panes({
   onPick?: (row: ModelRow) => void;
   /** The API's regime spans (the volatility-regime study), when the per-regime fits are not available. */
   regimeStates?: readonly { from: string; to: string; state: string }[];
+  /** Shade all three states on the fitted BTC pane while preserving its geometry. */
+  primaryRegimeOverlay?: boolean;
   /** The outcome in a pane of its own, first (one pane per unit: outcome, then each unit of the terms). */
   separateOutcome?: boolean;
   /** The API's macro releases, and which types to mark across the panes. */
@@ -282,7 +285,10 @@ export function Panes({
   }, [p.series, regimeByDate, regimesKnown, stressedKnown, regimeStates]);
   const reg = firstRegressor(p);
   const slope = p.coefficients.find((c) => c.term === reg?.id);
-  const spans = useMemo(() => regimeSpans(rows), [rows]);
+  const spans = useMemo(() => (
+    (primaryRegimeOverlay ? ['calm', 'normal', 'stressed'] as const : ['stressed'] as const)
+      .flatMap((state) => regimeSpans(rows, state).map((span) => ({ ...span, state })))
+  ), [primaryRegimeOverlay, rows]);
   // One pane per unit: terms of a unit share a pane; the outcome joins the pane of its own unit as paired bars.
   const inputs = useMemo(() => inputPanes(p, u, p.spec.y, separateOutcome), [p, u, separateOutcome]);
   if (!rows.length) return <div className="mf-panes mf-empty">The model returned no rows.</div>;
@@ -467,8 +473,8 @@ export function Panes({
                 <div className="mf-pane-title">{titles[k]}</div>
               </foreignObject>
               <rect x={M.l} y={b.top} width={w - M.l - M.r} height={b.height} className="mf-pane-bg" />
-              {spans.map((s, j) => (
-                <rect key={j} x={Math.max(M.l, sx(s.from))} y={b.top} width={Math.max(0, Math.min(w - M.r, sx(s.to)) - Math.max(M.l, sx(s.from)))} height={b.height} className="mf-regime" />
+              {(!primaryRegimeOverlay || b.id === 'fit') && spans.map((s, j) => (
+                <rect key={j} x={Math.max(M.l, sx(s.from))} y={b.top} width={Math.max(0, Math.min(w - M.r, sx(s.to)) - Math.max(M.l, sx(s.from)))} height={b.height} className={primaryRegimeOverlay ? `rm-shade rt-${s.state}` : 'mf-regime'} />
               ))}
             </g>
           ))}

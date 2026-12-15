@@ -5,16 +5,19 @@
 import type { Instrument, StudyResult } from '@contracts';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, describeError } from '@/lib/api';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
 import { provenanceTitle } from '@/lib/freshness';
 import { DEFAULT_FILTERS, QUOTE_PRESETS, cellTitle, filterError, fmtCell, screenQuery, screenTable, sortRows, type ScreenFilters } from '@/lib/onchainScreen';
 import { PoolStudies } from './PoolStudies';
 import { useReportProvenance } from './ProvenanceProvider';
 import { State } from './State';
 import { ProvenanceLine, StatList } from './StudyResultView';
+import { useEngineOffline } from './EngineBoundary';
 
 type Load = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
 
 export function OnchainScreen({ studyIds, instruments }: { studyIds: ReadonlySet<string>; instruments: readonly Instrument[] }) {
+  const offline = useEngineOffline();
   const [draft, setDraft] = useState<ScreenFilters>(DEFAULT_FILTERS);
   const [applied, setApplied] = useState<ScreenFilters>(DEFAULT_FILTERS);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
@@ -50,6 +53,11 @@ export function OnchainScreen({ studyIds, instruments }: { studyIds: ReadonlySet
 
   return (
     <div className="screen">
+      {missing.length === 0 || studyIds.size === 0 ? (
+        <PoolStudies instruments={instruments} />
+      ) : (
+        <p className="small dim screen-next">Pool depth and exit liquidity are not in this API&rsquo;s catalogue.</p>
+      )}
       <form
         className="screen-filters"
         onSubmit={(e) => {
@@ -58,6 +66,7 @@ export function OnchainScreen({ studyIds, instruments }: { studyIds: ReadonlySet
         }}
         aria-label="Pool screen filters"
       >
+        <fieldset className="engine-fields" disabled={offline} title={offline ? NEEDS_ENGINE : undefined}>
         <label>
           <span>Min liquidity, USD</span>
           <input name="minLiquidityUsd" className="mono" inputMode="decimal" value={draft.minLiquidityUsd} onChange={(e) => set('minLiquidityUsd', e.target.value)} placeholder="no limit" />
@@ -92,11 +101,12 @@ export function OnchainScreen({ studyIds, instruments }: { studyIds: ReadonlySet
             {error}
           </span>
         )}
+        </fieldset>
       </form>
 
       {load.status === 'loading' && <State compact kind="loading" title="Screening Solana pools…" />}
       {load.status === 'error' && (
-        <State compact kind="error" title="The pool screen could not be loaded" error={load.error} action={{ label: 'Retry', onClick: () => setTick((t) => t + 1) }} />
+        <State compact kind="error" title="The pool screen could not be loaded" error={load.error} action={offline ? undefined : { label: 'Retry', onClick: () => setTick((t) => t + 1) }} />
       )}
       {result && !table && <State compact kind="error" title="The screen did not return a table" error={`The screen answered with a ${result.payload.kind} instead of a table.`} />}
       {result && table && (
@@ -150,11 +160,6 @@ export function OnchainScreen({ studyIds, instruments }: { studyIds: ReadonlySet
           )}
           <ProvenanceLine provenance={result.provenance} />
         </>
-      )}
-      {missing.length === 0 || studyIds.size === 0 ? (
-        <PoolStudies instruments={instruments} />
-      ) : (
-        <p className="small dim screen-next">Pool depth and exit liquidity are not in this API&rsquo;s catalogue.</p>
       )}
     </div>
   );

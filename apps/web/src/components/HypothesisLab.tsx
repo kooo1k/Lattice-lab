@@ -9,6 +9,8 @@ import type { HypothesisResult, HypothesisSpec, Instrument, StudyResult } from '
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError } from '@/lib/api';
+import { reasonLabel } from '@/lib/reasons';
+import { studyDisplayName } from '@/lib/studyNames';
 import { fmtNum, fmtP, labelWords, verdictInfo } from '@/lib/format';
 import { evidence, FREQ_LABEL, hypothesisPython, plainApiText, leadLagModel, TRANSFORM_LABEL, workspaceRefs } from '@/lib/hypothesis';
 import {
@@ -17,7 +19,6 @@ import {
   builderProblems,
   buildSpec,
   DIRECTION_OPTIONS,
-  builderFromSpec,
   labHref,
   SAMPLE_FREQS,
   TIMINGS,
@@ -36,32 +37,40 @@ import { useReportProvenance } from './ProvenanceProvider';
 import { BlinkCard } from './BlinkShare';
 import { ParamSummary } from './ParamSummary';
 import { State } from './State';
+import { AppPageHeader } from './AppPageHeader';
 import { AssumptionWarnings } from './MacroStudies';
 import { VerdictBadge } from './StudyResultView';
 import { useWorkspaceList } from './WorkspaceSwitcher';
 
 import { Terms } from './Term';
+import { useSnapshotMode } from './SnapshotStamp';
+import { useDataEnd } from './useDataAsOf';
+import { useEngineOffline } from './EngineBoundary';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
 type Run =
   | { status: 'idle' }
   | { status: 'running'; spec: HypothesisSpec }
-  | { status: 'ok'; spec: HypothesisSpec; result: HypothesisResult; note: string }
-  | { status: 'error'; error: string; spec: HypothesisSpec };
+  | { status: 'ok'; result: HypothesisResult; note: string; href: string }
+  | { status: 'error'; error: string; spec: HypothesisSpec; href: string };
 
 const noteKey = (resultId: string) => `lattice.labNote.${resultId}`;
-const today = () => new Date().toISOString().slice(0, 10);
 
 /** Series the lab can test: those with a price, yield or level the API serves daily. */
 const TESTABLE = new Set(['crypto', 'solana_token', 'tokenized_stock', 'tokenized_commodity', 'rate', 'liquidity', 'fx']);
 
 export function HypothesisLab() {
+  const offline = useEngineOffline();
+  const dataEnd = useDataEnd();
+  const snapshot = useSnapshotMode();
   const params = useSearchParams();
   const router = useRouter();
   const [instruments, setInstruments] = useState<Instrument[]>([]);
-  const [asOf, setAsOf] = useState<string | null>(null);
+  const [ineligible, setIneligible] = useState<Map<string, string>>(new Map());
+  const asOf = dataEnd == null ? null : new Date(dataEnd).toISOString().slice(0, 10);
   const [listError, setListError] = useState<string | null>(null);
   const [listTry, setListTry] = useState(0);
   const defaults = useMemo<LabBuilder>(() => {
-    const to = asOf ?? today();
+    const to = asOf ?? '';
     return { cause: DEFAULT_WEEKEND_ASSET, effect: '', timing: 'weekend', direction: 'either', freq: '1w', from: WEEKEND_MODEL.from.slice(0, 10), to, alpha: 0.05 };
   }, [asOf]);
   const [b, setB] = useState<LabBuilder | null>(null);
@@ -80,10 +89,10 @@ export function HypothesisLab() {
         setInstruments([]);
         setListError(describeError(e));
       });
-    api
-      .health()
-      .then((h) => setAsOf(h.snapshotAt ? h.snapshotAt.slice(0, 10) : today()))
-      .catch(() => setAsOf(today()));
+    api.weekendAssets()
+      .then(({ assets }) => setIneligible(new Map(assets.filter((asset) => !asset.eligible).map((asset) =>
+        [asset.asset, reasonLabel(asset.ineligibleReason ?? 'Not eligible')]))))
+      .catch(() => undefined);
   }, [listTry]);
   // The controls start from the link's settings, else the defaults, once the data date is known.
   useEffect(() => {
@@ -94,13 +103,19 @@ export function HypothesisLab() {
   const symbol = useCallback((id: string) => instruments.find((i) => i.id === id)?.symbol ?? id, [instruments]);
   const set = (patch: Partial<LabBuilder>) => setB((cur) => (cur ? { ...cur, ...patch } : cur));
   const problems = b && instruments.length ? builderProblems(b, instruments) : ['Loading the series…'];
+  if (b) {
+    for (const id of new Set([b.cause, ...(b.timing === 'weekend' ? [] : [b.effect])])) {
+      const reason = ineligible.get(id);
+      if (reason) problems.push(`${symbol(id)} · ${reason}`);
+    }
+  }
 
-  const runSpec = useCallback(async (s: HypothesisSpec, n0: string) => {
+  const runSpec = useCallback(async (s: HypothesisSpec, n0: string, href: string, record = true) => {
     const n = ++seq.current;
     setInspect(null);
     setRun({ status: 'running', spec: s });
     try {
-      const result = await api.runHypothesis(s, 'lab', true);
+      const result = await api.runHypothesis(s, 'lab', record);
       if (n !== seq.current) return;
       // The note is the user's own words: kept with this result, never sent for interpretation.
       try {
@@ -108,17 +123,23 @@ export function HypothesisLab() {
       } catch {
         /* storage refused: the note still shows for this session */
       }
-      setRun({ status: 'ok', spec: result.spec, result, note: n0.trim() });
+      setRun({ status: 'ok', result, note: n0.trim(), href });
     } catch (e) {
-      if (n === seq.current) setRun({ status: 'error', error: describeError(e), spec: s });
+      if (n === seq.current) setRun({ status: 'error', error: describeError(e), spec: s, href });
     }
   }, []);
 
   const submit = () => {
-    if (!b || problems.length) return;
-    router.replace(labHref(b), { scroll: false });
-    void runSpec(buildSpec(b, instruments), note);
+    if (!b || problems.length || offline) return;
+    const href = labHref(b);
+    router.replace(href, { scroll: false });
+    void runSpec(buildSpec(b, instruments), note, href);
   };
+
+  useEffect(() => {
+    if (!offline || !b || !instruments.length || run.status !== 'idle' || problems.length) return;
+    void runSpec(buildSpec(b, instruments), '', labHref(b), false);
+  }, [b, instruments, offline, problems.length, run.status, runSpec]);
 
   const result = run.status === 'ok' ? run.result : null;
   const groups = useMemo(() => result?.tests.map((t) => ({ usedBy: `Lab · ${testName(t)}`, provenance: t.provenance })) ?? [], [result]);
@@ -131,25 +152,28 @@ export function HypothesisLab() {
 
   return (
     <div className="lab">
+      <AppPageHeader title={cause ? `Hypothesis lab · ${cause.symbol}` : 'Hypothesis lab'} actions={
+        <button type="submit" className="btn-primary" form="lab-builder" disabled={offline || busy || problems.length > 0} title={offline ? NEEDS_ENGINE : undefined}>
+          {busy ? 'Testing…' : 'Run tests'}
+        </button>
+      } />
       <section className="lab-card lab-claim" aria-label="Test builder">
-        <div className="lab-head">
-          <h2>Build a test</h2>
-          <span className="muted small">every setting is explicit; nothing is read from the note</span>
-        </div>
         <form
+          id="lab-builder"
           className="lab-builder"
           onSubmit={(e) => {
             e.preventDefault();
             submit();
           }}
         >
+          <fieldset className="engine-fields" disabled={offline} title={offline ? NEEDS_ENGINE : undefined}>
           <label>
             <span>Cause</span>
             <select name="cause" value={b?.cause ?? ''} onChange={(e) => set({ cause: e.target.value })} disabled={!b || !series.length}>
               {!series.length && <option value="">{listError ? 'Series unavailable' : 'Loading…'}</option>}
               {series.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.symbol} · {i.name}
+                <option key={i.id} value={i.id} disabled={ineligible.has(i.id)}>
+                  {i.symbol} · {ineligible.get(i.id) ?? i.name}
                 </option>
               ))}
             </select>
@@ -159,8 +183,8 @@ export function HypothesisLab() {
             <select name="effect" value={weekend ? (b?.cause ?? '') : (b?.effect ?? '')} onChange={(e) => set({ effect: e.target.value })} disabled={!b || weekend || !series.length}>
               <option value="">Pick a series</option>
               {series.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.symbol} · {i.name}
+                <option key={i.id} value={i.id} disabled={ineligible.has(i.id)}>
+                  {i.symbol} · {ineligible.get(i.id) ?? i.name}
                 </option>
               ))}
             </select>
@@ -217,9 +241,7 @@ export function HypothesisLab() {
             <span>Hypothesis note (optional)</span>
             <input name="note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} autoComplete="off" placeholder="Your own words, saved with the run" />
           </label>
-          <button type="submit" className="btn-run" disabled={busy || problems.length > 0}>
-            {busy ? 'Testing…' : 'Run tests'}
-          </button>
+          </fieldset>
         </form>
         {b && instruments.length > 0 && problems.length > 0 && <div className="dim small">{problems.join(' ')}</div>}
         {b && b.timing !== 'same' && b.timing !== 'weekend' && b.freq && (
@@ -241,10 +263,12 @@ export function HypothesisLab() {
       )}
       {run.status === 'running' && <State kind="loading" title="Running the test battery…" />}
       {run.status === 'error' && (
-        <State kind="error" title="The tests could not be run" error={run.error} action={{ label: 'Retry', onClick: () => void runSpec(run.spec, note) }} />
+        <State kind="error" title="The tests could not be run" error={run.error} action={offline ? undefined : { label: 'Retry', onClick: () => void runSpec(run.spec, note, run.href) }} />
       )}
 
       {result && (
+        <>
+        <VerdictCard result={result} />
         <div className="lab-grid">
           <section className="lab-card lab-main" aria-label="Test battery">
             <div className="lab-head">
@@ -261,7 +285,7 @@ export function HypothesisLab() {
                 <span className="dim">Your note:</span> {run.note}
               </p>
             )}
-            {stale?.status === 'stale' && (
+            {!snapshot && stale?.status === 'stale' && (
               <p className="lab-stale small" role="status">
                 <span className="stale-tag">stale</span> {stale.reason}
               </p>
@@ -310,7 +334,6 @@ export function HypothesisLab() {
             </div>
           ) : (
             <aside className="lab-side" aria-label="Verdict and actions">
-              <VerdictCard result={result} />
               <section className="lab-card">
                 <h2 className="lab-h">What would change the verdict</h2>
                 {result.wouldChange.length ? (
@@ -323,7 +346,7 @@ export function HypothesisLab() {
                   <p className="muted small">The API listed nothing that would change it.</p>
                 )}
               </section>
-              <Actions result={result} note={run.status === 'ok' ? run.note : ''} onRetest={() => void runSpec(result.spec, note)} busy={busy} />
+              {run.status === 'ok' && <Actions result={result} note={run.note} href={run.href} onRetest={() => void runSpec(result.spec, note, run.href)} busy={busy} />}
               <div className="lab-prov dim small">
                 {provenance.length
                   ? [...new Set(provenance.map((p) => `${sourceName(p)} · ${feedLabel(p)}`))].join(' · ')
@@ -333,13 +356,14 @@ export function HypothesisLab() {
             </aside>
           )}
         </div>
+        </>
       )}
     </div>
   );
 }
 
 function testName(t: StudyResult): string {
-  return labelWords(t.payload.kind === 'lens' || t.payload.kind === 'pane' ? t.payload.title : t.studyId);
+  return studyDisplayName(t.studyId, labelWords(t.payload.kind === 'lens' || t.payload.kind === 'pane' ? t.payload.title : t.studyId));
 }
 
 function TestLine({ t, active, onInspect }: { t: StudyResult; active: boolean; onInspect: () => void }) {
@@ -394,7 +418,8 @@ function VerdictCard({ result }: { result: HypothesisResult }) {
 
 // ---------- actions (HL-06) ----------
 
-function Actions({ result, note, onRetest, busy }: { result: HypothesisResult; note: string; onRetest: () => void; busy: boolean }) {
+function Actions({ result, note, href, onRetest, busy }: { result: HypothesisResult; note: string; href: string; onRetest: () => void; busy: boolean }) {
+  const offline = useEngineOffline();
   const spec = result.spec;
   const workspaces = useWorkspaceList();
   const router = useRouter();
@@ -437,7 +462,7 @@ function Actions({ result, note, onRetest, busy }: { result: HypothesisResult; n
     <section className="lab-card lab-actions" aria-label="Use it">
       <h2 className="lab-h">Use it</h2>
       <div className="lab-add">
-        <button type="button" className="lab-action primary" onClick={() => void addToWorkspace()}>
+        <button type="button" className="lab-action primary" onClick={() => void addToWorkspace()} disabled={offline} title={offline ? NEEDS_ENGINE : undefined}>
           Add to workspace as a link
           <span className="small">its tests, on this sample</span>
         </button>
@@ -449,19 +474,19 @@ function Actions({ result, note, onRetest, busy }: { result: HypothesisResult; n
           ))}
         </select>
       </div>
-      <button type="button" className="lab-action" onClick={onRetest} disabled={busy}>
+      <button type="button" className="lab-action" onClick={onRetest} disabled={offline || busy} title={offline ? NEEDS_ENGINE : undefined}>
         Re-test now
         <span className="small">runs the battery again with the current settings</span>
       </button>
       <button type="button" className="lab-action" onClick={() => void copy((note ? `# Note: ${note.replace(/\n/g, ' ')}\n` : '') + hypothesisPython(result), 'Copied the full analysis as Python.')}>
         Copy the full analysis as Python
       </button>
-      <button type="button" className="lab-action" onClick={() => void copy(window.location.origin + labHref(builderFromSpec(spec)), 'Copied a link that opens this test.')}>
+      <button type="button" className="lab-action" onClick={() => void copy(window.location.origin + href, 'Copied a link that opens this test.')}>
         Copy a link to this test
       </button>
       <div className="lab-blink">
         <span className="lab-label">Share as Blink</span>
-        {result.blinkUrl ? (
+        {offline ? <button type="button" className="wb-ctl" disabled title={NEEDS_ENGINE}>Open Blink</button> : result.blinkUrl ? (
           <BlinkCard blinkUrl={result.blinkUrl} />
         ) : (
           <span className="small muted">The API returned no Blink link for this result.</span>

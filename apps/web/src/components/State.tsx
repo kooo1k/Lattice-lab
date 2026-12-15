@@ -6,6 +6,7 @@ import { plainError } from '@/lib/provenance';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { stateHint } from '@/lib/states';
+import { useQueuedRequests } from './useQueuedRequests';
 
 export type StateKind = 'loading' | 'empty' | 'error';
 export type StateAction = { label: string; onClick: () => void } | { label: string; href: string };
@@ -26,6 +27,7 @@ export function State({
   error?: string;
   compact?: boolean;
 }) {
+  const queued = useQueuedRequests();
   const actions = action ? (Array.isArray(action) ? action : [action]) : [];
   const hint = kind === 'error' && error ? stateHint(error) : null;
   const detail = error ? plainError(error) : null;
@@ -44,7 +46,7 @@ export function State({
             !
           </span>
         )}
-        {title}
+        {kind === 'loading' && queued ? 'Queued…' : title}
       </div>
       {children && <div className="st-body">{children}</div>}
       {hint && <div className="st-body">{hint}</div>}

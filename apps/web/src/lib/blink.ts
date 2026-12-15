@@ -16,7 +16,6 @@ export function actionUrlOf(blinkUrl: string | null | undefined): string | null 
     return null;
   }
 }
-
 /** The URL when it is a plain web address (http or https), else null: links from the API are opened only then. */
 export function httpUrl(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -59,12 +58,3 @@ export function parseAction(json: unknown): ActionPreview | null {
     buttons: linked.length ? linked : typeof a.label === 'string' ? [a.label] : [],
   };
 }
-
-/** The claim a workbench pair is shared as: "<driver> predicts <outcome>", in the names the parser knows. */
-export function pairClaim(driver: string, outcome: string): string {
-  return `${driver} predicts ${outcome}`;
-}
-
-export const WEEKEND_CLAIM = 'Weekend trading in tokenized NVIDIA predicts Monday’s open';
-/** The weekend claim for one tokenized stock, named by its symbol as the API lists it. */
-export const weekendClaim = (symbol: string) => `Weekend trading in ${symbol} predicts Monday’s open`;

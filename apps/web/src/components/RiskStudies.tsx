@@ -4,12 +4,12 @@
 // common factors in the Workstation's lens panel. Every number is the API's; these only place them.
 import type { StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
-import { api, describeError } from '@/lib/api';
+import { api, dataEnd, describeError } from '@/lib/api';
 import { fmtNum, fmtP } from '@/lib/format';
 import { plainError } from '@/lib/provenance';
 import { rangeEnding } from '@/lib/regimeMap';
 import { readFactors, readIrf, readStressReplay, readVarEs, type Irf, type VarEs } from '@/lib/riskStudies';
-import { formatDay } from '@/lib/time';
+import { dataCutoff, formatDay } from '@/lib/time';
 import { seriesMetadata } from '@/lib/units';
 import { V4 } from '@/lib/theme';
 import { verdictPill } from './ModelPage';
@@ -21,7 +21,7 @@ export type Load = { status: 'loading' } | { status: 'ok'; result: StudyResult }
 const pct = (v: number | null | undefined, d = 1) => (v == null ? '—' : `${v.toFixed(d)}%`);
 const sgn = (v: number | null | undefined, d = 1) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%`);
 
-/** Runs one study for the page (not recorded in the ledger), over the 730 days ending today (snapshot-aligned). */
+/** Runs one study for the page over the requested window at the data cut. */
 export function useStudy(studyId: string, params: Record<string, unknown> | null, days = 730, workspaceId = 'weekend'): Load {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const key = JSON.stringify(params);
@@ -29,11 +29,9 @@ export function useStudy(studyId: string, params: Record<string, unknown> | null
     if (!params) return;
     let live = true;
     setLoad({ status: 'loading' });
-    const today = new Date();
-    const end = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
-    api
-      .runStudy({ studyId, params, range: rangeEnding(end, days), workspaceId, record: false })
-      .then((result) => live && setLoad({ status: 'ok', result }))
+    dataEnd()
+      .then((end) => live ? api.runStudy({ studyId, params, range: rangeEnding(dataCutoff(end), days), workspaceId, record: false }) : null)
+      .then((result) => live && result && setLoad({ status: 'ok', result }))
       .catch((e: unknown) => live && setLoad({ status: 'error', error: describeError(e) }));
     return () => {
       live = false;

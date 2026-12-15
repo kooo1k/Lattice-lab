@@ -5,13 +5,13 @@
 // number is the API's; these only place them. The words are written by hand.
 import type { StudyResult } from '@contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, describeError } from '@/lib/api';
+import { api, dataEnd, describeError } from '@/lib/api';
 import { fmtNum, fmtP } from '@/lib/format';
 import { plainError } from '@/lib/provenance';
 import { rangeEnding } from '@/lib/regimeMap';
 import { EVENT_NAME, type EventType as ReleaseType } from '@/lib/events';
 import { ESTIMATOR_NAME, GARCH_PARAM, readEventStudy, readGarch, readRealizedVol, readStationarity, readWarnings, type AssumptionWarning, type EventType } from '@/lib/macroStudies';
-import { formatDay } from '@/lib/time';
+import { dataCutoff, formatDay } from '@/lib/time';
 import { seriesMetadata } from '@/lib/units';
 import { V4 } from '@/lib/theme';
 import { verdictPill } from './ModelPage';
@@ -243,34 +243,61 @@ function warningText(w: AssumptionWarning, nameOf: (id: string) => string): { ti
 }
 
 /** The API's structured warnings about a regression's inputs and errors, one small line each. Nothing when none. */
-export function AssumptionWarnings({ result, nameOf: given = (id) => id, compact = false }: { result: Pick<StudyResult, 'params' | 'payload'> | null | undefined; nameOf?: (id: string) => string; compact?: boolean }) {
-  const ws = readWarnings(result);
-  if (!ws.length || !result) return null;
-  // The warning names a series by the key the study used: an instrument id, or the study's own "x"/"y" input.
-  const meta = seriesMetadata(result);
-  const nameOf = (key: string) => {
-    const id = (key === 'x' || key === 'y') && typeof result.params[key] === 'string' ? (result.params[key] as string) : key;
-    return meta[id]?.label?.split(',')[0] || given(id);
-  };
+export function AssumptionWarnings({
+  result,
+  nameOf: given = (id) => id,
+  compact = false,
+  weekend,
+}: {
+  result: Pick<StudyResult, 'params' | 'payload'> | null | undefined;
+  nameOf?: (id: string) => string;
+  compact?: boolean;
+  weekend?: { result: StudyResult | null; term: string; label: string };
+}) {
+  const warnings: { warning: AssumptionWarning; title: string; why: string; fits: string[] }[] = [];
+  const stationarity = new Map<string, (typeof warnings)[number]>();
+  for (const study of [result, weekend?.result]) {
+    if (!study) continue;
+    const meta = seriesMetadata(study);
+    for (const warning of readWarnings(study)) {
+      const alias = weekend && warning.series === (study === result ? weekend.term : 'weekend move');
+      const nameOf = (key: string) => {
+        if (alias) return weekend.label;
+        const id = (key === 'x' || key === 'y') && typeof study.params[key] === 'string' ? String(study.params[key]) : key;
+        return meta[id]?.label?.split(',')[0] || given(id);
+      };
+      const entry = { warning, ...warningText(warning, nameOf), fits: warning.fit ? [warning.fit] : [] };
+      if (warning.code === 'non_stationary_input' && warning.series) {
+        const key = JSON.stringify([alias ? weekend.term : warning.series, entry.title, warning.n, warning.pAdf, warning.pKpss]);
+        const existing = stationarity.get(key);
+        if (existing) {
+          if (warning.fit && !existing.fits.includes(warning.fit)) existing.fits.push(warning.fit);
+          continue;
+        }
+        stationarity.set(key, entry);
+      }
+      warnings.push(entry);
+    }
+  }
+  if (!warnings.length) return null;
   if (compact) {
-    const text = ws.map((w) => warningText(w, nameOf)).map((t) => `${t.title}: ${t.why}`).join('\n');
+    const text = warnings.map((w) => `${w.title}: ${w.why}`).join('\n');
     return (
-      <span className="aw-mark" title={text} role="img" aria-label={`${ws.length} assumption warning${ws.length === 1 ? '' : 's'}: ${text}`}>
+      <span className="aw-mark" title={text} role="img" aria-label={`${warnings.length} assumption warning${warnings.length === 1 ? '' : 's'}: ${text}`}>
         !
       </span>
     );
   }
   return (
     <ul className="aw" aria-label="Assumption warnings">
-      {ws.map((w, i) => {
-        const t = warningText(w, nameOf);
+      {warnings.map(({ warning: w, title, why, fits }, i) => {
         return (
           <li key={`${w.code}${w.series ?? ''}${i}`} title={w.message}>
             <span className="aw-icon" aria-hidden="true">
               !
             </span>
-            <b>{t.title}</b> <span>{t.why}</span>
-            {w.fit && <span className="dim"> · {w.fit}</span>}
+            <b>{title}</b> <span>{why}</span>
+            {fits.length > 0 && <span className="dim"> · {fits.join(', ')}</span>}
           </li>
         );
       })}
@@ -338,12 +365,9 @@ function StationarityRows({ id, name, workspaceId, weekly }: { id: string; name:
   useEffect(() => {
     let live = true;
     setLoad({ status: 'loading' });
-    const today = new Date();
-    const end = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
-    const range = wFrom && wTo ? { from: wFrom, to: wTo } : rangeEnding(end, 365);
-    api
-      .runBatch(FORMS.flatMap((transform) => (['adf', 'kpss'] as const).map((studyId) => ({ studyId, params: { y: id, transform }, range, workspaceId, record: false }))))
-      .then((results) => live && setLoad({ status: 'ok', results }))
+    const sample = wFrom && wTo ? Promise.resolve({ from: wFrom, to: wTo }) : dataEnd().then((end) => rangeEnding(dataCutoff(end), 365));
+    sample.then((range) => live ? api.runBatch(FORMS.flatMap((transform) => (['adf', 'kpss'] as const).map((studyId) => ({ studyId, params: { y: id, transform }, range, workspaceId, record: false })))) : null)
+      .then((results) => live && results && setLoad({ status: 'ok', results }))
       .catch((e: unknown) => live && setLoad({ status: 'error', error: describeError(e) }));
     return () => {
       live = false;

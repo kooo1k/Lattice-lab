@@ -3,10 +3,11 @@
 // Command bar (BL-06): type to add a study, change the instrument, run a test or select a range.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { parseCommands, suggestions, type Command, type CommandContext } from '@/lib/command';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
 
 const EXAMPLES = ['add rolling beta BTC ~ US10Y_real 60D', 'test granger', 'use ETH', 'range 29 Oct to now', 'remove placebo'];
 
-export function CommandBar({ ctx, onRun }: { ctx: CommandContext; onRun: (cmds: Command[]) => string }) {
+export function CommandBar({ ctx, onRun, disabled = false }: { ctx: CommandContext; onRun: (cmds: Command[]) => string; disabled?: boolean }) {
   const [value, setValue] = useState('');
   const [focused, setFocused] = useState(false);
   const [active, setActive] = useState(-1);
@@ -80,7 +81,8 @@ export function CommandBar({ ctx, onRun }: { ctx: CommandContext; onRun: (cmds: 
           aria-autocomplete="list"
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
           placeholder="Search series, studies…"
-          title="Search a series, or type a command: add rolling beta BTC ~ US10Y_real 60D · test granger"
+          disabled={disabled}
+          title={disabled ? NEEDS_ENGINE : 'Search a series, or type a command: add rolling beta BTC ~ US10Y_real 60D · test granger'}
           value={value}
           spellCheck={false}
           autoComplete="off"

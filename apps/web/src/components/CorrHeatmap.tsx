@@ -9,16 +9,18 @@ import { plainError } from '@/lib/provenance';
 import type { StudyDef, StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { api, describeError } from '@/lib/api';
+import { cachePerEngine, NEEDS_ENGINE } from '@/lib/engineMode';
+import { useEngineOffline } from './EngineBoundary';
 import { corrWindows, readCorrMatrix, type CorrCell } from '@/lib/corrMatrix';
 import { fmtP } from '@/lib/format';
 import { Term } from './Term';
 
 type Load = { status: 'idle' } | { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; result: StudyResult };
 
-let defsP: Promise<StudyDef[]> | null = null;
-const cache = new Map<string, Promise<StudyResult>>();
+const cacheFor = cachePerEngine(() => ({ defs: null as Promise<StudyDef[]> | null, runs: new Map<string, Promise<StudyResult>>() }));
 
 function run(ids: string[], window: number, range: { from: string; to: string }, workspaceId: string): Promise<StudyResult> {
+  const cache = cacheFor().runs;
   const key = JSON.stringify([ids, window, range, workspaceId]);
   let hit = cache.get(key);
   if (!hit) {
@@ -51,6 +53,7 @@ export function CorrHeatmap({
   title: string;
   workspaceId: string;
 }) {
+  const offline = useEngineOffline();
   const [windows, setWindows] = useState<number[]>([]);
   const [win, setWin] = useState<number | null>(null);
   const [load, setLoad] = useState<Load>({ status: 'idle' });
@@ -58,14 +61,15 @@ export function CorrHeatmap({
 
   useEffect(() => {
     let live = true;
-    (defsP ??= api.studies())
+    const cache = cacheFor();
+    (cache.defs ??= api.studies())
       .then((defs) => {
         if (!live) return;
         const ws = corrWindows(defs);
         setWindows(ws);
         setWin((w) => w ?? ws[0] ?? null);
       })
-      .catch(() => (defsP = null));
+      .catch(() => (cache.defs = null));
     return () => {
       live = false;
     };
@@ -100,7 +104,7 @@ export function CorrHeatmap({
         {windows.length > 0 && (
           <div className="seg-group" role="group" aria-label="Correlation window">
             {windows.map((w) => (
-              <button key={w} type="button" aria-pressed={win === w} onClick={() => setWin(w)} title={`${w} trading days`}>
+              <button key={w} type="button" aria-pressed={win === w} onClick={() => setWin(w)} disabled={offline && win !== w} title={offline && win !== w ? NEEDS_ENGINE : `${w} trading days`}>
                 {w}D
               </button>
             ))}

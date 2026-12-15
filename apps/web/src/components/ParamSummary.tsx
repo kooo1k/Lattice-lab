@@ -6,6 +6,7 @@
 import type { Instrument, StudyDef } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
+import { cachePerEngine } from '@/lib/engineMode';
 import { DERIVED_NAMES } from '@/lib/ledger';
 import { paramSummary } from '@/lib/params';
 
@@ -14,10 +15,11 @@ interface Catalogue {
   instruments: Instrument[];
   pools: Map<string, string>;
 }
-let pending: Promise<Catalogue> | null = null;
+const cacheFor = cachePerEngine(() => ({ pending: null as Promise<Catalogue> | null }));
 function loadCatalogue(): Promise<Catalogue> {
-  if (!pending)
-    pending = Promise.all([
+  const cache = cacheFor();
+  if (!cache.pending)
+    cache.pending = Promise.all([
       api.studies().catch(() => [] as StudyDef[]),
       api.instruments().catch(() => [] as Instrument[]),
       api
@@ -29,7 +31,7 @@ function loadCatalogue(): Promise<Catalogue> {
       instruments,
       pools: new Map(assets.flatMap((a) => (a.poolAddress && a.poolLabel ? [[a.poolAddress, a.poolLabel] as [string, string]] : []))),
     }));
-  return pending;
+  return cache.pending;
 }
 
 /** Study defaults, instrument names and pool names, loaded once for every parameter summary on the page. */
@@ -70,7 +72,7 @@ export function ParamSummary({
   if (!s.relation && !s.chips.length) return <span className="dim">—</span>;
   return (
     <div className="psum">
-      {s.relation && <div className="psum-rel">{s.relation}</div>}
+      {s.relation && <div className="psum-rel" title={s.relation}>{s.relation}</div>}
       {s.chips.length > 0 && (
         <div className="psum-chips">
           {shown.map((c) => (

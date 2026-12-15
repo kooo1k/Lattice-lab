@@ -5,12 +5,14 @@
 // the session per request, so switching views does not refit.
 import { useEffect, useState } from 'react';
 import { api, describeError, type RunRequest } from '@/lib/api';
+import { cachePerEngine } from '@/lib/engineMode';
 import type { RegimeFit } from './Companions';
 
 type Fits = Record<'calm' | 'stressed', RegimeFit>;
-const cache = new Map<string, Promise<RegimeFit>>();
+const cacheFor = cachePerEngine(() => new Map<string, Promise<RegimeFit>>());
 
 function fitOnce(req: RunRequest, regime: 'calm' | 'stressed'): Promise<RegimeFit> {
+  const cache = cacheFor();
   const r = { ...req, params: { ...req.params, regime } };
   const key = JSON.stringify(r);
   let p = cache.get(key);

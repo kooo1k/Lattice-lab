@@ -1,19 +1,11 @@
-// Landing page (UI-12). The hero example is the Weekend gap result for the default asset as the API returns it, live
-// when the API answers (refreshed hourly) and otherwise as it returned it on RECORDED_ON, written as factual result
-// lines (the workstation's answer card in short). The page places numbers and computes nothing.
-import type { ModelPayload } from '@contracts';
 import Link from 'next/link';
+import { Logo } from '@/components/Logo';
+import { LandingExampleCard } from '@/components/LandingExampleCard';
 import type { ReactNode } from 'react';
-import { fmtNum, fmtP, verdictInfo } from '@/lib/format';
 import { LandingDataUsed } from '@/components/LandingDataUsed';
-import { RECORDED_ON, weekendExample } from '@/lib/landingExample';
-import { ALPHA } from '@/lib/ledger';
-import { firstRegressor, fmtMove, signed, termLabel } from '@/lib/modelFit';
-import { formatDay } from '@/lib/time';
-import { weekendContrast } from '@/lib/weekend';
-import { breakTests, influenceOf } from '@/lib/weekendDiag';
+import { ChartAttribution, DataAttribution } from '@/components/DataAttribution';
+import { SnapshotStamp } from '@/components/SnapshotStamp';
 
-export const revalidate = 3600;
 
 export const metadata = {
   title: 'Lattice · research workstation for crypto, tokenized stocks and Solana pools',
@@ -21,32 +13,11 @@ export const metadata = {
     'A research workstation for Bitcoin, tokenized stocks and Solana pools: CoinGecko and FRED data, cleaned and aligned, tested with stated intervals and checks.',
 };
 
-export default async function Landing() {
-  const ex = await weekendExample();
-  const model = ex.model.payload as ModelPayload;
-  const contrast = weekendContrast(ex.gap, ex.model);
-  const rows = model.series;
-  const sample = [...ex.model.provenance, ...ex.gap.provenance].some((p) => p.sample);
-  const reg = firstRegressor(model);
-  const c = model.coefficients.find((k) => k.term === reg?.id);
-  const verdict = verdictInfo(ex.gap.verdict ?? ex.model.verdict);
-  const vb = breakTests(ex.gap).find((t) => t.usedForVerdict) ?? null;
-  const infl = influenceOf(ex.gap);
-  const gain = contrast?.gain ?? null;
-  const beats = contrast?.edge == null ? null : contrast.edge === 'some';
-  const yesNo = (v: boolean | null) => (v == null ? 'not tested' : v ? 'yes' : 'no');
-  const ci = (lo: number, hi: number) => `[${signed(lo, 2)}, ${signed(hi, 2)}]`;
-
+export default function Landing() {
   return (
     <div className="lp">
       <header className="lp-nav">
-        <Link href="/" className="logo" aria-label="Lattice home">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" strokeWidth="1.8" aria-hidden="true">
-            <path d="M4 4h16v16H4z" />
-            <path d="M4 12h16M12 4v16" />
-          </svg>
-          Lattice
-        </Link>
+        <Logo />
         <nav aria-label="Product">
           <Link href="/app">Workstation</Link>
           <Link href="/app/regime-map">Regime map</Link>
@@ -71,70 +42,13 @@ export default async function Landing() {
                 Open the workstation
               </Link>
               <Link href="/lab" className="wb-ctl lp-cta-2">
-                Test a claim in plain words
+                  Build a test in the Lab
               </Link>
             </div>
             <p className="lp-credit">Data by CoinGecko API</p>
           </div>
 
-          <figure className="lp-example" aria-labelledby="lp-q">
-            <div className="lp-ex-head">
-              <span className="lp-ex-tag">Example result</span>
-              <span className="lp-ex-src">{ex.live ? 'Live from the API' : `As the API returned it on ${formatDay(RECORDED_ON + 'T00:00:00Z')}`}</span>
-            </div>
-            <h2 id="lp-q">
-              Weekend gap · {ex.symbol}
-            </h2>
-            {verdict && <span className={`pill pill-sm ${verdict.tone === 'pos' ? 'pill-sig' : verdict.tone === 'warn' ? 'pill-warn' : verdict.tone === 'neg' ? 'pill-neg' : 'pill-ns'}`}>{verdict.label}</span>}
-            <ul className="lp-lines">
-              {c && (
-                <li>
-                  Tracks {model.spec.y}: <b>{yesNo(c.p < ALPHA)}</b> · β {signed(c.estimate, 2)} {ci(c.ciLow, c.ciHigh)} · p {fmtP(c.p)}
-                </li>
-              )}
-              {gain && (
-                <li>
-                  Beats the pre-open price: <b>{yesNo(beats)}</b> · p {fmtP(gain.p)}
-                  {contrast?.heldOut != null && <> on {contrast.heldOut} held-out weekends</>}
-                </li>
-              )}
-              {vb && vb.p != null && vb.p < ALPHA && (
-                <li>
-                  Unstable: break on {formatDay(vb.date, false)} ({vb.methodName}, p {fmtP(vb.p)})
-                </li>
-              )}
-              {infl && infl.flagged.length > 0 && infl.primary && (
-                <li>
-                  Depends on {infl.flagged.length === 1 ? 'one weekend' : `${infl.flagged.length} weekends`}: β {fmtNum(infl.primary.beta, 2)} with it
-                  {infl.without.map((w) => `, ${fmtNum(w.beta, 2)} without ${formatDay(w.date, false)}`).join('')}
-                  {infl.robust ? ` (robust fit ${fmtNum(infl.robust.beta, 2)})` : ''}
-                </li>
-              )}
-            </ul>
-            {rows.length > 1 && (
-              <>
-                <p className="lp-ex-sub">
-                  {model.spec.y} ~ {reg ? termLabel(reg.label) : ''} · {rows.length} weekends · {formatDay(rows[0].date)} – {formatDay(rows[rows.length - 1].date)}
-                </p>
-                <FitChart rows={rows} />
-                <div className="lp-legend" aria-hidden="true">
-                  <span>
-                    <i className="lp-dot" /> {model.spec.y}
-                  </span>
-                  <span>
-                    <i className="lp-line" /> Model, in sample
-                  </span>
-                  <span>
-                    <i className="lp-band" /> 95% prediction interval
-                  </span>
-                </div>
-              </>
-            )}
-            <figcaption>
-              {sample ? 'Computed on sample data. ' : ''}
-              <Link href={`/app/weekend?asset=${encodeURIComponent(ex.asset)}`}>Open it in the workstation</Link> for the diagnostics and the method.
-            </figcaption>
-          </figure>
+          <LandingExampleCard />
         </section>
 
         <section className="lp-features" aria-label="What Lattice does">
@@ -178,8 +92,7 @@ export default async function Landing() {
             <article>
               <h3>Blinks for a tested result</h3>
               <p>
-                Share as Blink tests the claim, saves the result to the ledger and returns a Blink: a Solana Action link that Blink clients show
-                with the verdict and an Open in Lattice button. The action sends no transaction.
+                Run a test in the Lab to share its result as a Blink. Blink clients show the verdict and an Open in Lattice button.
               </p>
             </article>
             <article>
@@ -225,8 +138,9 @@ export default async function Landing() {
       </main>
 
       <footer className="lp-foot">
-        <span>Data by CoinGecko API</span>
-        <span>Economic series from FRED</span>
+        <DataAttribution />
+        <ChartAttribution />
+        <SnapshotStamp />
         <span>Wallet sign-in on Solana</span>
         <Link href="/app">Open the workstation →</Link>
       </footer>
@@ -247,44 +161,3 @@ function Feature({ title, icon, children }: { title: string; icon: ReactNode; ch
 }
 
 /** Actual Monday gaps against the model's fit and its 95% prediction interval, as returned. */
-function FitChart({ rows }: { rows: ModelPayload['series'] }) {
-  const W = 520;
-  const H = 190;
-  const m = { l: 40, r: 10, t: 10, b: 24 };
-  const vals = rows.flatMap((r) => [r.y, r.fitted, r.piLow, r.piHigh]);
-  const lo = Math.min(...vals, 0);
-  const hi = Math.max(...vals, 0);
-  const sx = (i: number) => m.l + (i / Math.max(1, rows.length - 1)) * (W - m.l - m.r);
-  const sy = (v: number) => H - m.b - ((v - lo) / (hi - lo || 1)) * (H - m.t - m.b);
-  const band = `${rows.map((r, i) => `${sx(i)},${sy(r.piHigh)}`).join(' ')} ${rows
-    .map((r, i) => `${sx(i)},${sy(r.piLow)}`)
-    .reverse()
-    .join(' ')}`;
-  // Gridlines at zero and at round steps in percent (values arrive in %), whichever leaves room.
-  const step = hi - lo > 25 ? 10 : hi - lo > 10 ? 5 : 2;
-  const ticks = [0];
-  for (let v = step; v < hi; v += step) ticks.push(v);
-  for (let v = -step; v > lo; v -= step) ticks.push(v);
-  return (
-    <svg className="lp-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Monday gaps and the model's fit over ${rows.length} weeks, with 95% prediction intervals`}>
-      {ticks.map((v) => (
-        <g key={v}>
-          <line x1={m.l} x2={W - m.r} y1={sy(v)} y2={sy(v)} className={v === 0 ? 'mf-zero' : 'mf-grid'} />
-          <text x={m.l - 6} y={sy(v) + 3.5} className="mf-tick" textAnchor="end">
-            {fmtMove(v, 'pct', 0)}
-          </text>
-        </g>
-      ))}
-      <polygon points={band} className="mf-pi" />
-      <polyline points={rows.map((r, i) => `${sx(i)},${sy(r.fitted)}`).join(' ')} className="mf-fit" />
-      {rows.map((r, i) => (
-        <circle key={i} cx={sx(i)} cy={sy(r.y)} r={3.6} fill={r.y < r.piLow || r.y > r.piHigh ? 'var(--red)' : 'var(--orange)'} stroke="var(--panel)" strokeWidth={1.5} />
-      ))}
-      {[0, Math.floor((rows.length - 1) / 2), rows.length - 1].map((i, k) => (
-        <text key={i} x={sx(i)} y={H - 6} className="mf-tick" textAnchor={k === 0 ? 'start' : k === 2 ? 'end' : 'middle'}>
-          {formatDay(rows[i].date, false)}
-        </text>
-      ))}
-    </svg>
-  );
-}

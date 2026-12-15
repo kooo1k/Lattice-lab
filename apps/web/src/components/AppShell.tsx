@@ -10,35 +10,29 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, describeError } from '@/lib/api';
 import { staleItems } from '@/lib/freshness';
-import { anySample, feedLabel, hasCoinGecko, plainError, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
-import { formatClock, formatDay } from '@/lib/time';
+import { anySample, feedLabel, plainError, SOURCE_LABEL, sourcesOf, summarizeSources } from '@/lib/provenance';
+import { formatClock, formatSnapshot } from '@/lib/time';
+import { sourceStatusLabel } from '@/lib/sources';
 import { setThemeMode, useThemeMode } from '@/lib/themeMode';
 import { ApiCallsButton } from './ApiCallsPanel';
+import { ChartAttribution, DataAttribution } from './DataAttribution';
+import { useSnapshotAt, useSnapshotMode } from './SnapshotStamp';
 import { useProvenance, useProvenanceUsage } from './ProvenanceProvider';
 import { WalletButton } from './WalletButton';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { useQueuedRequests } from './useQueuedRequests';
+import { Logo } from './Logo';
 
-function Logo() {
-  return (
-    <Link href="/" className="logo" aria-label="Lattice home">
-      <span className="logo-mark" aria-hidden="true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <circle cx="6" cy="6" r="2.5" />
-          <circle cx="18" cy="6" r="2.5" />
-          <circle cx="12" cy="18" r="2.5" />
-          <path d="M6 8.5v1.5a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8.5M12 13v2.5" />
-        </svg>
-      </span>
-      Lattice
-    </Link>
-  );
+function QueueStatus() {
+  const queued = useQueuedRequests();
+  return queued ? <span role="status" className="muted small">Queued…</span> : null;
 }
 
 /** The page navigation, in the design's order. Workstation covers every workspace except On-chain. The Notebook is
- * on the roadmap, so its tab is hidden; the Ledger has no tab in the design and sits after Backtest. */
+ * on the roadmap, so its tab is hidden; the Ledger has no tab in the design and sits after Signal check. */
 export const NAV = [
   { href: '/app', label: 'Workstation' },
-  { href: '/backtest', label: 'Backtest' },
+  { href: '/backtest', label: 'Signal check' },
   { href: '/ledger', label: 'Ledger' },
   { href: '/lab', label: 'Lab' },
   { href: '/app/regime-map', label: 'Regime map' },
@@ -68,15 +62,13 @@ function PageNav() {
   );
 }
 
-/** Placeholder on pages without a command bar. */
-function CommandBarPlaceholder() {
+function MobilePageNav() {
+  const path = usePathname();
   return (
-    <label className="cmdbar is-idle">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="cmd-icon">
-        <path d="M5 12h14M13 6l6 6-6 6" />
-      </svg>
-      <input name="commandBar" aria-label="Command bar" placeholder="Search series, studies…" disabled title="Search works inside a workspace" />
-    </label>
+    <details className="app-mobile-nav" key={path}>
+      <summary>Pages</summary>
+      <PageNav />
+    </details>
   );
 }
 
@@ -85,14 +77,9 @@ function CommandBarPlaceholder() {
 function LiveStatus() {
   const [sources, setSources] = useState<SourceHealth[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // In snapshot mode the API serves a recorded capture: the sources read as degraded because they are not live.
-  const [snapshotAt, setSnapshotAt] = useState<string | null>(null);
+  const snapshotAt = useSnapshotAt();
   useEffect(() => {
     let alive = true;
-    api
-      .health()
-      .then((h) => alive && setSnapshotAt(h.dataMode === 'snapshot' && h.snapshotAt ? h.snapshotAt : null))
-      .catch(() => undefined);
     const load = () =>
       api
         .sources()
@@ -110,6 +97,12 @@ function LiveStatus() {
     };
   }, []);
 
+  if (snapshotAt)
+    return (
+      <time className="live snapshot-status" dateTime={snapshotAt}>
+        {formatSnapshot(snapshotAt)}
+      </time>
+    );
   if (error)
     return (
       <span className="live" title={plainError(error)}>
@@ -124,15 +117,8 @@ function LiveStatus() {
         Checking…
       </span>
     );
-  if (snapshotAt)
-    return (
-      <span className="live" title={`The API serves a recorded snapshot of CoinGecko and FRED data captured ${formatDay(snapshotAt, false)} ${formatClock(snapshotAt)}. No live requests are made.`}>
-        <span className="dot dot-idle" aria-hidden="true" />
-        <span className="live-text">Snapshot · {formatDay(snapshotAt, false)}</span>
-      </span>
-    );
   const s = summarizeSources(sources);
-  const detail = sources.map((x) => `${SOURCE_LABEL[x.source] ?? x.source}: ${x.status.replace('_', ' ')}${x.feeds.length ? ` (${x.feeds.join(', ')})` : ''}`).join('\n');
+  const detail = sources.map((x) => `${SOURCE_LABEL[x.source] ?? x.source}: ${sourceStatusLabel(x.status)}${x.feeds.length ? ` (${x.feeds.join(', ')})` : ''}`).join('\n');
   const label = s.total > 0 && s.live === s.total ? 'Live' : s.label;
   return (
     <span className="live" title={detail}>
@@ -154,19 +140,9 @@ function SampleBadge() {
 
 // ---------- status bar ----------
 
-function StatusBar() {
+function DataTools({ snapshot }: { snapshot: boolean }) {
   const provs = useProvenance();
-  const credit = (
-    <a className="sb-credit" href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener noreferrer">
-      Charts: TradingView Lightweight Charts
-    </a>
-  );
-  if (provs.length === 0)
-    return (
-      <footer className="statusbar">
-        <span className="sb-right">{credit}</span>
-      </footer>
-    );
+  if (provs.length === 0) return null;
   const cgFeeds = [...new Set(provs.filter((p) => p.source === 'coingecko').map(feedLabel))];
   const others = sourcesOf(provs)
     .filter((s) => s !== 'coingecko' && s !== 'derived')
@@ -177,19 +153,18 @@ function StatusBar() {
   let lastFetch: string | null = null;
   for (const p of provs) if (!lastFetch || Date.parse(p.fetchedAt) > Date.parse(lastFetch)) lastFetch = p.fetchedAt;
   return (
-    <footer className="statusbar">
-      {hasCoinGecko(provs) && <span className="cg">Data by CoinGecko API{cgFeeds.length ? ` · ${cgFeeds.join(', ')}` : ''}</span>}
+    <div className="app-data-tools" aria-label="Data details">
+      {cgFeeds.length > 0 && <span className="cg">CoinGecko · {cgFeeds.join(', ')}</span>}
       {others.map((o) => (
         <span key={o}>{o}</span>
       ))}
-      {lastFetch && <span>Last refresh {formatClock(lastFetch)}</span>}
-      <ApiCallsButton />
+      {!snapshot && lastFetch && <span>Last refresh {formatClock(lastFetch)}</span>}
+      {!snapshot && <ApiCallsButton />}
       <span className="sb-right">
-        <StaleSummary />
+        {!snapshot && <StaleSummary />}
         {anySample(provs) && <span>sample data</span>}
-        {credit}
       </span>
-    </footer>
+    </div>
   );
 }
 
@@ -216,14 +191,17 @@ export function AppShell({
   scroll?: boolean;
   children: ReactNode;
 }) {
+  const snapshot = useSnapshotMode();
+  const snapshotAt = useSnapshotAt();
   return (
     <div className={workspace ? 'shell shell-scroll has-ws' : 'shell shell-scroll'}>
       <header className="header">
         <div className="header-main">
           <Logo />
-          <PageNav />
+          <div className="app-desktop-nav"><PageNav /></div>
+          <MobilePageNav />
           <div className="header-right">
-            {commandBar ?? <CommandBarPlaceholder />}
+            <QueueStatus />
             <LiveStatus />
             <SampleBadge />
             <WalletButton />
@@ -234,31 +212,18 @@ export function AppShell({
           <div className="header-ws">
             <div className="header-ws-inner">
               <WorkspaceSwitcher active={workspace} />
-              <DataCredit />
+              {commandBar}
             </div>
           </div>
         )}
       </header>
       <div className="shell-body">{children}</div>
-      <StatusBar />
+      <DataTools snapshot={snapshot} />
+      <footer className="statusbar app-footer">
+        <DataAttribution /> <span aria-hidden="true">·</span> <ChartAttribution />
+        {snapshot && snapshotAt && <><span aria-hidden="true">·</span><ApiCallsButton snapshotAt={snapshotAt} /></>}
+      </footer>
     </div>
-  );
-}
-
-/** "Data by CoinGecko API" and the last refresh, beside the workspace tabs, whenever CoinGecko data is on screen. */
-function DataCredit() {
-  const provs = useProvenance();
-  if (!hasCoinGecko(provs)) return null;
-  let last: string | null = null;
-  for (const p of provs) if (!last || Date.parse(p.fetchedAt) > Date.parse(last)) last = p.fetchedAt;
-  return (
-    <span className="ws-credit">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-        <ellipse cx="12" cy="5" rx="8" ry="3" />
-        <path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" />
-      </svg>
-      Data by CoinGecko API{last ? ` · Updated ${formatClock(last)}` : ''}
-    </span>
   );
 }
 

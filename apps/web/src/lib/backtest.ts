@@ -37,8 +37,8 @@ export function strategyFor(a: WeekendAsset): StrategySpec {
 
 const iso = (sec: number) => new Date(sec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-export function backtestRequest(spec: Pick<StrategySpec, 'y' | 'x' | 'pool' | 'from'>, now = Date.now()): RunRequest {
-  const day = Math.floor(now / 86_400_000) * 86_400;
+export function backtestRequest(spec: Pick<StrategySpec, 'y' | 'x' | 'pool' | 'from'>, endMs: number): RunRequest {
+  const day = Math.floor(endMs / 86_400_000) * 86_400;
   return {
     studyId: 'signal_backtest',
     params: { y: spec.y, x: spec.x, pool: spec.pool },
@@ -47,8 +47,8 @@ export function backtestRequest(spec: Pick<StrategySpec, 'y' | 'x' | 'pool' | 'f
   };
 }
 
-export function costRequest(pool: string, notionalUsd = 1000, now = Date.now()): RunRequest {
-  const day = Math.floor(now / 86_400_000) * 86_400;
+export function costRequest(pool: string, notionalUsd: number, endMs: number): RunRequest {
+  const day = Math.floor(endMs / 86_400_000) * 86_400;
   return { studyId: 'execution_cost', params: { pool, notionalUsd }, range: { from: iso(day - 30 * 86_400), to: iso(day) } };
 }
 

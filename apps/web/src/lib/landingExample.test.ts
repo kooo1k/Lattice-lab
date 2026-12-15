@@ -1,44 +1,35 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocked = vi.hoisted(() => ({ configured: true, runStudy: vi.fn() }));
+const { runStudy, dataEnd } = vi.hoisted(() => ({ runStudy: vi.fn(), dataEnd: vi.fn() }));
 vi.mock('./api', () => ({
-  get API_CONFIGURED() {
-    return mocked.configured;
-  },
+  dataEnd,
   api: {
-    runStudy: mocked.runStudy,
+    runStudy,
     weekendAssets: () => Promise.resolve({ assets: [{ asset: 'nvdax', symbol: 'NVDAx', underlying: 'NVDA', eligible: true }] }),
   },
 }));
 
 import { weekendExample } from './landingExample';
-import { weekendContrast } from './weekend';
-import recorded from '../data/weekend-gap.json';
+import gap from '../data/weekend-gap.json';
+import model from '../data/weekend-model.json';
 
 describe('landing example', () => {
   beforeEach(() => {
-    mocked.runStudy.mockReset();
-    mocked.runStudy.mockImplementation(() => Promise.reject(new Error('Cannot reach the API')));
+    runStudy.mockReset();
+    dataEnd.mockResolvedValue(Date.parse('2026-12-14T10:49:38Z'));
   });
 
-  it('falls back to the recorded API responses, marked as not live, when the API cannot be reached', async () => {
-    mocked.configured = true;
-    const ex = await weekendExample(50);
-    expect(mocked.runStudy).toHaveBeenCalledTimes(2);
-    expect(ex.live).toBe(false);
+  it('uses the active API source for both studies at the data cut', async () => {
+    runStudy.mockImplementation(({ studyId }) => Promise.resolve(studyId === 'model_fit' ? model : gap));
+    const ex = await weekendExample();
     expect(ex.symbol).toBe('NVDAx');
+    expect(ex.gap).toBe(gap);
     expect(ex.model.payload.kind === 'model' && ex.model.payload.spec.y).toBe('NVDA Monday gap');
-    const c = weekendContrast(ex.gap, ex.model)!;
-    // The contrast is the recorded response's own verdict and figures, passed through.
-    expect(c.verdict).toBe(recorded.verdict);
-    expect(c.edge).toBe('none');
-    expect(c.link!.p).toBe(recorded.stats.find((st) => /Monday-gap beta/.test(st.name))!.p);
+    expect(runStudy.mock.calls.map(([request]) => request.range.to)).toEqual(['2026-12-15T00:00:00Z', '2026-12-15T00:00:00Z']);
   });
 
-  it('does not call out at all when no API address is set (a build without one)', async () => {
-    mocked.configured = false;
-    const ex = await weekendExample(50);
-    expect(mocked.runStudy).not.toHaveBeenCalled();
-    expect(ex.live).toBe(false);
+  it('surfaces a missing recording without substituting an older bundled result', async () => {
+    runStudy.mockRejectedValue(new Error('This needs the live engine, which is offline right now.'));
+    await expect(weekendExample()).rejects.toThrow('This needs the live engine');
   });
 });

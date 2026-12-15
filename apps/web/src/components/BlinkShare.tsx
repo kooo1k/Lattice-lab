@@ -1,26 +1,27 @@
 'use client';
 
 // "Share as Blink" (PF-11). A Blink shares a saved, tested hypothesis result through the API's Solana Action.
-// In the lab the result is already saved; on the workbench the pair is first tested as a claim
-// ("<driver> predicts <outcome>") by the real hypothesis run, and that result is what is shared. The preview is
-// the action's own GET response: exactly what a Blink client displays.
-import type { HypothesisResult } from '@contracts';
+// The preview renders the action's own GET response.
+import type { StudyResult } from '@contracts';
 import { useEffect, useRef, useState } from 'react';
-import { builderFromSpec, labHref } from '@/lib/labSpec';
 import { api, describeError } from '@/lib/api';
+import { plainError } from '@/lib/provenance';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
+import { useEngineOffline } from './EngineBoundary';
 import { actionUrlOf, httpUrl, isLocalAction, parseAction, type ActionPreview } from '@/lib/blink';
-import { VERDICT } from '@/lib/format';
 
 type Preview = { status: 'loading' } | { status: 'ok'; preview: ActionPreview } | { status: 'error'; error: string };
 
 /** The Blink link of a saved result and a preview of what it displays. */
 export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
+  const offline = useEngineOffline();
   const action = actionUrlOf(blinkUrl);
   const openable = httpUrl(blinkUrl);
   const [preview, setPreview] = useState<Preview>({ status: 'loading' });
   const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
+    if (offline) return;
     if (!action) return setPreview({ status: 'error', error: 'The Blink link carries no Solana Action.' });
     let alive = true;
     setPreview({ status: 'loading' });
@@ -36,7 +37,7 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
     return () => {
       alive = false;
     };
-  }, [action]);
+  }, [action, offline]);
 
   const copy = () =>
     navigator.clipboard
@@ -44,7 +45,7 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
       .then(() => setCopied('Copied the Blink link.'))
       .catch(() => setCopied('The browser refused the clipboard.'));
 
-  return (
+  return offline ? <button type="button" disabled title={NEEDS_ENGINE}>Open Blink</button> : (
     <div className="blink">
       <label className="blink-link">
         <span>Blink link</span>
@@ -90,82 +91,64 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
   );
 }
 
-type Share = { status: 'idle' } | { status: 'running' } | { status: 'ok'; result: HypothesisResult } | { status: 'error'; error: string };
+type Share = { result: StudyResult } & (
+  | { status: 'saving' }
+  | { status: 'ok'; blinkUrl: string }
+  | { status: 'error'; message: string }
+);
 
-/** Workbench: test the current pair as a claim, then show its Blink. */
-export function BlinkShareButton({ claim, workspaceId, disabled, quiet = false }: { claim: string | null; workspaceId: string; disabled?: boolean; quiet?: boolean }) {
+export function StudyBlinkShare({ result, quiet = false }: { result: StudyResult | null; quiet?: boolean }) {
+  const offline = useEngineOffline();
   const [open, setOpen] = useState(false);
-  const [share, setShare] = useState<Share>({ status: 'idle' });
+  const [share, setShare] = useState<Share | null>(null);
   const box = useRef<HTMLDivElement>(null);
-  const sharedFor = useRef<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const current = share?.result === result ? share : null;
 
   useEffect(() => {
     if (!open) return;
-    const onDoc = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
+    const closeOutside = (event: PointerEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
     return () => {
-      document.removeEventListener('mousedown', onDoc);
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
     };
   }, [open]);
 
-  // A different model invalidates a shared result.
-  useEffect(() => {
-    if (sharedFor.current !== claim) setShare({ status: 'idle' });
-  }, [claim]);
-
-  const run = async () => {
-    if (!claim) return;
-    sharedFor.current = claim;
-    setShare({ status: 'running' });
+  async function save() {
+    if (!result) return;
+    setShare({ result, status: 'saving' });
     try {
-      const spec = await api.parseHypothesis(claim);
-      const result = await api.runHypothesis(spec, workspaceId);
-      setShare({ status: 'ok', result });
-    } catch (e) {
-      setShare({ status: 'error', error: describeError(e) });
+      const { blinkUrl } = await api.shareStudy(result);
+      if (!actionUrlOf(blinkUrl)) throw new Error('The API returned no Solana Action link.');
+      setShare({ result, status: 'ok', blinkUrl });
+    } catch (error) {
+      setShare({ result, status: 'error', message: plainError(describeError(error)) });
     }
-  };
+  }
 
-  const v = share.status === 'ok' ? VERDICT[share.result.overall] : null;
   return (
     <div className="blink-share" ref={box}>
-      <button type="button" className={quiet ? 'quiet-button' : 'action-button'} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} disabled={disabled || !claim}>
-        {quiet && (
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M8 10V2.5M5 5.5l3-3 3 3M3 9v3.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V9" />
-          </svg>
-        )}
+      <button ref={trigger} type="button" className={quiet ? 'quiet-button' : 'action-button'} disabled={offline || !result} title={offline ? NEEDS_ENGINE : undefined} aria-haspopup="dialog" aria-expanded={open && !!result} onClick={() => setOpen((value) => !value)}>
         Share as Blink
       </button>
-      {open && claim && (
+      {open && result && (
         <div className="blink-pop" role="dialog" aria-label="Share as Blink">
-          <p className="small">
-            A Blink shares a tested claim. This tests <b>&ldquo;{claim}&rdquo;</b> with the hypothesis battery on this pair, saves the result and shares it.
-          </p>
-          {share.status === 'idle' && (
-            <button type="button" className="btn-primary" onClick={() => void run()}>
-              Test and share
-            </button>
-          )}
-          {share.status === 'running' && <p className="small muted">Testing the claim…</p>}
-          {share.status === 'error' && (
+          {current?.status === 'ok' ? <BlinkCard blinkUrl={current.blinkUrl} /> : (
             <>
-              <p className="small error">The claim could not be tested: {share.error}</p>
-              <button type="button" className="wb-link" onClick={() => void run()}>
-                Retry
+              {current?.status === 'error' && <p className="small error" role="alert">{current.message}</p>}
+              <button type="button" className="btn-primary" onClick={() => void save()} disabled={current?.status === 'saving'}>
+                {current?.status === 'saving' ? 'Saving…' : 'Share this result'}
               </button>
-            </>
-          )}
-          {share.status === 'ok' && (
-            <>
-              <p className="small">
-                Result: {v ? v.label : share.result.overall.replace(/_/g, ' ')}, {share.result.passed} of {share.result.total} tests pass.{' '}
-                <a href={labHref(builderFromSpec(share.result.spec))}>See it in the lab</a>
-              </p>
-              {share.result.blinkUrl ? <BlinkCard blinkUrl={share.result.blinkUrl} /> : <p className="small error">The API saved the result but returned no Blink link.</p>}
             </>
           )}
         </div>

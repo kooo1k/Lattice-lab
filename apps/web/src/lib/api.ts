@@ -1,4 +1,3 @@
-import { labelWords } from './format';
 import type {
   Provenance,
   HypothesisResult,
@@ -14,6 +13,10 @@ import type {
   StudyResult,
 } from '@contracts';
 import type { LoggedCall } from './apiCalls';
+import { visitorId } from './visitor';
+import { waitToRetry, withRequestSlot } from './requestQueue';
+import { currentEngineMode, ENGINE_OFFLINE, LIVE, setEngineMode, type EngineMode } from './engineMode';
+import { canReplayRequest, recordedResponse, recordingIndex } from './recordings';
 
 /**
  * The Lattice API's address, from NEXT_PUBLIC_API_URL only (inlined at build time). Locally `next dev` reads it from
@@ -42,7 +45,9 @@ export function toApiError(status: number, body: unknown, path: string): ApiErro
     const inner = (b.error ?? b.detail) as unknown;
     if (inner && typeof inner === 'object') {
       const e = inner as Record<string, unknown>;
-      return new ApiError(status, String(e.code ?? 'http_' + status), String(e.message ?? 'Request failed'), path);
+      const code = String(e.code ?? 'http_' + status);
+      const message = code === 'invalid_workspace' ? 'The API did not accept this browser’s workspace.' : String(e.message ?? 'Request failed');
+      return new ApiError(status, code, message, path);
     }
     if (typeof inner === 'string') return new ApiError(status, 'http_' + status, inner, path);
   }
@@ -51,36 +56,20 @@ export function toApiError(status: number, body: unknown, path: string): ApiErro
 
 /** One line for a user: what failed and why. */
 export function describeError(err: unknown): string {
+  if (err instanceof ApiError && err.code === 'engine_offline') return ENGINE_OFFLINE;
   if (err instanceof ApiError) return `${err.path} returned ${err.status} (${err.code}): ${err.message}`;
   if (err instanceof Error) return err.message;
   return String(err);
 }
 
-/** Longest wait for one API answer. */
-const REQUEST_TIMEOUT_MS = 120_000;
+const BUSY_RETRIES = 4;
 
-/** Busy answers worth waiting out: the study queue is full (503) or the per-minute limit was reached (429). */
-const BUSY = new Set([429, 503]);
-const BUSY_RETRIES = 3;
-/** 503s that clear on their own. Others (a missing key, a missing snapshot, a source that is down) are final. */
-const BUSY_CODES = new Set(['study_queue_full', 'session_capacity']);
-
-const errorCode = (body: unknown): string | null => {
-  const e = body && typeof body === 'object' ? (body as { error?: { code?: unknown } }).error : undefined;
-  return typeof e?.code === 'string' ? e.code : null;
-};
-
-/** Wait and ask again only when the API is busy: the per-minute limit (429) or a full queue (503 with a busy code). */
-export function worthRetrying(status: number, code: string | null): boolean {
-  if (!BUSY.has(status)) return false;
-  return status === 429 || code == null || BUSY_CODES.has(code);
-}
-
-/** Seconds the API asked us to wait (Retry-After), kept between 1 and 10; 2 when it did not say. */
-export function retryDelayMs(header: string | null, attempt: number): number {
-  const s = Number(header);
-  const base = Number.isFinite(s) && s > 0 ? s : 2;
-  return Math.min(10, Math.max(1, base)) * 1000 * (attempt + 1);
+/** Retry-After can contain seconds or an HTTP date. */
+export function retryDelayMs(header: string | null): number {
+  const value = header?.trim();
+  if (!value) return 2000;
+  const seconds = /^\d+$/.test(value) ? Number(value) : (Date.parse(value) - Date.now()) / 1000;
+  return Number.isNaN(seconds) ? 2000 : Math.min(15, Math.max(1, seconds)) * 1000;
 }
 
 /** Filled by request() with the API's data-mode header (live, snapshot, fixtures) when a caller needs it. */
@@ -88,22 +77,23 @@ interface ResponseMeta {
   dataMode: string | null;
 }
 
-async function request<T>(path: string, init?: RequestInit, attempt = 0, meta?: ResponseMeta): Promise<T> {
-  if (!API_CONFIGURED) throw new ApiError(0, 'not_configured', 'The API address is not set (NEXT_PUBLIC_API_URL)', path);
+async function sendRequest(path: string, init?: RequestInit) {
   let res: Response;
+  let text: string;
+  const timeout = AbortSignal.timeout(init?.method === 'POST' ? 15_000 : 8_000);
   try {
     res = await fetch(API_URL + path, {
-      // An API that accepts the connection but never answers ends as "not answering", not as an endless spinner.
-      // The API's own study limit is 45 s, so this only trips when the API is stuck.
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       ...init,
+      signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
       // Only bodies need a content type; leaving it off GETs avoids a CORS preflight per request.
       headers: { ...(init?.body != null ? { 'Content-Type': 'application/json' } : {}), ...(init?.headers ?? {}) },
     });
-  } catch {
+    text = await res.text();
+  } catch (error) {
+    if (init?.signal?.aborted) throw error;
+    if (timeout.aborted) throw new ApiError(0, 'timeout', 'The live engine did not answer in time.', path);
     throw new ApiError(0, 'network', `Cannot reach the API at ${API_URL}`, path);
   }
-  const text = await res.text();
   let body: unknown = null;
   if (text) {
     try {
@@ -112,13 +102,140 @@ async function request<T>(path: string, init?: RequestInit, attempt = 0, meta?: 
       body = text;
     }
   }
-  if (attempt < BUSY_RETRIES && worthRetrying(res.status, errorCode(body))) {
-    await new Promise((r) => setTimeout(r, retryDelayMs(res.headers.get('Retry-After'), attempt)));
-    return request<T>(path, init, attempt + 1, meta);
+  return { res, body };
+}
+
+const PROTECTED_STUDIES = new Set(['/studies/run', '/studies/run-batch', '/studies/rerun']);
+
+async function requestLive<T>(path: string, init?: RequestInit, meta?: ResponseMeta): Promise<T> {
+  if (!API_CONFIGURED) throw new ApiError(0, 'not_configured', 'The API address is not set (NEXT_PUBLIC_API_URL)', path);
+  const source = currentEngineMode();
+  const endpoint = path.split('?')[0];
+  const protectedRequest = init?.method === 'POST'
+    ? PROTECTED_STUDIES.has(endpoint)
+    : endpoint.startsWith('/portfolio/');
+  const send = () => {
+    if (currentEngineMode() !== source) throw new ApiError(0, 'engine_offline', ENGINE_OFFLINE, endpoint);
+    return sendRequest(path, init);
+  };
+  let busyRetries = 0;
+  let retriedTimeout = false;
+  for (;;) {
+    const { res, body } = await (protectedRequest ? withRequestSlot(send) : send());
+    if (res.ok) {
+      if (meta) meta.dataMode = res.headers.get('X-Lattice-Data-Mode');
+      return body as T;
+    }
+
+    const error = toApiError(res.status, body, endpoint);
+    const busy = error.status === 429 ||
+      (error.status === 503 && (error.code === 'study_queue_full' || error.code === 'session_capacity'));
+    if (busy && busyRetries < BUSY_RETRIES) {
+      busyRetries += 1;
+    } else if (error.status === 504 && !retriedTimeout) {
+      retriedTimeout = true;
+    } else {
+      throw error;
+    }
+    await waitToRetry(retryDelayMs(res.headers.get('Retry-After')));
   }
-  if (!res.ok) throw toApiError(res.status, body, path.split('?')[0]);
-  if (meta) meta.dataMode = res.headers.get('X-Lattice-Data-Mode');
-  return body as T;
+}
+
+let recovery: ReturnType<typeof setTimeout> | undefined;
+let liveOnlyRequests = 0;
+
+function scheduleRecovery() {
+  if (recovery || !API_CONFIGURED) return;
+  recovery = setTimeout(async () => {
+    recovery = undefined;
+    try {
+      const { res, body } = await sendRequest('/health');
+      if (res.ok && body && typeof body === 'object' && (body as { ok?: unknown }).ok === true) {
+        setEngineMode(LIVE);
+        return;
+      }
+    } catch {
+      // Keep reading the archive until a health check answers successfully.
+    }
+    scheduleRecovery();
+  }, 60_000);
+}
+
+async function enterOffline() {
+  const index = await recordingIndex();
+  setEngineMode({ kind: 'offline', index, interrupted: liveOnlyRequests > 0 });
+  scheduleRecovery();
+}
+
+function shouldFallBack(error: unknown) {
+  return error instanceof ApiError && (
+    ['network', 'timeout', 'not_configured', 'engine_offline'].includes(error.code) ||
+    [502, 503, 504].includes(error.status)
+  );
+}
+
+async function request<T>(path: string, init?: RequestInit, meta?: ResponseMeta): Promise<T> {
+  const started = currentEngineMode();
+  const needsLive = started.kind === 'live' && !canReplayRequest(path, init);
+  if (needsLive) liveOnlyRequests += 1;
+  try {
+    return await requestFromSource<T>(started, path, init, meta);
+  } finally {
+    if (needsLive) liveOnlyRequests -= 1;
+  }
+}
+
+async function requestFromSource<T>(started: EngineMode, path: string, init?: RequestInit, meta?: ResponseMeta): Promise<T> {
+  if (started.kind === 'live') {
+    try {
+      const result = await requestLive<T>(path, init, meta);
+      if (currentEngineMode() === started) return result;
+      if (currentEngineMode().kind === 'live') throw new ApiError(0, 'engine_offline', ENGINE_OFFLINE, path.split('?')[0]);
+    } catch (error) {
+      const active = currentEngineMode();
+      if (typeof window === 'undefined' || (active.kind === 'live' && (active !== started || !shouldFallBack(error)))) throw error;
+      if (active.kind === 'live') await enterOffline();
+    }
+  }
+  const offline = currentEngineMode();
+  const result = offline.kind === 'offline' && offline.index ? await recordedResponse(offline.index, path, init) : null;
+  if (!result) throw new ApiError(0, 'engine_offline', ENGINE_OFFLINE, path.split('?')[0]);
+  if (result.status < 200 || result.status >= 300) throw toApiError(result.status, result.body, path.split('?')[0]);
+  if (meta) meta.dataMode = 'snapshot';
+  return result.body as T;
+}
+
+let dataEndCache: { mode: EngineMode; pending: Promise<number> } | undefined;
+
+/** UTC milliseconds of the active data cut. A live API can provide its current end through the demo catalogue. */
+export function dataEnd(): Promise<number> {
+  const mode = currentEngineMode();
+  if (dataEndCache?.mode === mode) return dataEndCache.pending;
+  const pending = (async () => {
+    const initial = currentEngineMode();
+    if (initial.kind === 'offline') {
+      if (initial.index) return Date.parse(initial.index.snapshotAt);
+      throw new ApiError(0, 'engine_offline', ENGINE_OFFLINE, '/health');
+    }
+    const health = await api.health().catch((error: unknown) => {
+      const status = currentEngineMode();
+      if (status.kind === 'offline' && status.index) return null;
+      throw error;
+    });
+    const active = currentEngineMode();
+    if (active.kind === 'offline' && active.index) return Date.parse(active.index.snapshotAt);
+    const snapshot = Date.parse(health?.snapshotAt ?? '');
+    if (Number.isFinite(snapshot)) return snapshot;
+    const demos = await api.demoStudies();
+    const end = Date.parse(demos.weekendGap?.range.to ?? demos.macroModel?.range.to ?? '');
+    if (Number.isFinite(end)) return end;
+    throw new ApiError(0, 'no_data_end', 'The API did not report the end of its data.', '/health');
+  })().catch((error: unknown) => {
+    if (dataEndCache?.mode === mode) dataEndCache = undefined;
+    throw error;
+  });
+  dataEndCache = { mode, pending };
+  return pending;
 }
 
 export interface Range {
@@ -155,14 +272,18 @@ export function ledgerOverride(): string | null {
   if (typeof window === 'undefined') return null;
   try {
     const v = window.localStorage.getItem(LEDGER_OVERRIDE_KEY);
-    return v && /^[A-Za-z0-9._-]{1,100}$/.test(v) ? v : null;
+    return v && /^[a-z0-9_-]{1,40}$/.test(v) ? v : null;
   } catch {
     return null;
   }
 }
-const inLedger = <T extends { workspaceId?: string }>(req: T): T => {
-  const ws = ledgerOverride();
-  return ws ? { ...req, workspaceId: ws } : req;
+function scopedWorkspace(base: string): string {
+  const visitor = visitorId();
+  return visitor ? `${base}.${visitor}` : base;
+}
+
+const inLedger = <T extends { workspaceId?: string }>(req: T, base = ledgerOverride() ?? req.workspaceId): T => {
+  return base ? { ...req, workspaceId: scopedWorkspace(base) } : req;
 };
 
 /** A tokenized stock with weekend trading, as GET /weekend/assets lists it. */
@@ -212,11 +333,25 @@ export interface WeekendAssets {
 export const api = {
   health: () => request<{ ok: boolean; version: string; dataMode?: 'live' | 'fixtures' | 'snapshot' | string; snapshotAt?: string | null }>('/health'),
   instruments: () => request<Instrument[]>('/instruments'),
-  studies: () => request<StudyDef[]>('/studies').then((defs) => defs.map((d) => ({ ...d, name: labelWords(d.name) }))),
+  demoStudies: () => request<Partial<Record<'macroModel' | 'compass' | 'weekendGap' | 'weekendModel', RunRequest>>>('/demo/studies'),
+  studies: () => request<StudyDef[]>('/studies'),
   runStudy: (req: RunRequest) =>
     request<StudyResult>('/studies/run', { method: 'POST', body: JSON.stringify(inLedger({ ...req, record: req.record ?? false })) }),
-  runBatch: (items: RunRequest[]) =>
-    request<StudyResult[]>('/studies/run-batch', { method: 'POST', body: JSON.stringify(inLedger({ items: items.map((i) => ({ ...i, record: i.record ?? false })) } as { items: RunRequest[]; workspaceId?: string })) }),
+  shareStudy: (result: StudyResult) => {
+    const params = { ...result.params };
+    delete params.workspaceId;
+    return request<{ id: string; blinkUrl: string }>('/studies/share', { method: 'POST', body: JSON.stringify({ ...result, params }) });
+  },
+  runBatch: (items: RunRequest[]) => {
+    const body: { items: RunRequest[]; workspaceId?: string } = {
+      items: items.map((item) => ({
+        ...item,
+        ...(item.workspaceId ? { workspaceId: scopedWorkspace(item.workspaceId) } : {}),
+        record: item.record ?? false,
+      })),
+    };
+    return request<StudyResult[]>('/studies/run-batch', { method: 'POST', body: JSON.stringify(inLedger(body)) });
+  },
   weekendAssets: () => request<WeekendAssets>('/weekend/assets'),
   series: (q: SeriesQuery) => {
     const p = new URLSearchParams({ ids: q.ids.join(','), field: q.field, freq: q.freq });
@@ -228,13 +363,13 @@ export const api = {
   /** A wallet's current holdings. live: the API read the balances now rather than from the recorded snapshot. */
   portfolio: async (wallet: string): Promise<{ portfolio: Portfolio; live: boolean }> => {
     const meta: ResponseMeta = { dataMode: null };
-    const portfolio = await request<Portfolio>(`/portfolio/${encodeURIComponent(wallet)}`, undefined, 0, meta);
+    const portfolio = await request<Portfolio>(`/portfolio/${encodeURIComponent(wallet)}`, undefined, meta);
     return { portfolio, live: meta.dataMode === 'live' };
   },
   /** US macro release dates (CPI, FOMC, payrolls), past and scheduled, with their release time in New York. */
   events: (from?: string) => request<MacroEvents>(`/events${from ? `?from=${encodeURIComponent(from)}` : ''}`),
   onchainScreen: (query: string, workspaceId = 'onchain') => {
-    const ws = ledgerOverride() ?? workspaceId;
+    const ws = scopedWorkspace(ledgerOverride() ?? workspaceId);
     return request<StudyResult>(`/onchain/screen?${query}&workspaceId=${encodeURIComponent(ws)}&record=false`);
   },
   sourceCalls: (screen: string) =>
@@ -243,16 +378,15 @@ export const api = {
   allSourceCalls: () => request<LoggedCall[]>('/sources/calls'),
   /** Every upstream endpoint the API can use, by provider and purpose, with its recorded call count. */
   sourceCatalogue: () => request<SourceCatalogue>('/sources/catalogue'),
-  parseHypothesis: (claim: string) =>
-    request<HypothesisSpec>('/hypothesis/parse', { method: 'POST', body: JSON.stringify({ claim }) }),
   authSolana: (body: { wallet: string; message: string; signature: string }) =>
     request<{ token: string }>('/auth/solana', { method: 'POST', body: JSON.stringify(body) }),
   runHypothesis: (spec: HypothesisSpec, workspaceId: string, record = false) =>
-    request<HypothesisResult>(`/hypothesis/run?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}`, { method: 'POST', body: JSON.stringify({ ...spec, record }) }),
+    request<HypothesisResult>(`/hypothesis/run?workspaceId=${encodeURIComponent(scopedWorkspace(ledgerOverride() ?? workspaceId))}`, { method: 'POST', body: JSON.stringify({ ...spec, record }) }),
   /** Every recorded run in a workspace, newest first, with its workspace-corrected q (RL-02). */
-  ledger: (workspaceId: string, limit = 500) => request<LedgerResponse>(`/ledger?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}&limit=${limit}`),
+  ledger: (workspaceId: string, limit = 500) => request<LedgerResponse>(`/ledger?workspaceId=${encodeURIComponent(scopedWorkspace(ledgerOverride() ?? workspaceId))}&limit=${limit}`),
   /** The archived result saved under a reproducibility key. */
-  rerun: (reproducibilityKey: string) => request<StudyResult>('/studies/rerun', { method: 'POST', body: JSON.stringify({ reproducibilityKey }) }),
+  rerun: (reproducibilityKey: string, workspaceId: string) =>
+    request<StudyResult>('/studies/rerun', { method: 'POST', body: JSON.stringify(inLedger({ reproducibilityKey, workspaceId })) }),
 };
 
 export interface CatalogueEndpoint {

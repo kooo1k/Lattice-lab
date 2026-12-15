@@ -5,7 +5,6 @@
 // The API reads the wallet's public balances live, even while it replays a recorded snapshot, and sends no transaction.
 // Numbers are the API's.
 import type { Instrument, Portfolio } from '@contracts';
-import { useWallet } from '@solana/wallet-adapter-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api, describeError } from '@/lib/api';
 import { fmtNum, fmtP } from '@/lib/format';
@@ -33,16 +32,14 @@ function LiveTag({ live }: { live: boolean }) {
 /** Factors the wallet's exposure is measured against: the market, real rates and the dollar. */
 const EXPOSURE_FACTORS = ['btc', 'us10y_real', 'usd_broad'] as const;
 
-export function WalletCards({ instruments }: { instruments: readonly Instrument[] }) {
-  const { publicKey } = useWallet();
-  const wallet = publicKey?.toBase58() ?? null;
+export function WalletCards({ instruments, wallet, holdings }: { instruments: readonly Instrument[]; wallet: string | null; holdings: HoldingsLoad }) {
   const params = useMemo(() => (wallet ? { wallet, x: 'btc' } : null), [wallet]);
   const stress = useStudy('portfolio_stress', params, 365, 'onchain');
   const s = useMemo(() => readWalletStress(stress.status === 'ok' ? stress.result : null), [stress]);
   const symbol = (id: string) => instruments.find((i) => i.id === id)?.symbol ?? id.toUpperCase();
   return (
     <>
-      <WalletHoldings wallet={wallet} />
+      <WalletHoldings wallet={wallet} load={holdings} />
       <WalletExposure wallet={wallet} stress={stress} s={s} symbol={symbol} instruments={instruments} />
       <WalletStress wallet={wallet} load={stress} s={s} symbol={symbol} />
     </>
@@ -51,20 +48,26 @@ export function WalletCards({ instruments }: { instruments: readonly Instrument[
 
 type HoldingsLoad = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; portfolio: Portfolio; live: boolean };
 
-function WalletHoldings({ wallet }: { wallet: string | null }) {
-  const [load, setLoad] = useState<HoldingsLoad>({ status: 'loading' });
+export function useWalletHoldings(wallet: string | null): HoldingsLoad {
+  const [loaded, setLoaded] = useState<{ wallet: string; load: HoldingsLoad } | null>(null);
   useEffect(() => {
-    if (!wallet) return;
+    if (!wallet) {
+      setLoaded(null);
+      return;
+    }
     let alive = true;
-    setLoad({ status: 'loading' });
     api
       .portfolio(wallet)
-      .then(({ portfolio, live }) => alive && setLoad({ status: 'ok', portfolio, live }))
-      .catch((e: unknown) => alive && setLoad({ status: 'error', error: describeError(e) }));
+      .then(({ portfolio, live }) => alive && setLoaded({ wallet, load: { status: 'ok', portfolio, live } }))
+      .catch((e: unknown) => alive && setLoaded({ wallet, load: { status: 'error', error: describeError(e) } }));
     return () => {
       alive = false;
     };
   }, [wallet]);
+  return loaded && loaded.wallet === wallet ? loaded.load : { status: 'loading' };
+}
+
+function WalletHoldings({ wallet, load }: { wallet: string | null; load: HoldingsLoad }) {
   const ok = load.status === 'ok' ? load : null;
   useReportProvenance(
     'wallet-holdings',

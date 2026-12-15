@@ -28,6 +28,10 @@ export function formatClock(t: Iso): string {
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`;
 }
 
+export function formatSnapshot(t: Iso): string {
+  return `Snapshot · ${formatDay(t)}, ${formatClock(t)}`;
+}
+
 /** Index of the value in a sorted ascending array closest to t. Returns -1 for an empty array. */
 export function nearestIndex(sorted: readonly number[], t: number): number {
   if (sorted.length === 0) return -1;
@@ -52,8 +56,14 @@ export function orderedRange(a: number, b: number): { from: number; to: number }
   return a <= b ? { from: a, to: b } : { from: b, to: a };
 }
 
-/** Default analysis window: the last `days` days ending now. */
-export function lastDays(days: number, now = Date.now()): { from: Iso; to: Iso } {
-  const to = Math.floor(now / 1000);
+/** Exclusive UTC boundary that keeps the capture day in a complete-day window. */
+export function dataCutoff(endMs: number): number {
+  const day = 86_400_000;
+  return Math.ceil(endMs / day) * day;
+}
+
+/** Analysis window ending at the active data cut. */
+export function lastDays(days: number, endMs: number): { from: Iso; to: Iso } {
+  const to = Math.floor(endMs / 1000);
   return { from: secToIso(to - days * 86400), to: secToIso(to) };
 }

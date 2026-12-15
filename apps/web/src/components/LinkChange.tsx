@@ -4,12 +4,12 @@
 // study compares the latest window with the one before it, over the run's own archived sample (the last year when the
 // run has none); weekly links use windows that fit twice in that sample. This panel places the API's numbers.
 import { useEffect, useState } from 'react';
-import { api, describeError, type Range } from '@/lib/api';
+import { api, dataEnd, describeError, type Range } from '@/lib/api';
 import { fmtNum, fmtP } from '@/lib/format';
 import { LINK_STATUS, linkMetric, linkWindow, readLinkChange, type RunLink, type WindowEstimate } from '@/lib/linkChange';
 import { plainError } from '@/lib/provenance';
 import { rangeEnding } from '@/lib/regimeMap';
-import { formatDay } from '@/lib/time';
+import { dataCutoff, formatDay } from '@/lib/time';
 import type { Load } from './RiskStudies';
 import { Term } from './Term';
 
@@ -40,11 +40,9 @@ export function LinkChange({
   useEffect(() => {
     let live = true;
     setLoad({ status: 'loading' });
-    const today = new Date();
-    const sample = from && to ? { from, to } : rangeEnding(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()), 365);
-    api
-      .runStudy({ studyId: 'edge_change', params: { x, y, metric, window }, range: sample, workspaceId, record: false })
-      .then((result) => live && setLoad({ status: 'ok', result }))
+    const sample = from && to ? Promise.resolve({ from, to }) : dataEnd().then((end) => rangeEnding(dataCutoff(end), 365));
+    sample.then((range) => live ? api.runStudy({ studyId: 'edge_change', params: { x, y, metric, window }, range, workspaceId, record: false }) : null)
+      .then((result) => live && result && setLoad({ status: 'ok', result }))
       .catch((e: unknown) => live && setLoad({ status: 'error', error: describeError(e) }));
     return () => {
       live = false;

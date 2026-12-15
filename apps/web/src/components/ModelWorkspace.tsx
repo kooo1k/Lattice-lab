@@ -33,6 +33,10 @@ import { CorrHeatmap } from './CorrHeatmap';
 import { Term, Terms } from './Term';
 import { AssumptionWarnings, ReleaseStudy, StationarityTable, VolatilityCards } from './MacroStudies';
 import { EventToggles, useEventToggles, useMacroEvents } from './EventMarkers';
+import { AppPageHeader } from './AppPageHeader';
+import { useSnapshotAt } from './SnapshotStamp';
+import { useEngineOffline } from './EngineBoundary';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
 /** The API's evidence note: how far the result is from changing its answer. */
 export interface EvidenceNote {
   text: string;
@@ -42,6 +46,7 @@ export interface EvidenceNote {
   observedEffect?: number | null;
   minimumDetectableEffect?: number | null;
   additionalObservations?: number | string | null;
+  directionMismatch?: boolean;
   closestCheck?: { label: string; value: number; threshold: number; direction: 'at_least' | 'at_most' } | null;
 }
 
@@ -80,7 +85,7 @@ export interface ModelWorkspaceProps {
   asOf: string | null;
   /** The model settings, opened from the "⋯" menu. */
   settings: ReactNode;
-  /** Backtest and Share as Blink, before Run model. */
+  /** Backtest and Lab links, before Run model. */
   actions: ReactNode;
   /** The Python that reproduces this fit, for "Copy as Python". */
   python?: string;
@@ -125,6 +130,8 @@ export interface ModelWorkspaceProps {
 
 export function ModelWorkspace(props: ModelWorkspaceProps) {
   const { result, gap, contrast } = props;
+  const snapshotAt = useSnapshotAt();
+  const offline = useEngineOffline();
   const p = result?.payload.kind === 'model' ? (result.payload as ModelPayload) : null;
   const u = useMemo(() => modelUnits(result), [result]);
   const [tab, setTab] = useState<Tab>('Diagnostics');
@@ -133,7 +140,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
   // Macro releases: on by default on the macro panes, off on the denser weekend panes.
   const events = useMacroEvents();
   const [evOn, evToggle] = useEventToggles(!!props.macro);
-  const tabsRef = useRef<HTMLElement>(null);
+  const tabsRef = useRef<HTMLDetailsElement>(null);
   const macro = props.macro;
   const weekendSeries = useMemo(() => modelSourceSeries(result), [result]);
   const mb = macro && p && result ? modelBreak(result, p) : null;
@@ -141,6 +148,11 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
   const reg = p ? firstRegressor(p) : null;
   const influential = useMemo(() => influenceOf(gap)?.flagged ?? [], [gap]);
   const [fullRange, setFullRange] = useState(false);
+  const formula = p ? formulaSummary(p, props.unitWord) : '';
+  const updated = props.asOf && !snapshotAt ? `Data as of ${formatDay(props.asOf, false)} ${formatClock(props.asOf)}` : '';
+  const metadata = [p ? sampleSummary(p, props.unitWord) : '', updated].filter(Boolean).join(' · ');
+  const definitions = props.customTerms?.filter((term) => p?.spec.terms.some((t) => t.id === term.id))
+    .map((term) => `${termLabel(term.label)} = ${term.formula}`) ?? [];
   const rangeToggle = (
     <label className="mw-range">
       <input name="fullRange" type="checkbox" checked={fullRange} onChange={(e) => setFullRange(e.target.checked)} /> Show full range
@@ -149,24 +161,18 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
 
   return (
     <div className="mw">
-      <header className="mw-head">
-        <div className="mw-row">
+      <AppPageHeader title={props.title} metadata={metadata} metadataDetail={[formula, updated, props.outcomeNote, ...definitions].filter(Boolean).join('\n')} actions={<>
           <div className="mw-asset">{props.asset}</div>
-          {props.asOf && (
-            <span className="mw-asof" title={props.asOf}>
-              Data as of {formatDay(props.asOf, false)} {formatClock(props.asOf)}
-            </span>
-          )}
-          <span className="mw-spacer" />
           {props.actions}
-          <button type="button" className="btn-primary mw-run" onClick={props.onRun} disabled={props.running}>
+          <button type="button" className="btn-primary mw-run" onClick={props.onRun} disabled={offline || props.running} title={offline ? NEEDS_ENGINE : undefined}>
             {props.running ? 'Running…' : 'Run model'}
           </button>
           <MoreMenu
             python={props.python}
-            onSettings={() => setSettingsOpen(true)}
+            onSettings={offline ? undefined : () => setSettingsOpen(true)}
             onCompare={() => {
               setTab('Experiments');
+              if (tabsRef.current) tabsRef.current.open = true;
               tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }}
           />
@@ -175,11 +181,8 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
               {props.settings}
             </Panel>
           )}
-        </div>
-        <h1 className="mw-h1">{props.title}</h1>
-        {p && <Formula p={p} unitWord={props.unitWord} note={props.outcomeNote ?? null} custom={props.customTerms} />}
-        <Hypothesis value={props.hypothesis} onChange={props.onHypothesis} saved={props.hypothesisSaved ?? true} />
-      </header>
+      </>} />
+      <Hypothesis value={props.hypothesis} onChange={props.onHypothesis} saved={props.hypothesisSaved ?? true} />
 
       {props.banner}
 
@@ -235,8 +238,8 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
           ) : (
           <>
           <AnswerCard result={result} p={p} gap={gap} contrast={contrast} outcome={props.outcome} unitWord={props.unitWord} />
-          <AssumptionWarnings result={result} nameOf={props.instrumentName} />
-          <AssumptionWarnings result={gap} nameOf={props.instrumentName} />
+          <AssumptionWarnings result={result} nameOf={props.instrumentName} weekend={reg ? { result: gap, term: reg.id, label: termLabel(reg.label) } : undefined} />
+          {!reg && <AssumptionWarnings result={gap} nameOf={props.instrumentName} />}
           <div className="mw-evidence">
             <section className="card mw-scatter" aria-label="Pass-through scatter">
               <div className="mw-card-head">
@@ -261,7 +264,8 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
           </>
           )}
 
-          <section className="card mw-tabs" aria-label="Model details" ref={tabsRef}>
+          <details className="card mw-tabs app-details" aria-label="Model details" ref={tabsRef} open>
+            <summary>Details</summary>
             <div className="tabs-v4" role="tablist" aria-label="Model details">
               {(macro ? (['Diagnostics', 'Volatility', ...TABS.slice(1)] as Tab[]) : TABS).map((t) => (
                 <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
@@ -321,7 +325,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
               )}
               {tab === 'Provenance' && <ProvenancePanel results={[result, gap].filter((r): r is StudyResult => !!r)} studyName={props.studyName} />}
             </div>
-          </section>
+          </details>
           <p className="mw-disclaimer dim">Statistical association is not a trading recommendation.</p>
         </>
       ) : null)}
@@ -334,54 +338,23 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
 }
 
 /** The model as a formula built from its spec (outcome ~ regressors), its estimator, sample size and date range. */
-function Formula({
-  p,
-  unitWord,
-  note,
-  custom = [],
-}: {
-  p: ModelPayload;
-  unitWord: [string, string];
-  note: string | null;
-  custom?: readonly { id: string; label: string; formula: string }[];
-}) {
+function formulaSummary(p: ModelPayload, unitWord: [string, string]): string {
   const regs = p.spec.terms.filter((t) => t.role === 'regressor' || !t.role);
-  // Only the custom terms this fit holds: a term added since stays out until the fit includes it.
-  const defs = custom.filter((c) => regs.some((t) => t.id === c.id));
   const est = p.spec.estimator === 'HAC' ? `OLS with Newey–West errors${p.spec.hacLags ? ` (${p.spec.hacLags} lags)` : ''}` : 'OLS';
+  return [`${p.spec.y} ~ ${regs.map((t) => termLabel(t.label)).join(' + ')}`, est, sampleSummary(p, unitWord)].join(' · ');
+}
+
+function sampleSummary(p: ModelPayload, unitWord: [string, string]): string {
   const first = p.series[0]?.date;
   const last = p.series[p.series.length - 1]?.date;
-  return (
-    <>
-      <p className="mw-formula-line">
-        <code title={note ?? undefined}>
-          {p.spec.y} ~ {regs.map((t) => termLabel(t.label)).join(' + ')}
-        </code>
-        <span>{est}</span>
-        <span>
-          {p.fit.n} {p.fit.n === 1 ? unitWord[0] : unitWord[1]}
-        </span>
-        {first && last && (
-          <span>
-            {formatDay(first)} – {formatDay(last)}
-          </span>
-        )}
-      </p>
-      {defs.length > 0 && (
-        <p className="mw-formula-defs">
-          {defs.map((c) => (
-            <span key={c.id}>
-              {termLabel(regs.find((t) => t.id === c.id)?.label ?? c.label)} = <code>{c.formula}</code>
-            </span>
-          ))}
-        </p>
-      )}
-    </>
-  );
+  return [
+    `${p.fit.n} ${p.fit.n === 1 ? unitWord[0] : unitWord[1]}`,
+    first && last ? `${formatDay(first)} – ${formatDay(last)}` : '',
+  ].filter(Boolean).join(' · ');
 }
 
 /** "⋯": Model settings, Compare runs, Copy as Python. */
-function MoreMenu({ python, onSettings, onCompare }: { python?: string; onSettings: () => void; onCompare: () => void }) {
+function MoreMenu({ python, onSettings, onCompare }: { python?: string; onSettings?: () => void; onCompare: () => void }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -410,7 +383,7 @@ function MoreMenu({ python, onSettings, onCompare }: { python?: string; onSettin
       </button>
       {open && (
         <div className="mw-menu" id={id} role="menu" aria-label="More actions">
-          <button type="button" role="menuitem" onClick={pick(onSettings)}>
+          <button type="button" role="menuitem" onClick={onSettings && pick(onSettings)} disabled={!onSettings} title={onSettings ? undefined : NEEDS_ENGINE}>
             Model settings
           </button>
           <button type="button" role="menuitem" onClick={pick(onCompare)}>
@@ -470,14 +443,6 @@ function Panel({ label, onClose, children }: { label: string; onClose: () => voi
   );
 }
 
-/** The benchmark the forecasts are tested against, in the API's words (its evidence note, else the statistic name). */
-function benchmarkOf(note: EvidenceNote | null, c: WeekendContrast | null): string | null {
-  const m = note?.measure?.match(/\bvers(?:us|\.)\s+(?:the\s+)?(.+)$/i);
-  if (m) return m[1].trim();
-  const n = c?.names.gain?.match(/\bover\s+(.+)$/i);
-  return n ? n[1].trim() : null;
-}
-
 const yesNo = (v: boolean | null) => (v == null ? <span className="mw-pill-nt">not tested</span> : <span className={v ? 'mw-yes' : 'mw-no'}>{v ? 'yes' : 'no'}</span>);
 const ci = (lo: number | null | undefined, hi: number | null | undefined, d = 2) => (lo != null && hi != null ? `[${signed(lo, d)}, ${signed(hi, d)}]` : '');
 
@@ -516,9 +481,7 @@ export function Stats({ rows }: { rows: [ReactNode, ReactNode, string?][] }) {
   );
 }
 
-/** The answer: the verdict as the card's anchor, the result lines, the two questions with their key number large,
- * then stability and what would change the verdict. Only the verdict, the yes/no pills and the stability icon carry
- * colour. */
+/** The in-sample and held-out results, followed by stability and evidence. */
 function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: StudyResult; p: ModelPayload; gap: StudyResult | null; contrast: WeekendContrast | null; outcome: string; unitWord: [string, string] }) {
   const [more, setMore] = useState(false);
   const reg = firstRegressor(p);
@@ -536,86 +499,51 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
   const verdict = gap?.verdict ?? result.verdict;
   const vi = verdictInfo(verdict);
   const tracks = c ? c.p < ALPHA && (q == null || q < ALPHA) : null;
-  const bench = benchmarkOf(note, contrast) ?? 'the benchmark';
   const gain = contrast?.gain ?? null;
   const beats = contrast?.edge == null ? null : contrast.edge === 'some';
   const unitTip = note?.unit ? `in ${note.unit}` : undefined;
   const check = note?.closestCheck ?? null;
-  const short = note ? noteText(note, false) : '';
-  const long = note ? noteText(note, more && !!check) : '';
-  const hasMore = (!!note && (!!check || note.additionalObservations != null || note.sampleSize != null || long !== short)) || sens.length > 0;
+  const short = gain && gain.value < 0 && note?.directionMismatch
+    ? `Forecast gain is negative (${signed(gain.value, 2)}); more data of the same kind would not be expected to change the verdict.`
+    : note ? noteText(note, false) : '';
+  const hasMore = (!!note && (!!check || note.additionalObservations != null || note.sampleSize != null)) || sens.length > 0;
+  const qText = tests === 1 ? ': single test' : q != null ? ` ${fmtQ(q)}` : tests == null ? ': not recorded' : ': unavailable';
   return (
-    <section className={`card mw-answer tone-${verdictTone(verdict)}`} aria-label="Answer">
+    <section className={`card mw-answer mw-answer-weekend tone-${verdictTone(verdict)}`} aria-label="Answer">
       <div className="mw-ans-top">
         {vi && <p className="mw-verdict">{vi.label}</p>}
         <ul className="mw-ans-lines">
           <li>
-            Tracks {outcome}: {yesNo(tracks)}
+            <span>Tracks {outcome} {yesNo(tracks)}</span>
             {c && (
               <>
-                {' '}
-                · β {signed(c.estimate, 2)} {ci(c.ciLow, c.ciHigh)}
+                <span><Term k="beta">β</Term> {signed(c.estimate, 2)} {ci(c.ciLow, c.ciHigh)}</span>
+                <span><Term k="p">p</Term> {fmtP(c.p)}</span>
+                <span>{p.fit.n} {unitWord[1]}</span>
               </>
             )}
-            {q != null && <> · q {fmtQ(q)}</>}
+            {!c && <span className="dim">The fit returned no coefficient for the driver.</span>}
           </li>
-          {gain && (
-            <li>
-              Beats {bench}: {yesNo(beats)} · p {fmtP(gain.p)}
-              {contrast?.heldOut != null && (
-                <>
-                  {' '}
-                  on {contrast.heldOut} held-out {unitWord[1]}
-                </>
-              )}
+          {c && (
+            <li className="mw-ans-meta">
+              <span><Term k="se">SE</Term> {fmtNum(c.se, 3)}</span> ·
+              <span title={plc.tip}><Term k="placebo">placebo p</Term> {plc.text}</span> ·
+              <span><Term k="q">q</Term>{qText}</span>
             </li>
           )}
+          <li>
+            <span>Beats pre-open price {yesNo(beats)}</span>
+            {gain ? (
+              <>
+                <span title={[note?.measure, unitTip].filter(Boolean).join(', ') || undefined}>
+                  forecast gain {signed(gain.value, 2)} {gain.ci && ci(gain.ci[0], gain.ci[1])}
+                </span>
+                <span><Term k="p">p</Term> {fmtP(gain.p)}</span>
+                {contrast?.heldOut != null && <span>{contrast.heldOut} <Term k="walkForward">held-out</Term> {unitWord[1]}</span>}
+              </>
+            ) : <span className="dim">{gap ? 'The out-of-sample test returned no forecast gain.' : 'Not tested for this model.'}</span>}
+          </li>
         </ul>
-      </div>
-      <div className="mw-ans-cols">
-        <div>
-          <h3>Does it track {outcome}?</h3>
-          {c ? (
-            <>
-              <p className="mw-key">
-                <span className="mw-key-k">
-                  <Term k="beta">β</Term>
-                </span>{' '}
-                {signed(c.estimate, 2)}
-              </p>
-              <p className="mw-key-ci">95% interval {ci(c.ciLow, c.ciHigh)}</p>
-              <Stats
-                rows={[
-                  [<Term key="se" k="se">SE</Term>, fmtNum(c.se, 3), 'standard error'],
-                  [<Term key="p" k="p">p</Term>, fmtP(c.p)],
-                  [<Term key="q" k="q">q</Term>, <>{q != null ? fmtQ(q) : '—'}</>, tests != null ? `p corrected for the ${tests} tests in this workspace` : undefined],
-                  [<Term key="placebo" k="placebo">placebo p</Term>, plc.text, plc.tip ?? `real fit ${fmtNum(p.placebo.observed, 2)} against ${p.placebo.shuffled.length} shifted timings`],
-                ]}
-              />
-            </>
-          ) : (
-            <p className="dim">The fit returned no coefficient for the driver.</p>
-          )}
-        </div>
-        <div>
-          <h3>Does it beat {bench}?</h3>
-          {gain ? (
-            <>
-              <p className="mw-key" title={[note?.measure, unitTip].filter(Boolean).join(', ') || undefined}>
-                <span className="mw-key-k">forecast gain</span> {signed(gain.value, 2)}
-              </p>
-              <p className="mw-key-ci">95% interval {gain.ci ? ci(gain.ci[0], gain.ci[1]) : '—'}</p>
-              <Stats
-                rows={[
-                  ['p', fmtP(gain.p)],
-                  [`held-out ${unitWord[1]}`, contrast?.heldOut != null ? String(contrast.heldOut) : '—'],
-                ]}
-              />
-            </>
-          ) : (
-            <p className="dim">{gap ? 'The out-of-sample test returned no forecast gain.' : 'Not tested for this model.'}</p>
-          )}
-        </div>
       </div>
       {(brk || note || (infl && infl.flagged.length > 0)) && (
         <div className="mw-ans-foot">
@@ -662,8 +590,7 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
           )}
           {note ? (
             <div className={`mw-ans-change${more ? ' open' : ''}`}>
-              <span className="mw-ans-k">What would change the verdict</span>
-              <span className="mw-ans-text">{more ? long : short}</span>
+              <span>{short}</span>
               {more && (
                 <span className="mw-ans-more">
                   {check && (
@@ -865,6 +792,7 @@ function Scatter({ p, xKey, xName, ux, uy, brk, influential = [], fullRange = fa
           </span>
         )}
       </div>
+      {w === 0 && rows.length > 1 && <div className="ph-block" style={{ height: H }} aria-hidden="true" />}
       {w > 0 && rows.length > 1 && (
         <svg width={w} height={H} role="group" aria-label={`${p.spec.y} against ${xName}, ${rows.length} points. Select a point for its values.`}>
           {ticks(...dy).map((v) => (

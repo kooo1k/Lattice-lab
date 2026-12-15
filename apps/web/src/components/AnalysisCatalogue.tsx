@@ -1,5 +1,8 @@
 'use client';
 
+import { labelWords } from '@/lib/format';
+import { studyDisplayName } from '@/lib/studyNames';
+
 // "+ Analysis" catalogue (BL-05): search, categories; each entry shows its question, method and where it lands.
 import type { StudyDef } from '@contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -105,7 +108,7 @@ export function AnalysisCatalogue({
             return (
               <li key={d.id} className="cat-item">
                 <div className="cat-text">
-                  <div className="cat-name">{d.name}</div>
+                  <div className="cat-name">{studyDisplayName(d.id, labelWords(d.name))}</div>
                   <div className="muted">{d.question}</div>
                   <div className="mono dim small">{d.method}</div>
                 </div>

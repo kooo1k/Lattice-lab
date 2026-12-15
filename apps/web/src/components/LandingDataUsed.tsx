@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { Fragment, useEffect, useState } from 'react';
 import { api, describeError, type SourceCatalogue } from '@/lib/api';
 import { countBasisWords, countWords, splitCatalogue } from '@/lib/landingSources';
-import { SOURCE_LABEL } from '@/lib/provenance';
+import { SOURCE_LABEL, plainError } from '@/lib/provenance';
 
 type Load = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; catalogue: SourceCatalogue };
 
@@ -56,7 +56,7 @@ export function LandingDataUsed() {
         </p>
       </div>
       {load.status === 'error' ? (
-        <p className="dim small">The endpoint list did not load: {load.error}</p>
+        <p className="dim small">The endpoint list did not load: {plainError(load.error)}</p>
       ) : (
         <div className="lp-groups" aria-busy={load.status === 'loading'}>
           {split

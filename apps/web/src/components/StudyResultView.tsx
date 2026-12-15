@@ -12,9 +12,11 @@ import { freshness, groupCadence, provenanceTitle, sourceLabel, worstFreshness, 
 import { LensPlot } from './LensPlot';
 import { isLens, isOverlay, isPane, isTest } from '@/lib/registry';
 import { formatDay } from '@/lib/time';
+import { studyDisplayName } from '@/lib/studyNames';
 
 import { AssumptionWarnings } from './MacroStudies';
 import { Terms } from './Term';
+import { useSnapshotMode } from './SnapshotStamp';
 const StackedChart = dynamic(() => import('./StackedChart').then((m) => m.StackedChart), {
   ssr: false,
   loading: () => <div className="chart-loading">Loading chart…</div>,
@@ -50,6 +52,7 @@ export function StatList({ stats, provenance }: { stats: Stat[]; provenance?: Pr
 }
 
 export function ProvenanceLine({ provenance }: { provenance: Provenance[] }) {
+  const snapshot = useSnapshotMode();
   if (!provenance.length) return <div className="prov missing">No provenance returned</div>;
   const group = groupCadence(provenance);
   return (
@@ -60,7 +63,7 @@ export function ProvenanceLine({ provenance }: { provenance: Provenance[] }) {
           <span key={i} title={provenanceTitle([p], group)}>
             {sourceLabel(p.source)} · {feedLabel(p)} · as of {formatDay(p.asOf, false)}
             {f.status !== 'unjudged' && <span className="dim"> · {f.age}</span>}
-            {f.status === 'stale' && (
+            {!snapshot && f.status === 'stale' && (
               <span className="stale-tag" title={f.reason}>
                 stale
               </span>
@@ -75,8 +78,9 @@ export function ProvenanceLine({ provenance }: { provenance: Provenance[] }) {
 
 /** TR-02: "stale" next to a value whose inputs are older than their rhythm allows. */
 export function StaleTag({ provenance, cadence }: { provenance: readonly Provenance[]; cadence?: Cadence }) {
+  const snapshot = useSnapshotMode();
   const f = worstFreshness(provenance, cadence);
-  if (f?.status !== 'stale') return null;
+  if (snapshot || f?.status !== 'stale') return null;
   return (
     <span className="stale-tag" title={f.reason}>
       stale
@@ -178,7 +182,7 @@ export function StudyResultView({ result, name }: { result: StudyResult; name?: 
         <span className="kind-tag" data-kind={p.kind}>
           {p.kind}
         </span>
-        <h3>{title}</h3>
+        <h3>{studyDisplayName(result.studyId, title)}</h3>
         <VerdictBadge verdict={result.verdict ?? (isTest(result) ? result.payload.verdict : null)} />
       </header>
       <AssumptionWarnings result={result} />
