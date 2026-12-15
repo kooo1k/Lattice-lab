@@ -2,6 +2,12 @@
 
 Lattice transforms complicated market data into clean, aligned, verified signals that researchers can link, test and build on, across macro and crypto. It is built for researchers and PMs at small and mid-sized crypto funds whose returns are driven by macro.
 
+## Why Lattice
+
+Charting apps plot two lines and leave you to eyeball them. AI chatbots tell a convincing story after a move. Raw market data takes days to clean and align before you can test anything. Lattice cleans and aligns crypto, tokenized-stock, Solana and macro data, tests whether a market claim actually holds, records every test, and traces every number back to its source.
+
+> Statistical association is not a trading recommendation. Lattice's only opinion is statistical: whether a relationship holds, how uncertain it is, and when it changed.
+
 [Live app](https://latticelab.vercel.app) · [API](https://lattice-lab.fly.dev) · Demo video (link added at submission)
 
 ## Screenshots
@@ -112,6 +118,14 @@ To replay a local snapshot, put it at `data/demo-snapshot.json.gz` and start the
 - Cook’s distance flags influential weekends, and Huber regression checks sensitivity to them.
 - The cost range compares pool fee only with pool fee plus the 95% impact bound.
 
+## Architecture
+
+- `apps/web` — Next.js, React, TypeScript, and TradingView Lightweight Charts.
+- `services/api` — FastAPI and Uvicorn, with a SQLite research ledger.
+- `services/data` — HTTPX for API requests, with DuckDB and Parquet for storage.
+- `services/quant` — NumPy, pandas, SciPy, statsmodels, arch, and scikit-learn.
+- `contracts/` — Pydantic and TypeScript definitions for the shared API types.
+
 ## Limitations
 
 - MSFTx and QQQx have no hourly history in the demo snapshot.
@@ -164,3 +178,7 @@ Lattice today tests a claim on clean data and records every test. Next: turning 
 - **Research.** Added regime comparisons, stationarity and model warnings, event studies, realized and forecast volatility, link-change tests, and a custom formula grammar.
 - **Risk.** Added fee and impact ranges for signal backtests, historical stress replay, wallet stress, VaR and Expected Shortfall, Kalman beta, impulse responses, and common factors.
 - **API and sharing.** Bounded study execution, warmed demo defaults, added result reproducibility and Blinks, exposed snapshot source status, and separated visitor ledger families.
+
+## Attribution and disclaimer
+
+Market and on-chain data: CoinGecko API. US macro data: FRED, New York Fed and US Treasury Fiscal Data. Charts: TradingView Lightweight Charts. Lattice is a statistical research tool. Nothing it produces is investment advice or a recommendation to buy or sell any asset.
