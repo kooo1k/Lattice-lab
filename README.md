@@ -1,6 +1,8 @@
-# Lattice
+# Lattice (beta)
 
 Lattice transforms complicated market data into clean, aligned, verified signals that researchers can link, test and build on, across macro and crypto. It is built for researchers and PMs at small and mid-sized crypto funds whose returns are driven by macro.
+
+Lattice is in beta: the hosted demo runs on a 14 Dec 2026 snapshot, and some features need the local engine. Results are statistical research, not investment advice.
 
 ## Why Lattice
 
