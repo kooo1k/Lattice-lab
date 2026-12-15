@@ -2124,3 +2124,25 @@ input[type="date"]:focus, input[type="date"]:focus-within { outline: 2px solid v
   .shell .theme-toggle { width: 24px; height: 24px; }
   .shell .nav-link { height: 28px; }
 }
+
+.app-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--space-12); align-items: start; min-width: 0; }
+.app-span-4 { grid-column: span 4; min-width: 0; }
+.app-span-6 { grid-column: span 6; min-width: 0; }
+.app-span-8 { grid-column: span 8; min-width: 0; }
+.app-span-12 { grid-column: 1 / -1; min-width: 0; }
+.app-study-main, .app-study-side { display: grid; gap: var(--space-12); }
+.app-study-main > .card, .app-study-side > .card { min-width: 0; margin: 0; }
+.app-study-side > .aw { margin: 0; }
+.app-study-verdict { display: flex; align-items: center; gap: var(--space-8); padding-inline: var(--space-12); }
+.app-model-diagnostics { padding: var(--space-12); overflow-x: auto; }
+.app-chart-primary { height: clamp(260px, 40vh, 380px); }
+.app-chart-secondary { height: clamp(200px, 28vh, 280px); }
+.app-chart-secondary > svg { display: block; }
+.app-chart-secondary, .app-chart-primary { min-width: 0; }
+.app-details > summary { padding: var(--space-8) var(--space-12); font-size: var(--type-md); line-height: var(--line-md); font-weight: 600; cursor: pointer; }
+.app-details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.shell .mw-diag-grid, .shell .bt-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12); }
+@media (max-width: 1023px) {
+  .app-grid, .shell .mw-diag-grid, .shell .bt-pair { grid-template-columns: minmax(0, 1fr); }
+  .app-grid > :is(.app-span-4, .app-span-6, .app-span-8, .app-span-12) { grid-column: 1; }
+}

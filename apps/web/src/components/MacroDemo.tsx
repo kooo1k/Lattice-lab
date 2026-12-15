@@ -10,6 +10,8 @@ import { cellKey, regimeMapAssets, regimeMapTable, type Edge } from '@/lib/regim
 import { AppShell } from './AppShell';
 import { AppPageHeader } from './AppPageHeader';
 import { CoefficientsTable, FitSummary, Panes } from './ModelFitView';
+import { AssumptionWarnings } from './MacroStudies';
+import { verdictPill } from './ModelPage';
 import { useReportProvenance } from './ProvenanceProvider';
 import { State } from './State';
 import { ProvenanceLine } from './StudyResultView';
@@ -85,11 +87,23 @@ function DemoResult({ study, result, instruments }: { study: DemoKey; result: St
   return (
     <>
       {study === 'macroModel' && payload.kind === 'model' ? (
-        <>
-          <Panes p={payload} u={modelUnits(result)} linked title={provenanceTitle(result.provenance)} />
-          <CoefficientsTable result={result} />
-          <FitSummary result={result} />
-        </>
+        <div className="app-grid">
+          <div className="app-study-main app-span-8">
+            {result.verdict && (
+              <div className="app-study-verdict" aria-label="Verdict">
+                {verdictPill(result.verdict)} <span>{payload.fit.n} observations</span>
+              </div>
+            )}
+            <Panes p={payload} u={modelUnits(result)} linked fitContainer title={provenanceTitle(result.provenance)} />
+          </div>
+          <div className="app-study-side app-span-4">
+            <AssumptionWarnings result={result} nameOf={(id) => instruments.find((instrument) => instrument.id === id)?.name ?? id} />
+            <div className="app-model-diagnostics">
+              <CoefficientsTable result={result} />
+              <FitSummary result={result} />
+            </div>
+          </div>
+        </div>
       ) : study === 'compass' && payload.kind === 'lens' ? (
         <Compass result={result} instruments={instruments} />
       ) : <State kind="error" title="Unexpected study result" compact />}
