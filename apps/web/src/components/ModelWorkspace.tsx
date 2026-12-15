@@ -23,7 +23,7 @@ import type { WeekendContrast } from '@/lib/weekend';
 import { breakTests, influenceOf, sampleWords } from '@/lib/weekendDiag';
 import { ApiCallsInline } from './ApiCallsPanel';
 import { CleaningLog } from './BottomPanel';
-import { bulkRange, CoefficientsTable, ComparisonTable, DataTable, DiagnosticRow, DiagnosticsTable, FitSummary, Panes, useSize } from './ModelFitView';
+import { bulkRange, CoefficientsTable, ComparisonTable, DataTable, DiagnosticRow, DiagnosticsTable, FitSummary, Panes } from './ModelFitView';
 import { verdictPill } from './ModelPage';
 import { CoefficientPlot, LagCard, MacroAnswerCard, MacroSeries, modelBreak } from './MacroAnswer';
 import { ReproKey } from './ReproKey';
@@ -233,36 +233,32 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
               {typeof result.params.y === 'string' && <ReleaseStudy asset={result.params.y} name={macro.yName} workspaceId={props.workspaceId} />}
             </>
           ) : (
-          <div className="app-grid">
-            <div className="app-study-main app-span-8">
-              <AnswerCard result={result} p={p} gap={gap} contrast={contrast} outcome={props.outcome} unitWord={props.unitWord} />
-              <section className="card mw-time" aria-label="Time series">
-                <div className="mw-card-head">
-                  <h2>Over time</h2>
-                  <span className="dim" title={`One time axis and a shared crosshair. Select a ${props.unitWord[0]} for its values.`}>Shared crosshair</span>
-                  <button type="button" className="wb-link mw-more" onClick={props.onCharts}>
-                    Charts and tests →
-                  </button>
-                </div>
-                <EventToggles on={evOn} toggle={evToggle} />
-                <Panes p={p} u={u} linked title={`${p.spec.y} over time`} fits={props.fits} compact fitContainer breakAt={brk} influential={influential} fullRange={fullRange} onPick={setPicked} events={events} eventsOn={evOn} />
-              </section>
-            </div>
-            <div className="app-study-side app-span-4">
-              <AssumptionWarnings result={result} nameOf={props.instrumentName} weekend={reg ? { result: gap, term: reg.id, label: termLabel(reg.label) } : undefined} />
-              {!reg && <AssumptionWarnings result={gap} nameOf={props.instrumentName} />}
-              {reg && (
-                <section className="card mw-scatter" aria-label="Pass-through scatter">
-                  <div className="mw-card-head">
-                    <h2>Pass-through</h2>
-                    <span className="dim" title={`Each point is a ${props.unitWord[0]}. Shading shows the 95% prediction band.`}>95% prediction band</span>
-                    {rangeToggle}
-                  </div>
-                  <Scatter p={p} xKey={reg.id} xName={termLabel(reg.label)} ux={u.x(reg.id)} uy={u.y} brk={brk} influential={influential} fullRange={fullRange} onPick={setPicked} />
-                </section>
-              )}
-            </div>
+          <>
+          <AnswerCard result={result} p={p} gap={gap} contrast={contrast} outcome={props.outcome} unitWord={props.unitWord} />
+          <AssumptionWarnings result={result} nameOf={props.instrumentName} weekend={reg ? { result: gap, term: reg.id, label: termLabel(reg.label) } : undefined} />
+          {!reg && <AssumptionWarnings result={gap} nameOf={props.instrumentName} />}
+          <div className="mw-evidence">
+            <section className="card mw-scatter" aria-label="Pass-through scatter">
+              <div className="mw-card-head">
+                <h2>Pass-through</h2>
+                <span className="dim">each {props.unitWord[0]} · fit with 95% prediction band</span>
+                {rangeToggle}
+              </div>
+              {reg && <Scatter p={p} xKey={reg.id} xName={termLabel(reg.label)} ux={u.x(reg.id)} uy={u.y} brk={brk} influential={influential} fullRange={fullRange} onPick={setPicked} />}
+            </section>
+            <section className="card mw-time" aria-label="Time series">
+              <div className="mw-card-head">
+                <h2>Over time</h2>
+                <span className="dim">one time axis · shared crosshair · click a {props.unitWord[0]} for its values</span>
+                <button type="button" className="wb-link mw-more" onClick={props.onCharts}>
+                  Charts and tests →
+                </button>
+              </div>
+              <EventToggles on={evOn} toggle={evToggle} />
+              <Panes p={p} u={u} linked title={`${p.spec.y} over time`} fits={props.fits} compact breakAt={brk} influential={influential} fullRange={fullRange} onPick={setPicked} events={events} eventsOn={evOn} />
+            </section>
           </div>
+          </>
           )}
 
           <details className="card mw-tabs app-details" aria-label="Model details" ref={tabsRef} open>
@@ -685,9 +681,17 @@ function Hypothesis({ value, onChange, saved }: { value: string; onChange: (t: s
 /** The pass-through scatter: every row, the fit with its 95% prediction band, the β = 1 line, and the rows after the
  * detected break shaded. At most six rows are labelled: the largest misses outside ±2σ. */
 function Scatter({ p, xKey, xName, ux, uy, brk, influential = [], fullRange = false, onPick }: { p: ModelPayload; xKey: string; xName: string; ux: Unit; uy: Unit; brk: { date: string; p: number | null } | null; influential?: string[]; fullRange?: boolean; onPick: (r: ModelRow) => void }) {
-  const [ref, { w, h: H }] = useSize<HTMLDivElement>();
+  const [ref, setRef] = useState<HTMLDivElement | null>(null);
+  const [w, setW] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
+  useEffect(() => {
+    if (!ref) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
+    ro.observe(ref);
+    return () => ro.disconnect();
+  }, [ref]);
   const rows = p.series.filter((r) => Number.isFinite(r.x[xKey]));
+  const H = 500;
   const M = { l: 48, r: 14, t: 10, b: 40 };
   const ext = (v: number[]): [number, number] => {
     const lo = Math.min(...v);
@@ -756,7 +760,7 @@ function Scatter({ p, xKey, xName, ux, uy, brk, influential = [], fullRange = fa
   const hv = hover != null ? rows[hover] : null;
   const isInfl = (r: ModelRow) => influential.includes(r.date.slice(0, 10));
   return (
-    <div className="mw-scatter-plot">
+    <div className="mw-scatter-plot" ref={setRef}>
       <div className="mw-legend">
         <span>
           <i className="mw-dot" /> {brk ? 'before the break' : 'observed'}
@@ -783,8 +787,7 @@ function Scatter({ p, xKey, xName, ux, uy, brk, influential = [], fullRange = fa
           </span>
         )}
       </div>
-      <div className="app-chart-secondary" ref={ref}>
-      {w > 0 && H > 0 && rows.length > 1 && (
+      {w > 0 && rows.length > 1 && (
         <svg width={w} height={H} role="group" aria-label={`${p.spec.y} against ${xName}, ${rows.length} points. Select a point for its values.`}>
           {ticks(...dy).map((v) => (
             <g key={`y${v}`}>
@@ -894,7 +897,6 @@ function Scatter({ p, xKey, xName, ux, uy, brk, influential = [], fullRange = fa
           )}
         </svg>
       )}
-      </div>
     </div>
   );
 }

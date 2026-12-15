@@ -63,12 +63,12 @@ export function MacroDemo() {
 
   return (
     <AppShell workspace="macro">
-      <main className="page bt">
+      <main className="mw macro-page">
         <AppPageHeader title={symbol ? `Macro liquidity · ${symbol}` : 'Macro liquidity'} />
         {STUDIES.map(({ key, title }) => {
           const run = runs[key];
           return (
-            <section key={key} className="card bt-chart" aria-label={title}>
+            <section key={key} className={key === 'macroModel' ? 'macro-model-result' : 'card bt-chart'} aria-label={title}>
               <div className="mw-card-head"><h2>{title}</h2></div>
               {!run ? <State kind="loading" title={`Loading ${title.toLowerCase()}…`} compact /> :
                 'error' in run ? <State kind="error" title="Study unavailable" error={run.error} compact /> :
@@ -87,23 +87,24 @@ function DemoResult({ study, result, instruments }: { study: DemoKey; result: St
   return (
     <>
       {study === 'macroModel' && payload.kind === 'model' ? (
-        <div className="app-grid">
-          <div className="app-study-main app-span-8">
-            {result.verdict && (
+        <>
+          <div className="macro-result-summary">
+            <div className="card macro-verdict">
               <div className="app-study-verdict" aria-label="Verdict">
                 {verdictPill(result.verdict)} <span>{payload.fit.n} observations</span>
               </div>
-            )}
-            <Panes p={payload} u={modelUnits(result)} linked fitContainer title={provenanceTitle(result.provenance)} />
-          </div>
-          <div className="app-study-side app-span-4">
-            <AssumptionWarnings result={result} nameOf={(id) => instruments.find((instrument) => instrument.id === id)?.name ?? id} />
-            <div className="app-model-diagnostics">
+              <AssumptionWarnings result={result} nameOf={(id) => instruments.find((instrument) => instrument.id === id)?.name ?? id} />
+            </div>
+            <div className="card app-model-diagnostics">
               <CoefficientsTable result={result} />
               <FitSummary result={result} />
             </div>
           </div>
-        </div>
+          <section className="card mw-time" aria-label="Time series">
+            <div className="mw-card-head"><h2>Over time</h2></div>
+            <Panes p={payload} u={modelUnits(result)} linked compact title={provenanceTitle(result.provenance)} />
+          </section>
+        </>
       ) : study === 'compass' && payload.kind === 'lens' ? (
         <Compass result={result} instruments={instruments} />
       ) : <State kind="error" title="Unexpected study result" compact />}

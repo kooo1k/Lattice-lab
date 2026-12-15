@@ -10,7 +10,6 @@ import { DEFAULT_FILTERS, QUOTE_PRESETS, cellTitle, filterError, fmtCell, screen
 import { PoolStudies } from './PoolStudies';
 import { useReportProvenance } from './ProvenanceProvider';
 import { State } from './State';
-import { TradeCost } from './TradeCost';
 import { ProvenanceLine, StatList } from './StudyResultView';
 
 type Load = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
@@ -152,14 +151,11 @@ export function OnchainScreen({ studyIds, instruments }: { studyIds: ReadonlySet
           <ProvenanceLine provenance={result.provenance} />
         </>
       )}
-      <div className="app-grid onchain-tools">
-        <TradeCost />
-        {missing.length === 0 || studyIds.size === 0 ? (
-          <PoolStudies instruments={instruments} />
-        ) : (
-          <p className="app-span-8 small dim screen-next">Pool depth and exit liquidity are not in this API&rsquo;s catalogue.</p>
-        )}
-      </div>
+      {missing.length === 0 || studyIds.size === 0 ? (
+        <PoolStudies instruments={instruments} />
+      ) : (
+        <p className="small dim screen-next">Pool depth and exit liquidity are not in this API&rsquo;s catalogue.</p>
+      )}
     </div>
   );
 }

@@ -45,7 +45,7 @@ import { placeEvents } from '@/lib/events';
 import type { MacroEvent } from '@/lib/api';
 const C = { x: V4.barPos, y: V4.outcome, fit: V4.fit, resid: V4.residual, beta: V4.fit, out: V4.copper };
 
-export function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { w: number; h: number }] {
+function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { w: number; h: number }] {
   const ref = useRef<T>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
@@ -222,7 +222,6 @@ export function Panes({
   onPick,
   events,
   eventsOn,
-  fitContainer = false,
 }: {
   p: ModelPayload;
   u: Units;
@@ -246,11 +245,9 @@ export function Panes({
   /** The API's macro releases, and which types to mark across the panes. */
   events?: MacroEvent[] | null;
   eventsOn?: ReadonlySet<string>;
-  /** Match the primary chart container while retaining each pane and its interactions. */
-  fitContainer?: boolean;
 }) {
   const unit = u.y;
-  const [ref, { w: W, h: measuredHeight }] = useSize<HTMLDivElement>();
+  const [ref, { w: W }] = useSize<HTMLDivElement>();
   const split = !compact && W >= SPLIT_AT;
   const w = split ? Math.round((W - COMPANION_GAP) * 0.67) : W;
   const cw = split ? W - w - COMPANION_GAP : 0;
@@ -298,16 +295,10 @@ export function Panes({
   let y = M.t;
   const showRegime = !compact && !!fits && p.spec.terms.filter((t) => t.role === 'regressor').length === 1;
   const inputH = compact ? COMPACT_INPUT_H : INPUT_H;
-  const panes = [...inputs.map((_, g) => ({ id: `in${g}`, height: inputH })), ...(compact ? COMPACT_PANES : PANES), ...(showRegime ? [{ id: 'regime', height: REGIME_H }] : [])];
-  const framingHeight = M.t + M.b + (titleH + gap) * panes.length - gap + 6;
-  const paneScale = fitContainer && measuredHeight > 0
-    ? Math.max(1, measuredHeight - framingHeight) / panes.reduce((sum, pane) => sum + pane.height, 0)
-    : 1;
-  const boxes = panes.map((pane) => {
-    const height = pane.height * paneScale;
+  const boxes = [...inputs.map((_, g) => ({ id: `in${g}`, height: inputH })), ...(compact ? COMPACT_PANES : PANES), ...(showRegime ? [{ id: 'regime', height: REGIME_H }] : [])].map((pane) => {
     const top = y + titleH;
-    y = top + height + gap;
-    return { ...pane, height, top };
+    y = top + pane.height + gap;
+    return { ...pane, top };
   });
   // The panes have fixed heights; the page scrolls rather than squeezing them.
   const h = y - gap + M.b;
@@ -446,7 +437,7 @@ export function Panes({
   })();
 
   return (
-    <div className={`mf-panes${fitContainer ? ' app-chart-primary' : ''}`} ref={ref} style={fitContainer ? undefined : { height: h + 6 }}>
+    <div className="mf-panes" ref={ref} style={{ height: h + 6 }}>
       {w > 0 && (
         <div className="mf-rows">
         <svg

@@ -20,6 +20,7 @@ import { useRegimeFits } from './useRegimeFits';
 import { labHref } from '@/lib/labSpec';
 import { weekendContrast } from '@/lib/weekend';
 import { OnchainScreen } from './OnchainScreen';
+import { TradeCost } from './TradeCost';
 import { observedFreq } from '@/lib/freshness';
 import type { Instrument, ModelPayload, Placement, Series, StudyResult } from '@contracts';
 import dynamic from 'next/dynamic';
@@ -933,6 +934,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
             <>
               <CenterTabs view={centerView} onView={setCenterView} pools />
               <div className="center-pools">
+                <TradeCost />
                 <OnchainScreen studyIds={catalogueIds} instruments={instruments} />
               </div>
             </>

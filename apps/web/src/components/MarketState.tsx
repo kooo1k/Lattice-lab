@@ -158,19 +158,16 @@ export function MarketState({ asOf, outcome, outcomeName }: { asOf: number | nul
       {smoothed.length > 0 && (
         <>
           <EventToggles on={evOn} toggle={evToggle} />
-          <div className="app-grid rm-state-evidence">
-            <div className="app-span-8">
-              <PriceWithRegimes
-                spans={smoothed}
-                realtime={realtime}
-                series={price.status === 'ok' ? price.value : null}
-                name={outcomeName}
-                priceError={price.status === 'error' ? price.error : null}
-                events={events}
-                eventsOn={evOn}
-              />
-            </div>
-            <div className="rm-states app-span-4">
+          <PriceWithRegimes
+            spans={smoothed}
+            realtime={realtime}
+            series={price.status === 'ok' ? price.value : null}
+            name={outcomeName}
+            priceError={price.status === 'error' ? price.error : null}
+            events={events}
+            eventsOn={evOn}
+          />
+          <div className="rm-states">
             {STATES.map((st) => {
               const v = sum?.stateStats.find((x) => x.state === st) ?? null;
               return (
@@ -193,7 +190,6 @@ export function MarketState({ asOf, outcome, outcomeName }: { asOf: number | nul
                 </div>
               );
             })}
-            </div>
           </div>
           {method && <p className="dim small rt-method">{method}</p>}
         </>
