@@ -1063,6 +1063,10 @@ th { color: var(--dim); font-weight: 400; }
 .pools { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 12px; align-items: start; margin-top: 4px; }
 .pool-card .screen-table th { padding: var(--space-4) var(--space-8); white-space: normal; vertical-align: bottom; }
 .pool-card { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); padding: var(--space-8) var(--space-12); display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.pool-card[hidden] { display: none; }
+.pool-studies-note { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); padding: var(--space-8) var(--space-12); border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--muted); }
+.pool-studies-note p { margin: 0; }
+.pool-studies-note button { flex: none; }
 .pool-card header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); }
 .pool-card h3 { margin: 0; font-size: var(--type-base); line-height: var(--line-base); font-weight: 600; }
 .pool-card p { margin: 0; }

@@ -53,6 +53,11 @@ export function OnchainScreen({ studyIds, instruments }: { studyIds: ReadonlySet
 
   return (
     <div className="screen">
+      {missing.length === 0 || studyIds.size === 0 ? (
+        <PoolStudies instruments={instruments} />
+      ) : (
+        <p className="small dim screen-next">Pool depth and exit liquidity are not in this API&rsquo;s catalogue.</p>
+      )}
       <form
         className="screen-filters"
         onSubmit={(e) => {
@@ -155,11 +160,6 @@ export function OnchainScreen({ studyIds, instruments }: { studyIds: ReadonlySet
           )}
           <ProvenanceLine provenance={result.provenance} />
         </>
-      )}
-      {missing.length === 0 || studyIds.size === 0 ? (
-        <PoolStudies instruments={instruments} />
-      ) : (
-        <p className="small dim screen-next">Pool depth and exit liquidity are not in this API&rsquo;s catalogue.</p>
       )}
     </div>
   );
