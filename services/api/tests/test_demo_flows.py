@@ -94,9 +94,11 @@ def test_macro_series_to_model_and_universe_compass(demo_client):
     assert (btc.instrument_id, sol.instrument_id, rate.field, reserves.freq) == ("btc", "sol", "yield", "1w")
     model = _run(demo_client, requests["macroModel"])
     assert model.payload.spec.y == "btc" and model.payload.fit.n >= 100
-    assert [term.term for term in model.payload.coefficients] == ["intercept", "us10y_real", "reserves"]
+    assert [term.term for term in model.payload.coefficients] == ["intercept", "us10y_real", "reserves", "usd_broad"]
+    assert model.payload.spec.estimator == "HAC" and model.payload.spec.hac_lags == 5
     metadata = json.loads(model.params["seriesMetadata"])
     assert metadata["us10y_real"]["unit"] == "bp" and metadata["reserves"]["unit"] == "%"
+    assert metadata["usd_broad"]["unit"] == "%"
     assert {source.source for source in model.provenance} == {"coingecko", "fred"}
 
     compass = _run(demo_client, requests["compass"])

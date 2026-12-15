@@ -13,6 +13,7 @@ from lattice_data.solana_fees import DEMO_EXECUTION_POOLS
 
 logger = logging.getLogger("uvicorn.error").getChild(__name__)
 DEFAULT_COMPASS_ASSET_CLASSES = {"crypto", "solana_token", "tokenized_stock", "tokenized_commodity"}
+MACRO_DRIVERS = ("us10y_real", "reserves", "usd_broad")
 
 
 def demo_requests(provider: DataProvider) -> dict[str, dict[str, Any]]:
@@ -29,8 +30,7 @@ def demo_requests(provider: DataProvider) -> dict[str, dict[str, Any]]:
         return {"studyId": study_id, "params": params,
                 "range": {"from": start_dt.isoformat(), "to": end.isoformat()}}
 
-    macro_terms = [{"id": key, "label": provider.resolve_instrument(key)[0].name}
-                   for key in ("us10y_real", "reserves")]
+    macro_terms = [{"id": key, "label": provider.resolve_instrument(key)[0].name} for key in MACRO_DRIVERS]
     return {
         "weekendGap": request("weekend_gap", {"asset": "nvdax"}, start=XSTOCKS_LAUNCH_START),
         "weekendModel": request("model_fit", {"y": "nvdax_monday_gap", "estimator": "HAC", "hacLags": 3,
@@ -166,13 +166,12 @@ def recorded_page_requests(provider: DataProvider, defaults: dict[str, dict[str,
         "macroRolling": request("rolling_beta", {"x": "us10y_real", "y": "btc", "window": "60D"}, 365),
         "macroGranger": request("granger", {"x": "us10y_real", "y": "btc", "maxlags": 5}, 365),
         "macroRegimeScatter": request("regime_scatter", {"x": "us10y_real", "y": "btc"}, 365),
-        "correlationMatrix": request("corr_heatmap", {"series": "btc,us10y_real,reserves,usd_broad", "window": 60}, 365),
+        "correlationMatrix": request("corr_heatmap", {"series": ",".join(("btc", *MACRO_DRIVERS)), "window": 60}, 365),
         "macroThreeDrivers": request("model_fit", {"y": "btc", "estimator": "HAC", "hacLags": 5, "regime": "all",
-            "terms": [{"id": key} for key in ("us10y_real", "reserves", "usd_broad")], "rollingWindow": 60}, 365),
+            "terms": [{"id": key} for key in MACRO_DRIVERS], "rollingWindow": 60}, 365),
     }
     macro = requests["macroThreeDrivers"]
-    labelled_terms = [{"id": term["id"], "label": provider.resolve_instrument(term["id"])[0].name}
-                      for term in macro["params"]["terms"]]
+    labelled_terms = defaults["macroModel"]["params"]["terms"]
     requests["macroWorkbench"] = {**macro, "params": {**macro["params"], "terms": labelled_terms}}
     for study in ("rolling_beta", "rolling_corr_multi", "structural_breaks", "regime_scatter",
                   "corr_surface", "granger", "structural_break_test", "placebo"):
@@ -240,7 +239,7 @@ def snapshot_first_load_requests(
     provider: DataProvider, recorded: dict[str, dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
     """Requests for fresh built-in workspaces, including fits sent before labels load."""
-    macro = ("btc", "us10y_real", "reserves", "usd_broad")
+    macro = ("btc", *MACRO_DRIVERS)
     day = provider.as_of().astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     year = recorded["macroWorkbench"]["range"]
     requests: dict[str, dict[str, Any]] = {
