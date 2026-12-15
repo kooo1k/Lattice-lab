@@ -1,0 +1,710 @@
+{
+  "entries": {
+    "001f2dc772b9e821ee8c4cf47209ea755c90ade80219a5ce9abb204dda51d4d7": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "00b160411490861d3fc725e6087e4d6b45cee7cb23310b86a5d09bd8f6181884": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "01d9a8e942d856b14435d7380c4d8d1b560e859c87f7595739bf942f87b60bd5": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "04a505aeee733ea440127601fced0225f379c962026ee3b17e3a3ccfcca1f2c7": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "0aa5e97bd95423c28ac619da5c0ba6c1033097666bb8321d68d58ad260903a75": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "0bf1c2d51d620876bf1ef7da9c2826957d8bcd875e537f44bda749b76c4c26a7": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "0e16a833f4b37934e558950135b8bd2cdde54c11fa57dc76a6ff9667f76b42cd": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "0ea22c5f21cb855dd6f6545da979fa352b4b0ea4266a095a53a4e5b0aa8cb123": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "116a31a54bf59c407d4db9da4fe33b39cbb57c2aeacd94f9a34054eff0ed9037": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "13070e121fdb7efc77c424460ef52108ad45c2d662d75277a7622aad97943414": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "1738172bfbe3356f0996261d15a458a2cd2f94ef64e13755a523e116df855c0e": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "1780f59793b6ba12ba7297b0a1ef50cf85ef79e6880a7ea481b3d8c8d2204d2f": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "19513395895a9b39d200ca1c7ec3a3036b54a31465673e36b88035e3068c895e": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "199db70a98432bc90b1993feba8fc3c1dff06324d744563b5860e0dc113357b4": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "1a144331dbf122fcec35e84b6565d46203e1a2935955ac2f1e3cc80effb9ccb8": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "1c0c4f51d32e6011cf5022509d4adac414f95a6ff0594d0e74ef2aa203220eb3": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "1d93874569b4d2a8c136b23c32d4669fb195ea57faa9109806559df2e93946c8": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "2007f707c3ac3b7ceca624743053d290fa44ffbb19441f429971ddeae1d48bfe": {
+      "method": "POST",
+      "path": "/studies/run-batch",
+      "status": 200
+    },
+    "20f018a870fb36be9b632336b4f79d5518ec7e8512478511f39b00254aba9b41": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "2186108467b0f530991578ac860ec7f6c579e3df0a5daa006c9e89da3a8dca8e": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "22b4648d682969237e28c80e8f36f4ec97c59b226844f081b9474a818a41a526": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "27497004b8454776e697b0cf24f71a9c3b7a505043888be63dcf37c94f1bc9f4": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "27f4f16d461524b705fcc3b75908dfe6dd1b8fb537507e7ef01e1ade729d5358": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "29cdf2790bfb860639cb3f0a40a3474c6a286fd4ce54e708271952c4bbf2f541": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "29ebe9d37616d9cc015f71332c6463e8972337c86f025263470954d922fcd03c": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "2a3604af80bb8256801f4f10a2c635ba4dc267e6f70334af86b4c8977aec89f9": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "2ab5424e0b3a704c1a5bf6be325dee112f9fc167397140577f864e7de4e768cf": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "2c0af40d1ec3255de57bccf83d50f349fe24ff6b78dfe90294849020ab325c30": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "2c520c4ab3c223932540dca40e0d57124d3b4293befa0ec0b32809c26746ae04": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "2d952e4c346535424bc87a41878e5bc2f8b776341eef521ff3c1ba50f380bc7b": {
+      "method": "GET",
+      "path": "/sources/catalogue",
+      "status": 200
+    },
+    "34b5b6172013fefb0219693cb4a9bc2e60a1bd917a38895398030c8e7efd2646": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "352801c1aff313317926452f16d2fb4a8bdc1db9f632c66263781d1418d73b44": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "37b8c34d076d29bb239178e66e99a577effd59ba7578078360cd853b8f5cd189": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "38c9fdb2d72c5ab873fd06af72e950cd2dadbed215d80d6949f430aa7aea21dd": {
+      "method": "POST",
+      "path": "/studies/run-batch",
+      "status": 200
+    },
+    "3a80c7810346f316e6ccb455a42ee725ea70459eba85baf7f366463fdd1978d8": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "3cf96e97593934aff928d158f801077a166fca625072b78764d6610f5a5f8700": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "4007fa084ebc0864c8004adde64fe725247c14e11287b4c67cd3bd7efecc731c": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "43a0daebbbca8519a9f096502a6399a3a378cf001b4bb8992c12e17f1907dc60": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "454832430ecf69aae786d419a69e84667d4a0f627df2205da35055af75a7c7f1": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "49af586acd4f23e24b4af636a2a7a265cf9300a966625f30ebe4677c1a466b12": {
+      "method": "GET",
+      "path": "/ledger",
+      "status": 200
+    },
+    "50835d726a571d8b07eb3f8244cd21255a444d7a7c4cd3fee495822bcf272b00": {
+      "method": "GET",
+      "path": "/onchain/screen",
+      "status": 200
+    },
+    "52bb11e6865e69effeb856840a0f64922cd3a0d1a1b8dc8c24a15ebbc93f9181": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "52c4bf5cfdee1dd893046fdea7dd0b645bd04099b7529be3f6a67f2a8783ac5f": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "544a1f9d2c3d14e72788e53090682d0ac027cbd6df5b432a79201c9b54d451f3": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "58419ee2b24d90cc29939b6a247b67bde3a5871f1ffefd5fdccb666a89bf1d7f": {
+      "method": "POST",
+      "path": "/studies/run-batch",
+      "status": 200
+    },
+    "5845631ba5de666d5420675fe20c963f48ff2eeb54d71160661e935e0a536af3": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "5b4ff6c1d43d2b39ebeb8c4301cf691dcaf0a5bbed6921e017269f399899bd6d": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "5e64ef64242ae959d5ba43139328176492ba422bda8c300738f33a1bd3cc08d0": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "6096800537bfc60bdbecb0bad3cbee64975163acf240ecca5f00fe930a2510c2": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "615e06be337430d54cc0b2fbcff920b891c3d90160da9c873c28efc78fd7070a": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "61d384670c30f0ad614ccb3ec2789e73f2980a6649b9c9bb70abf8badb4b19b1": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "66007f447690a98836858469db10a9af7ce682392a2fa01256790895bc917558": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "665e454b089b3b4a41de6e8f498e63c04d09abbca7a120f96a796586f4b27551": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "66e3f009a4c605c3cbfbfa05d8bb22d9b56918c97409c8dc171b4475ae1bfbeb": {
+      "method": "GET",
+      "path": "/derivatives/snapshot",
+      "status": 200
+    },
+    "67246ac7f8c9b03c4129f47dff4c82c9bb99c64b6393f8c0997089ee8ee4c593": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "672d412e97e6a1a6ad5ceca9d7ae53d89a4f47255554c25624baf9dbe408e33a": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "67c3ebc5d5a17a1e80dc7b958396ba26bac823568c55ad434968d757c1a605aa": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "67fff27fe899e24ddfcebc66ca261c36db3eac4dd65e5d7d205ee3e0b810d126": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "68c3f8a37024389f117235b6c63f1c64fed47f6e40fc0dee2678c7f1df96d40e": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "6ce514d1ac81dbc12b902c3b209632fda453a5ecd4653bbb415cbad8b7c10774": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "6d1d954afd98592f50ad3991b579b78914a203f2b8bec57a9477f60dd1cfa8f3": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "71bd0157175f63e3eb88ca0baab8787ed5f2b7a17a870b2cce750757c843f25e": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "7248b8d6003794d210ec4ff7bf7b5535f6dc9144938b5fed25439943ff5b2a59": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "75360d95ee4ee344176335213eef7b601d8a6fc6ab6105339a49b3f71ea1e0aa": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "78954b93973c0a60f879aeaf0ed7fdcfb92ed1dd7e77fcbdda9bd83d3c68ea95": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "78e1d5a82af3880f6cbf0ef125d2e3b3d11bae65b3c7a22b9dda4583d3afc9bc": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "798fe2fbd702452b0a9576c458a8f333225491ff8ab6bb2b5356ef932e0a2196": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "7b00cbee3508744a73c4c6df1a6bfffb96b2dbc51cffa541a3f01e179c726f11": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "7bf59bbfe1fa73449486e125fc01f46b7c14df82716621e544a8a474e8c83e22": {
+      "method": "GET",
+      "path": "/sources/calls",
+      "status": 200
+    },
+    "7d538198d2780b387a43bb1007962bbad5194498b496913e0af2994abeb2b267": {
+      "method": "GET",
+      "path": "/sources/calls",
+      "status": 200
+    },
+    "81ce90f7fa58af5379c2c5d6937229e6f9148f8824687995d42a26e820a9db03": {
+      "method": "POST",
+      "path": "/studies/run-batch",
+      "status": 200
+    },
+    "859a7dbe86625967a9a4516c28f88a2d4606423eee324e31d0e0dc935866d4b6": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "88fb987a36409a34dbe14becb05e08fff18c1f7e59837fb5b639b5be99922a61": {
+      "method": "GET",
+      "path": "/series",
+      "status": 200
+    },
+    "8b53ca879e2b958187793b15e6f3ccab6e0c14a2735dba907dda521120d6d6ac": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "8eda09911f6a3b596da3647bdd79126d61d05dcba3dffacf0a0fa9717d606aba": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "8fa06a48e84c09e851fa38ed2b66f94eaa233f0cacf8abb5ec32112431aff813": {
+      "method": "GET",
+      "path": "/ledger",
+      "status": 200
+    },
+    "90f6830717cc984c6b4208ccb2f5e54e6eb5e7bff5538d05b23214088657b1d4": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "91dae86676113e78642921cd9109e839c1475bda7edc0ad0a72eb6d21b5e9766": {
+      "method": "GET",
+      "path": "/series",
+      "status": 200
+    },
+    "93e885af58aae8382f6cc5173283bbc1af71cfd0ce070630a8615bd898de1d9e": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "9539f5e04a892bf33fc0dd7c3f24f62b6a396f8f66c6c8e8987c0396d1771c24": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "99265526326dbec9fb60d19d7d42cba6a664602a5c28bfad89b48e54eecfb1aa": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "9a70ce0fa5d5ac026c8c10d14e2913898879a2a8b53f91cd2e47e061fc84d90e": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "9a84d580413c9b5478cf59c627c6e212696982b532ba3b0af1883322d97e1de7": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "9cd4d03564975b3302bfb7628725c860c835d5396a37fc9f90c80a02f5579993": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "9de96c151410d3660006822d907efde45683fa22e667895ea37bab17d4b83813": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "a07fe2b5771191cee8300b96ba06ab5fa9862abf68f966670f6dce9974aeb8b6": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "a2b2578c6537d3ac649c06ac21db2d4c820d5098e16b2a063321be9ca59f4dd3": {
+      "method": "GET",
+      "path": "/demo/studies",
+      "status": 200
+    },
+    "a36bb085ac7c324f6daf61d5d32e6996181ad29dd76edf48dfb3e1f1a5b17712": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "a82b58353cd0168926c8499ebcf2ba2e687c00e863d05ec740e1e7b460448862": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "a8b3c466f5ff7e9a2e86ab6a664b358c8b4ce86eddfa5d7bcd32e2d238344e45": {
+      "method": "POST",
+      "path": "/hypothesis/run",
+      "status": 200
+    },
+    "aab9bc1e4e849050c7f9154a26648cb4e30c7053ee56178a6db1a9e904e9a103": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "ab850c8e73867f7743bf844a3584c9cf20b14e615083208f247ea6ffd83f850d": {
+      "method": "POST",
+      "path": "/studies/run-batch",
+      "status": 200
+    },
+    "ac59f7c79d74b5c4a79d490092eaba2fc062a8a8c915172b24b82f97a15251e5": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "af107d11cbefff330046780718b24c937755892d5527b8080daa1d22805b7bcf": {
+      "method": "GET",
+      "path": "/health",
+      "status": 200
+    },
+    "b00a40e6152871375ddf6d8184f4624fe98b73b0967675f69fcb952af94b3028": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "b0f48666ca2727bc09923170a368cb004f1984f4782d745c722e66f62d41601a": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "b1406f81d53a0f46745e28052c87dd744f683854514e0c7c8aad5f3c32325db5": {
+      "method": "GET",
+      "path": "/events",
+      "status": 200
+    },
+    "b2be7724c5318593f8efb0b82a11ba816b2b3f78f0e00fc29366fc47e7a0083e": {
+      "method": "GET",
+      "path": "/weekend/assets",
+      "status": 200
+    },
+    "b4acb2d538f756b5c8cffd7ed36645e9a747da732261079571f6cbbcd61ccb54": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "b4cf5776f02069c77ea51f351eb9bc81312a6318d51f49fc39a304f218eae901": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "b50faa7ac4b2c550698fd1fe396f7fe92f2e520b971f71b5124cbd17a1e9ba2b": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "b5372e7faea8a4e5cfb8f231f7381370f4241389ce2c0e6601a7306ae9be3a39": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "b681f5ccbabf177d191afced8a0c29ab34dcc6c09e7d853c86835efef5896982": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "b6ffa5c4ff6dd991d6db19af09185360c64a4e6be0a29efbec4732ffa0a30bb0": {
+      "method": "GET",
+      "path": "/instruments",
+      "status": 200
+    },
+    "b8a048c0b743c50d3862eaaa1a55fe0cc1ec4b3bc2b8f2b21626f4e9b6f6f5ce": {
+      "method": "GET",
+      "path": "/sources/calls",
+      "status": 200
+    },
+    "b8a503acf77e8d092af0609911c6bee7f2e757f649b6941a107c76e733d3b496": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "b8cf0d9c11faa8fcf1558d25014a1ab5ccca6578ac58fdae2627d00ff458f9bb": {
+      "method": "GET",
+      "path": "/sources/calls",
+      "status": 200
+    },
+    "b8f31268c67435618a8cf3019725cbd48b597242461b10db7e4e333914c1596d": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "b937eb3024b6a82de5cdeda2215201ee33603b84c5ecc8b157667d098ee2616f": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "bab69d90fb1f8aedb3544dc159b4c43117a2d4a733fa78bc6b20302e9d41ba28": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "bd0a402ef03e8181fdcae458349747b944f9ec6d25191c3a4057a2bb71435a82": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "c0eb97e8aab0c5331b7cb14b1f4ffce8866331b9b23785798f2f584186f0992a": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "c116c468b089dabc1636771f6344247fc8d7d3a38bf08144f2739ebf1f86c783": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "c1a2e1319c6f5bfb55d7bb71863f4fef8498f77d0988ffe16b2c5ae1cdef7e80": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "c2c76aff7a28c3ce1badb0d33758dd71c3dbfbd8a6576bcf67d950fc08f2bf65": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "c8dd9b45b3a923d6302ca4a055331943ab5a7e2945d016922daa7631bc1ecdca": {
+      "method": "GET",
+      "path": "/series",
+      "status": 200
+    },
+    "c9c0b216c9dac82a500f84d93c0a0a019fd57d0b935085415a1126c6fdc241e0": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "cc190c184fc5301235658cdee4efad06715c108b5316efe270b69e94cdafa134": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "cf245ef4970f2a9b41f678de3dcfbf08a61e02d9b0d998d9da0d95219c85ee75": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "d04c52cc25b6985e3cec1bc0a6b70d72219403ef3c7b4105991c5b4a813d88e3": {
+      "method": "POST",
+      "path": "/studies/run-batch",
+      "status": 200
+    },
+    "d2e60164591e3d4bf4459b8b1b151e8cc2146731319a1897a79cd30f15c0181d": {
+      "method": "GET",
+      "path": "/series",
+      "status": 200
+    },
+    "da3bf8bc3a1ed9c3757b573a9404f90bf98ec78640fec57d48ec771dab5be515": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "db87a7552934b9e3e5325a7cc1aa3d5b240487a62230c9765485fe08f72f9d4b": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "dc6c7a987894e3d803266ce956a2197a080dc3b39c181be7a5bab9b2ab251030": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "e295bee4e82db2008e42af8549cdcddb8a67c378ba566cc3e7dc33e6de6842c0": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "e4244f1105ce6d309e1db5cb17db729dc22fd1a47d21b9fb7947bbbf64f1be9f": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "e9dde6b4676a4bdbae07d1f9981153e8b1250c4e938de71d60785d617745b452": {
+      "method": "POST",
+      "path": "/studies/run-batch",
+      "status": 200
+    },
+    "ea09b32b80eea73be0397490ccd4f48cc7e0fdfa6eb921adb701cd61f985d2ae": {
+      "method": "GET",
+      "path": "/sources",
+      "status": 200
+    },
+    "ebddc39e908d057e34d39808548fff33cd344015387683574c69615c06f9bc6b": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "ec518fc8d0d700d495921c3549e353431206199e8e4bb532e38b7c198e806d6d": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "f0bd63a2078c30732abcf2c847cbb42681100149d0838efa26773df564c14a15": {
+      "method": "GET",
+      "path": "/series",
+      "status": 200
+    },
+    "f3837663d9a76dbef8c55c68aabcbac07f46b62b3bbd3b04c75286a3d943adb2": {
+      "method": "GET",
+      "path": "/series",
+      "status": 200
+    },
+    "f5ff741eecef7797e927df67938fa01f1238a6884f5e598966d52ef3bbe236a1": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "f6138ec1cf6753618d469e3b8b318bc74979f14431bfdfa5ca2104f30994b538": {
+      "method": "GET",
+      "path": "/series",
+      "status": 200
+    },
+    "f68c2d2cb61f2e0c54338cea1d56ce1146850a9aadcd60f4f51a44cdbda17ff1": {
+      "method": "POST",
+      "path": "/studies/run-batch",
+      "status": 200
+    },
+    "f8c8b9b6cb3665d592907448e1cf7c38eaef9468617429238308870fafc451a4": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "fb57f84c0f3fff16bf6a7ce38ce0bda7db27f08f6d14894e3f96b02073181f03": {
+      "method": "GET",
+      "path": "/series",
+      "status": 200
+    },
+    "fbad3cd55a4fc3a9818397c48629744ffa683168836122161eeaf1b8052b0251": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "fd3990269daf331c14aba0e42dd8b277e6685fea25d20d96b2241f63c2f7b74b": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    },
+    "fd5a861e4988a5382d936c0ce0bad25a6ab6ff8b441998b18a3d33fa1cffbe7b": {
+      "method": "GET",
+      "path": "/studies",
+      "status": 200
+    },
+    "fe55a5906b23819d9c2bc2c927c5479c57e0b5c5b492efef6d4708aee6c7ae76": {
+      "method": "POST",
+      "path": "/studies/run",
+      "status": 200
+    }
+  },
+  "snapshotAt": "2026-12-14T10:49:38.721222+00:00"
+}

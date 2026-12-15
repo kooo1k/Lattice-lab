@@ -142,37 +142,6 @@ export function paramWords(params: Record<string, unknown>, nameOf: (id: string)
     .join(' · ');
 }
 
-export type RerunCheck = { status: 'idle' } | { status: 'running' } | { status: 'match'; compared: number } | { status: 'differ'; diffs: string[] } | { status: 'error'; error: string };
-
-/** Compares the archived result's statistics and verdict with the ones on screen. */
-export function compareResults(shown: StudyResult, archived: StudyResult): RerunCheck {
-  const diffs: string[] = [];
-  if ((shown.verdict ?? null) !== (archived.verdict ?? null)) diffs.push(`verdict ${shown.verdict ?? '—'} vs ${archived.verdict ?? '—'}`);
-  const same = (a: number | null | undefined, b: number | null | undefined) => (a == null && b == null) || (a != null && b != null && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a)));
-  let compared = 0;
-  for (const s of shown.stats) {
-    const t = archived.stats.find((x) => x.name === s.name);
-    if (!t) {
-      diffs.push(`${s.name} missing from the archived run`);
-      continue;
-    }
-    compared++;
-    if (!same(s.value, t.value)) diffs.push(`${s.name}: ${s.value} vs ${t.value}`);
-    if (!same(s.p, t.p)) diffs.push(`${s.name} p: ${s.p} vs ${t.p}`);
-  }
-  return diffs.length ? { status: 'differ', diffs } : { status: 'match', compared };
-}
-
-/** Compares an archived result's headline with a ledger row (statistic's p and the verdict). */
-export function compareWithRun(run: LedgerRun, archived: StudyResult): RerunCheck {
-  const diffs: string[] = [];
-  if ((run.verdict ?? null) !== (archived.verdict ?? null)) diffs.push(`verdict ${run.verdict ?? '—'} vs ${archived.verdict ?? '—'}`);
-  const stat = run.statistic ? archived.stats.find((s) => s.name === run.statistic) : null;
-  if (run.statistic && !stat) diffs.push(`${run.statistic} missing from the archived run`);
-  if (stat && run.p != null && (stat.p == null || Math.abs(stat.p - run.p) > 1e-12 * Math.max(1, run.p))) diffs.push(`p ${run.p} vs ${stat.p ?? '—'}`);
-  return diffs.length ? { status: 'differ', diffs } : { status: 'match', compared: stat ? 1 : 0 };
-}
-
 /** The reproducibility key a result carries, when the API recorded it. */
 export function keyOf(r: StudyResult | null): string | null {
   const k = r?.params?.reproducibilityKey;

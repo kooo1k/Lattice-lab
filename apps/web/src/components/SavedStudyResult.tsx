@@ -8,7 +8,7 @@ import { backtestData } from '@/lib/backtest';
 import { ENGINE_OFFLINE, NEEDS_ENGINE } from '@/lib/engineMode';
 import { keyOf } from '@/lib/ledger';
 import { provenanceTitle } from '@/lib/freshness';
-import { rememberRerunOriginal, rerunDifferences, rerunOriginal } from '@/lib/rerun';
+import { summarizeRerun, type StudyRerunResult } from '@/lib/rerun';
 import { studyDisplayName } from '@/lib/studyNames';
 import { modelUnits } from '@/lib/units';
 import { AppPageHeader } from './AppPageHeader';
@@ -18,13 +18,13 @@ import { CoefficientsTable, DiagnosticRow, FitSummary, Panes } from './ModelFitV
 import { State } from './State';
 import { ProvenanceLine, StudyResultView } from './StudyResultView';
 
-type Load = { result: StudyResult } | { error: string } | null;
+type Load = { result: StudyRerunResult } | { error: string } | null;
 type Source = 'saved' | 'rerun';
 
 function useResult(id: string | null, source: Source) {
   const offline = useEngineOffline();
   const [load, setLoad] = useState<Load>(null);
-  const pending = useRef<Promise<StudyResult> | null>(null);
+  const pending = useRef<Promise<StudyRerunResult> | null>(null);
   useEffect(() => {
     if (!id || offline) return;
     let active = true;
@@ -79,7 +79,6 @@ export function SavedStudyResult({ id }: { id: string }) {
           title={offline ? NEEDS_ENGINE : !reproKey && result ? 'This study has no reproducibility key' : undefined}
           onClick={() => {
             if (!result || !reproKey || offline) return;
-            rememberRerunOriginal(result);
             router.push(`/rerun?key=${reproKey}`);
           }}>
           Re-run exactly
@@ -96,22 +95,21 @@ export function SavedStudyResult({ id }: { id: string }) {
 export function RerunResult({ reproKey }: { reproKey: string | null }) {
   const offline = useEngineOffline();
   const load = useResult(reproKey, 'rerun');
-  const original = reproKey ? rerunOriginal(reproKey) : null;
   const result = load && 'result' in load ? load.result : null;
-  const diffs = reproKey && result ? rerunDifferences(reproKey, result, original) : [];
+  const outcome = summarizeRerun(result?.rerunComparison);
   return (
     <div className="page">
       <AppPageHeader title={result ? studyTitle(result) : 'Re-run exactly'} metadata="Reproducibility" />
       {offline ? <State kind="empty" title={ENGINE_OFFLINE} />
         : !reproKey ? <State kind="empty" title="A valid reproducibility key is required">Use a link with one 64-character lowercase hexadecimal key.</State>
-        : !load ? <State kind="loading" title="Checking the saved run…" />
+        : !load ? <State kind="loading" title="Recomputing the saved run…" />
         : 'error' in load ? <State kind="error" title="The re-run did not complete" error={load.error} />
         : (
           <>
             <section className="card" aria-label="Reproduction status" role="status">
-              <h2>{diffs.length ? 'Reproduction differed' : 'Reproduced exactly'}</h2>
-              {diffs.length ? <ul>{diffs.map((diff, i) => <li key={i}>{diff}</li>)}</ul>
-                : <p className="muted">{original ? 'The live API returned an archived result that matches the shared study.' : 'The live API returned the archived result under this key.'}</p>}
+              <h2>{outcome.status === 'match' ? 'Reproduced exactly' : 'Re-run differs'}</h2>
+              {outcome.status === 'differ' ? <ul>{outcome.diffs.map((diff) => <li key={diff}>{diff}</li>)}</ul>
+                : <p className="muted">All {outcome.compared} outputs, the data hash and the code version match.</p>}
             </section>
             <StudyOutput result={load.result} />
           </>

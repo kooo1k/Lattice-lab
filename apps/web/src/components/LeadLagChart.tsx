@@ -138,6 +138,11 @@ export function LeadLagChart({ model, freq, causeName, effectName }: { model: Le
       <div className="dim small">
         Lag in {unit}: negative = {effectName} moves first, positive = {causeName} moves first.
       </div>
+      <div className="dim small">
+        {freq === '1w' && band != null
+          ? 'Descriptive correlations. The band assumes independent weeks and is not corrected for looking at 10 offsets.'
+          : 'Descriptive correlations.'}
+      </div>
     </div>
   );
 }

@@ -1,18 +1,18 @@
 'use client';
 
-// Reproducibility key (RL-02): each recorded result carries the key the API saved it under. "Re-run exactly" asks
-// the API for the run saved under that key (POST /studies/rerun) and compares its statistics and verdict with the
-// numbers on screen, so a reader can confirm the result is the one recorded.
 import type { StudyResult } from '@contracts';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import { api, ApiError, describeError, type LedgerRun } from '@/lib/api';
-import { compareResults, compareWithRun, keyOf, type RerunCheck } from '@/lib/ledger';
+import { keyOf } from '@/lib/ledger';
+import { summarizeRerun, type RerunOutcome } from '@/lib/rerun';
 import { plainError } from '@/lib/provenance';
 import { NEEDS_ENGINE } from '@/lib/engineMode';
 import { useEngineOffline } from './EngineBoundary';
 
 import { Term } from './Term';
+type RerunCheck = { status: 'idle' } | { status: 'running' } | { status: 'error'; error: string } | RerunOutcome;
+
 function CheckLine({ check }: { check: RerunCheck }) {
   if (check.status === 'idle') return null;
   if (check.status === 'running')
@@ -24,15 +24,13 @@ function CheckLine({ check }: { check: RerunCheck }) {
   if (check.status === 'match')
     return (
       <span className="repro-status repro-ok" role="status">
-        Numbers match:{' '}
-        {check.compared ? `the verdict and ${check.compared} ${check.compared === 1 ? 'statistic are' : 'statistics are'}` : 'the verdict is'} identical to the recorded run.
+        Reproduced exactly
       </span>
     );
   if (check.status === 'differ')
     return (
       <span className="repro-status repro-bad" role="status" title={check.diffs.join('\n')}>
-        Numbers differ from the recorded run: {check.diffs.slice(0, 2).join('; ')}
-        {check.diffs.length > 2 ? `; ${check.diffs.length - 2} more` : ''}
+        Re-run differs · {check.diffs.join(' · ')}
       </span>
     );
   return (
@@ -76,7 +74,7 @@ function KeyBox({ k, onRun, check }: { k: string; onRun: () => void; check: Reru
   );
 }
 
-/** The key of a result on screen, with "Re-run exactly" comparing the recorded run against it. */
+/** The key of the displayed result and its recomputation status. */
 export function ReproKey({ result }: { result: StudyResult | null }) {
   const k = keyOf(result);
   const path = usePathname();
@@ -91,14 +89,14 @@ export function ReproKey({ result }: { result: StudyResult | null }) {
         setCheck({ status: 'running' });
         api
           .rerun(k, workspaceId)
-          .then((archived) => setCheck(compareResults(result, archived)))
+          .then((rerun) => setCheck(summarizeRerun(rerun.rerunComparison)))
           .catch((e) => setCheck({ status: 'error', error: errorWords(e) }));
       }}
     />
   );
 }
 
-/** The same for a ledger row: the recorded run's verdict and headline p against the row's. */
+/** The key of a ledger run and its recomputation status. */
 export function ReproKeyRun({ run, workspaceId }: { run: LedgerRun; workspaceId: string }) {
   const [check, setCheck] = useState<RerunCheck>({ status: 'idle' });
   if (!run.reproducibilityKey) return <p className="dim small">No reproducibility key was recorded for this run.</p>;
@@ -111,7 +109,7 @@ export function ReproKeyRun({ run, workspaceId }: { run: LedgerRun; workspaceId:
         setCheck({ status: 'running' });
         api
           .rerun(k, workspaceId)
-          .then((archived) => setCheck(compareWithRun(run, archived)))
+          .then((rerun) => setCheck(summarizeRerun(rerun.rerunComparison)))
           .catch((e) => setCheck({ status: 'error', error: errorWords(e) }));
       }}
     />

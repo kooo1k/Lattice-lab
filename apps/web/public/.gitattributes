@@ -1,0 +1,2 @@
+# Preserve the exporter’s response bytes across Git checkouts.
+recorded/*.json -text

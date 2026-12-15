@@ -1,17 +1,11 @@
-import type { StudyResult } from '@contracts';
 import { describe, expect, it } from 'vitest';
-import { parseRerunKey, rerunDifferences, savedStudyPath } from './rerun';
+import { parseRerunKey, savedStudyPath, summarizeRerun } from './rerun';
 
 const key = 'a1'.repeat(32);
-const sample: StudyResult = {
-  studyId: 'correlation_test',
-  params: { reproducibilityKey: key },
-  range: { from: '2026-01-01', to: '2026-12-14' },
-  verdict: 'not_significant',
-  stats: [{ name: 'Correlation', value: 0.2, ci: [-0.1, 0.4] }],
-  payload: { kind: 'lens', lens: 'table', title: 'Correlation', data: { rows: [[0.2]] } },
-  provenance: [],
-  method: { model: 'Test method', version: '1', formula: '', assumptions: [] },
+const comparison = {
+  dataHashMatches: true,
+  codeVersionMatches: true,
+  outputs: [{ output: 'stats.Correlation', matches: true }, { output: 'payload.data.rows', matches: true }],
 };
 
 describe('saved study and rerun routes', () => {
@@ -28,13 +22,23 @@ describe('saved study and rerun routes', () => {
     expect(savedStudyPath('../' + id)).toBeNull();
   });
 
-  it('checks the key and compares exact outputs when the saved study is available', () => {
-    expect(rerunDifferences(key, structuredClone(sample), sample)).toEqual([]);
-    expect(rerunDifferences(key, { ...sample, params: {} }, null)).toEqual(['Reproducibility key']);
-    const changed = structuredClone(sample);
-    changed.stats[0].ci = [-0.1, 0.5];
-    changed.verdict = 'significant';
-    if (changed.payload.kind === 'lens') changed.payload.data = { rows: [[0.3]] };
-    expect(rerunDifferences(key, changed, sample)).toEqual(['Verdict', 'Correlation', 'Result data · Rows']);
+  it('reports exact reproduction only when every output and both fingerprints match', () => {
+    expect(summarizeRerun(comparison)).toEqual({ status: 'match', compared: 2 });
+    expect(summarizeRerun({ ...comparison, dataHashMatches: false })).toEqual({ status: 'differ', diffs: ['Data hash changed.'] });
+    expect(summarizeRerun({ ...comparison, codeVersionMatches: false })).toEqual({ status: 'differ', diffs: ['Code version changed.'] });
+  });
+
+  it('lists every changed output and fingerprint reported by the engine', () => {
+    expect(summarizeRerun({
+      dataHashMatches: false,
+      codeVersionMatches: false,
+      outputs: comparison.outputs.map((output) => ({ ...output, matches: false })),
+    })).toEqual({ status: 'differ', diffs: ['Data hash changed.', 'Code version changed.', 'Correlation', 'Result data · Rows'] });
+  });
+
+  it('does not claim exact reproduction for missing or incomplete comparisons', () => {
+    expect(summarizeRerun(undefined).status).toBe('differ');
+    expect(summarizeRerun({ ...comparison, outputs: [] }).status).toBe('differ');
+    expect(summarizeRerun({ ...comparison, outputs: [{ output: '', matches: true }] }).status).toBe('differ');
   });
 });
