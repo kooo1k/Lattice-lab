@@ -197,5 +197,4 @@ class JudgeSessionUser(HttpUser):
         self.client.get("/health", name="GET /health")
         self.client.get("/sources", name="GET /sources")
         self.client.get("/sources/calls", name="GET /sources/calls")
-        self.client.post("/hypothesis/parse", json={"claim": "Does NVDAx weekend trading predict the Monday open?"},
-                         name="POST /hypothesis/parse")
+        self.client.get("/instruments", name="GET /instruments")

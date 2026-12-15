@@ -8,7 +8,17 @@ Charting apps plot two lines and leave you to eyeball them. AI chatbots tell a c
 
 > Statistical association is not a trading recommendation. Lattice's only opinion is statistical: whether a relationship holds, how uncertain it is, and when it changed.
 
-[Live app](https://latticelab.vercel.app) · [API](https://lattice-lab.fly.dev) · Demo video (link added at submission)
+## Live app
+
+[Open the hosted demo](https://latticelab.vercel.app)
+
+The hosted demo serves real API responses recorded from the 14 Dec 2026 snapshot. The app labels the recordings with the snapshot date. Custom Lab tests, recording runs to the ledger, re-runs, and wallet features need the live engine. Run the engine locally using [Setup](#setup).
+
+Demo video (link added at submission)
+
+## How the hosted demo works
+
+Lattice captures a dated snapshot from live data sources, then runs the demo against that snapshot and saves the API responses. The app uses the live engine when it can reach the API. If the API becomes unreachable, the app automatically shows those recorded responses and displays a banner with the snapshot date.
 
 ## Screenshots
 
@@ -55,7 +65,7 @@ Data by CoinGecko API. The endpoint paths below are the ones used by the CoinGec
 
 ## Data and snapshot mode
 
-The hosted snapshot was captured from live APIs on 14 Dec 2026 at 10:49 UTC. Snapshot mode replays that archive for market studies and reports the capture time. Wallet holdings and wallet studies use live CoinGecko data when a key is configured.
+The demo snapshot was captured from live APIs on 14 Dec 2026 at 10:49 UTC. The local API's snapshot mode replays that archive for market studies and reports the capture time. Wallet holdings and wallet studies use live CoinGecko data when a key is configured.
 
 FRED provides the US 10-year real yield (`DFII10`), 10- and 2-year Treasury yields (`DGS10`, `DGS2`), broad dollar index (`DTWEXBGS`), PCE price index (`PCEPI`), payrolls (`PAYEMS`), bank reserves (`WRESBAL`), and release dates. The adapters use availability timestamps to align observations.
 
@@ -67,7 +77,9 @@ When cleaning fills a short gap, it copies the last observed value. The next obs
 
 ## Setup
 
-Use Python 3.12, Node.js 22, and pnpm. Run commands from the repository root. Start the API and web app in separate terminals, then open [localhost:3000](http://localhost:3000). Fixture mode uses recorded responses and requires no keys.
+Use Python 3.12, Node.js 22, and pnpm. Run commands from the repository root. Start the API and web app in separate terminals, then open [localhost:3000](http://localhost:3000). Fixture mode uses bundled sample data and requires no keys.
+
+If you change the API port, set `NEXT_PUBLIC_API_URL` in the web terminal before starting the app. If you change the web port, set `CORS_ORIGINS` in the API terminal to the new web origin.
 
 ### Windows PowerShell
 
@@ -84,7 +96,7 @@ $env:LATTICE_FIXTURES = '1'
 .venv\Scripts\python.exe -m uvicorn app.main:app --app-dir services/api --port 8000
 ```
 
-Run the web app with `pnpm --dir apps/web dev`. From a terminal with the same `PYTHONPATH`, run `.venv\Scripts\python.exe -m pytest -q services`.
+Run the web app with `pnpm --dir apps/web dev`. From a terminal with the same `PYTHONPATH`, run `.venv\Scripts\python.exe -m pytest -q services`. On Windows, `$env:LATTICE_STUDY_TIMEOUT_SECONDS = '180'` in the test terminal gives the cold fixture warm-up test more time.
 
 ### macOS or Linux
 
@@ -104,7 +116,7 @@ Run the web app with `pnpm --dir apps/web dev`. From a terminal with the same `P
 
 For live mode, fill in `COINGECKO_API_KEY` and `FRED_API_KEY` in your local `.env` and set `LATTICE_FIXTURES=0` and `LATTICE_SNAPSHOT=0` before starting the API. On PowerShell use `$env:LATTICE_FIXTURES = '0'` and `$env:LATTICE_SNAPSHOT = '0'`. On macOS or Linux use `LATTICE_FIXTURES=0 LATTICE_SNAPSHOT=0` before the API command.
 
-To replay a local snapshot, put it at `data/demo-snapshot.json.gz` and start the API with `LATTICE_SNAPSHOT=1`. To make a new snapshot with live credentials, run `python services/api/capture_demo_snapshot.py` with the virtual environment and `PYTHONPATH` set as above.
+To replay a local snapshot, put it at `data/demo-snapshot.json.gz` and start the API with `LATTICE_SNAPSHOT=1`. To make a new snapshot with live credentials, run `services/api/capture_demo_snapshot.py` with the virtual environment's Python executable and `PYTHONPATH` set as above.
 
 ## .env.example
 
@@ -119,6 +131,8 @@ To replay a local snapshot, put it at `data/demo-snapshot.json.gz` and start the
 - Bai–Perron checks for a single structural break in the sample.
 - Cook’s distance flags influential weekends, and Huber regression checks sensitivity to them.
 - The cost range compares pool fee only with pool fee plus the 95% impact bound.
+- The Lab lead–lag chart shows descriptive correlations by offset. The chart has no effect on the test battery or its verdict.
+- A re-run recomputes the study from its saved specification and compares each output, the data hash, and the code version with the saved result.
 
 ## Architecture
 

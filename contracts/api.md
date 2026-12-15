@@ -201,3 +201,8 @@ When the snapshot contains NY Fed or Treasury Fiscal Data responses, the
 corresponding source also reports `status: "snapshot"` and `capturedAt`.
 `GET /series` replays NY Fed observations for `sofr`, `reverse_repo`, and
 `standing_repo`, and Treasury observations for `treasury_cash`.
+
+### Hypothesis parse route removed
+
+`POST /hypothesis/parse` has been removed. Submit the structured `HypothesisSpec`
+from the Lab controls directly to `POST /hypothesis/run`.

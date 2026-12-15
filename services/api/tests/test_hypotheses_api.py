@@ -18,12 +18,6 @@ def client(tmp_path, monkeypatch):
     return TestClient(app, base_url="https://api.lattice.test")
 
 
-def parse(client, claim):
-    reply = client.post("/hypothesis/parse", json={"claim": claim})
-    assert reply.status_code == 200, reply.text
-    return reply.json()
-
-
 def run(client, spec):
     reply = client.post("/hypothesis/run", json=spec)
     assert reply.status_code == 200, reply.text
@@ -32,12 +26,10 @@ def run(client, spec):
 
 def test_runs_weekend_battery_and_publishes_the_tested_claim(client):
     claim = "Does weekend trading in tokenized NVIDIA predict Monday’s open?"
-    spec = parse(client, claim)
-    assert spec["claim"] == claim
-    assert spec["sample"]["freq"] == "1w"
-    assert spec["cause"]["instrumentId"] == spec["effect"]["instrumentId"] == "nvdax"
-    assert spec["cause"]["transform"] == "weekend_return"
-    assert spec["effect"]["transform"] == "monday_gap"
+    spec = {"claim": claim, "direction": "any",
+            "cause": {"instrumentId": "nvdax", "transform": "weekend_return"},
+            "effect": {"instrumentId": "nvdax", "transform": "monday_gap"},
+            "sample": {"from": "2026-09-02T14:31:00Z", "to": "2026-12-11T14:31:00Z", "freq": "1w"}}
     result = run(client, spec)
     assert [test.study_id for test in result.tests] == [
         "weekend_sensitivity", "weekend_walk_forward", "weekend_placebo", "weekend_bootstrap",
@@ -94,9 +86,10 @@ def test_snapshot_nvda_weekend_lead_lag_matches_scipy_reference(client, monkeypa
 
 
 def test_claim_selects_association_or_prediction_with_point_in_time_inputs(client):
-    spec = parse(client, "ETH is negatively correlated with BTC")
-    assert spec["direction"] == "opposite"
-    assert (spec["cause"]["instrumentId"], spec["effect"]["instrumentId"]) == ("eth", "btc")
+    sample = {"from": "2025-12-11T14:31:00Z", "to": "2026-12-11T14:31:00Z", "freq": "1d"}
+    spec = {"claim": "ETH is negatively correlated with BTC", "direction": "opposite", "sample": sample,
+            "cause": {"instrumentId": "eth", "transform": "return"},
+            "effect": {"instrumentId": "btc", "transform": "return"}}
     result = run(client, spec)
     assert [test.study_id for test in result.tests] == [
         "correlation_test", "correlation_placebo", "structural_break_test",
@@ -104,10 +97,9 @@ def test_claim_selects_association_or_prediction_with_point_in_time_inputs(clien
     assert all(test.stats for test in result.tests)
     assert all(prov.cleaning[-1].kind == "calendar_align" for prov in result.tests[0].provenance)
 
-    prediction = parse(client, "Can BTC be predicted by US 10Y real yields?")
-    assert prediction["cause"]["instrumentId"] == "us10y_real"
-    assert prediction["cause"]["transform"] == "diff"
-    assert prediction["effect"]["instrumentId"] == "btc"
+    prediction = {"claim": "Can BTC be predicted by US 10Y real yields?", "direction": "any", "sample": sample,
+                  "cause": {"instrumentId": "us10y_real", "transform": "diff"},
+                  "effect": {"instrumentId": "btc", "transform": "return"}}
     result = run(client, prediction)
     assert [test.study_id for test in result.tests] == [
         "granger", "walk_forward", "placebo", "structural_break_test", "adf_residuals",
@@ -116,11 +108,11 @@ def test_claim_selects_association_or_prediction_with_point_in_time_inputs(clien
     assert result.tests[0].provenance[0].cleaning[-1].kind == "calendar_align"
 
 
-def test_invalid_claims_and_ranges_return_contract_errors(client):
-    response = client.post("/hypothesis/parse", json={"claim": "Tell me something interesting about BTC."})
-    assert response.status_code == 400 and response.json()["error"]["code"] == "unsupported_claim"
-    spec = parse(client, "Does BTC forecast ETH?")
-    spec["sample"]["from"] = "2027-12-31"
+def test_invalid_ranges_return_contract_errors(client):
+    spec = {"claim": "Does BTC forecast ETH?", "direction": "any",
+            "cause": {"instrumentId": "btc", "transform": "return"},
+            "effect": {"instrumentId": "eth", "transform": "return"},
+            "sample": {"from": "2027-12-31", "to": "2026-12-11T14:31:00Z", "freq": "1d"}}
     response = client.post("/hypothesis/run", json=spec)
     assert response.status_code == 400 and response.json()["error"]["code"] == "invalid_range"
     assert client.get("/hypothesis/unknown").status_code == 404
