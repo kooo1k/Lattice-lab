@@ -1,68 +1,127 @@
-import Image from 'next/image';
 import Link from 'next/link';
 import { FooterDetails } from '@/components/DataAttribution';
 import { Logo } from '@/components/Logo';
 import { SnapshotStamp } from '@/components/SnapshotStamp';
+import { fmtNum, fmtP } from '@/lib/format';
 import { landingEvidence } from '@/lib/landingEvidence';
-import { formatSnapshot } from '@/lib/time';
+import { formatDay, formatSnapshot } from '@/lib/time';
 import recordingIndex from '../../public/recorded/index.json';
 
 export const metadata = {
-  title: 'Lattice · Verify market claims',
-  description: 'Lattice cleans crypto, tokenized-stock, Solana and macro data, tests each claim, and records every test.',
+  title: 'Lattice · Test market claims',
+  description: 'Lattice is a browser app for testing claims on cleaned CoinGecko, Solana and Federal Reserve data. It records what holds up.',
 };
+
 const { snapshotAt } = recordingIndex;
+const example = landingEvidence();
 
-const dimensions = {
-  'weekend-over-time': [1176, 933],
-  'weekend-placebo': [436, 382],
-  'weekend-break': [434, 382],
-  'weekend-pass-through': [1140, 1270],
-  'sources-endpoints': [1248, 280],
-  'sources-cleaning': [1248, 335],
-  'signal-check': [1248, 392],
-  'macro-coefficients': [1248, 195],
-  'macro-over-time': [1248, 660],
-  'research-ledger': [1248, 631],
-} as const;
-
-type ShotName = keyof typeof dimensions;
-
-const shots: Record<ShotName, string> = {
-  'weekend-over-time': 'Weekend gap Over time panes showing NVDAx weekend moves, Monday gaps, model fit and rolling beta.',
-  'weekend-placebo': 'NVDAx shuffled-timing placebo, showing the observed fit against fits with timing shuffled.',
-  'weekend-break': 'NVDAx structural-break statistic with the breakpoint at 14 September.',
-  'weekend-pass-through': 'NVDAx weekend moves against Monday opening gaps, with the fitted line and 95% prediction interval.',
-  'sources-endpoints': 'Sources endpoint table with CoinGecko market data and tokenized-stock endpoints.',
-  'sources-cleaning': 'Sources cleaning rules showing gap filling, source attribution and affected rows.',
-  'signal-check': 'NVDAx Signal check equity over resampled paths, net of pool fees and price impact.',
-  'macro-coefficients': 'Bitcoin Macro coefficient table for 10-year TIPS yield, bank reserves and the broad US dollar index.',
-  'macro-over-time': 'Bitcoin Macro Over time panes with calm, normal and stressed volatility shading.',
-  'research-ledger': 'Research Ledger table with raw p, workspace q, verdicts and pipeline stages.',
-};
-
-const features: ReadonlyArray<{ eyebrow: string; title: string; detail: string; shots: readonly ShotName[] }> = [
-  { eyebrow: 'Data', title: 'Clean, aligned, traceable data', detail: 'Every source, endpoint and cleaning rule is visible, from CoinGecko, Solana and the Federal Reserve.', shots: ['sources-endpoints', 'sources-cleaning'] },
-  { eyebrow: 'Statistics', title: 'The checks a quant would run', detail: 'Newey–West errors, walk-forward tests, placebo shuffles, structural breaks and influence checks on every claim.', shots: ['weekend-pass-through'] },
-  { eyebrow: 'Costs', title: 'Real costs on Solana pools', detail: 'Signals are traded on real Raydium pool fees and price impact, with resampled outcome ranges.', shots: ['signal-check'] },
-  { eyebrow: 'Macro', title: 'Macro drivers, by regime', detail: 'Bitcoin against rates, reserves and the dollar, across calm, normal and stressed regimes.', shots: ['macro-coefficients', 'macro-over-time'] },
-  { eyebrow: 'Record', title: 'A ledger that counts every test', detail: 'Every test is recorded and corrected for how many you ran, and any result re-runs exactly.', shots: ['research-ledger'] },
+const steps = [
+  {
+    title: 'State the claim',
+    text: 'Choose a cause, effect and sample. “NVDAx weekend moves predict NVIDIA’s Monday gap.”',
+    icon: <path d="M5 19h4L20 8l-4-4L5 15v4Zm9-13 4 4M4 5h5M4 9h2" />,
+  },
+  {
+    title: 'Lattice checks it',
+    text: 'Lattice aligns data, checks for structural breaks and uses robust errors, placebo shuffles, walk-forward forecasts and real Solana pool costs.',
+    icon: <path d="m3 7 2 2 4-5M12 7h9M3 16l2 2 4-5M12 16h9" />,
+  },
+  {
+    title: 'Get a recorded verdict',
+    text: 'See what holds and what breaks. Anyone can re-run the ledger entry.',
+    icon: <path d="M6 3h12a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 16a2 2 0 0 1 2-2h14M9 10l2 2 5-5" />,
+  },
 ];
 
-function ProductShot({ names, caption }: {
-  names: readonly ShotName[];
-  caption?: string;
-}) {
+const capabilities = [
+  ['Clean data', 'Align crypto prices with market hours.'],
+  ['Statistical checks', 'Test patterns on fresh data.'],
+  ['Solana costs', 'Include pool fees and price impact.'],
+  ['Macro drivers', 'Compare Bitcoin and rates across calm and stressed markets.'],
+  ['Research ledger', 'Re-run tests exactly. Compare outputs.'],
+  ['Share results', 'Send a verdict as a Solana Blink.'],
+];
+
+function OpenWorkstation() {
   return (
-    <figure className="lp-shot">
-      <div className="lp-shot-frame">
-        {names.map((name) => (
-          <Image key={name} src={`/landing/${name}.webp`} alt={shots[name]} width={dimensions[name][0]} height={dimensions[name][1]}
-            unoptimized loading="lazy" />
+    <Link prefetch={false} href="/app/weekend" className="lp-cta lp-primary">
+      Open the workstation
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path d="M3 10h14m-6-6 6 6-6 6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </Link>
+  );
+}
+
+function WeekendPlot() {
+  const { points } = example;
+  const sorted = [...points].sort((a, b) => a.x.weekend - b.x.weekend);
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  const lowest = Math.min(...points.map(point => point.y));
+  const highest = points.reduce((a, b) => a.y > b.y ? a : b);
+  const x = (value: number) => 54 + (value - first.x.weekend) / (last.x.weekend - first.x.weekend) * 440;
+  const y = (value: number) => 300 - (value - lowest) / (highest.y - lowest) * 258;
+
+  return (
+    <figure className="lp-plot">
+      <svg viewBox="-24 -12 574 380" role="img" aria-labelledby="plot-title plot-desc">
+        <title id="plot-title">NVDAx weekend move versus the estimated Monday opening gap</title>
+        <desc id="plot-desc">Each dot is a weekend. The fitted line slopes upward. The largest gap occurred on {formatDay(highest.date)}.</desc>
+        <text x="54" y="20">Monday gap</text>
+        <path d={`M54 ${y(0)}H494 M${x(0)} 42V300`} stroke="var(--border-strong)" />
+        <path d={`M${x(first.x.weekend)} ${y(first.fitted)} L${x(last.x.weekend)} ${y(last.fitted)}`}
+          stroke="var(--accent)" strokeWidth="2.5" />
+        {points.map(point => (
+          <circle key={point.date} cx={x(point.x.weekend)} cy={y(point.y)} r="4.5" />
         ))}
-      </div>
-      {caption && <figcaption>{caption}</figcaption>}
+        <text x={x(highest.x.weekend) - 14} y={y(highest.y) + 5} textAnchor="end">{formatDay(highest.date, false)}</text>
+        <g className="lp-axis">
+          <text x="44" y="48" textAnchor="end">{percent(highest.y)}</text>
+          <text x="44" y="305" textAnchor="end">{percent(lowest)}</text>
+          <text x="54" y="330" textAnchor="middle">{percent(first.x.weekend)}</text>
+          <text x="494" y="330" textAnchor="middle">{percent(last.x.weekend)}</text>
+        </g>
+        <text x="274" y="350" textAnchor="middle">NVDAx weekend move</text>
+      </svg>
+      <figcaption>Each dot is a weekend. NVDAx prices approximate NVIDIA’s Monday open.</figcaption>
     </figure>
+  );
+}
+
+function percent(value: number) {
+  return `${fmtNum(value, 1)}%`;
+}
+
+function WeekendExample() {
+  const { coefficient, weekends, tracks, beatsPreOpen, heldOut, forecastP, survivesCosts, netReturn, netInterval } = example;
+  return (
+    <section className="lp-example" id="weekend-example" aria-labelledby="lp-example-title">
+      <div className="lp-wrap">
+        <p className="lp-eyebrow">NVDAx</p>
+        <h2 id="lp-example-title">Can you trade this pattern?</h2>
+        <div className="lp-comparison">
+          <WeekendPlot />
+          <ol className="lp-checks">
+            <li>
+              <h3>Tracks the Monday gap? <strong>{tracks ? 'Yes.' : 'No.'}</strong></h3>
+              <p>β {fmtNum(coefficient.estimate, 2)} [{fmtNum(coefficient.ciLow, 2)}, {fmtNum(coefficient.ciHigh, 2)}] · n = {weekends}</p>
+            </li>
+            <li>
+              <h3>Beats the pre-open price? <strong>{beatsPreOpen ? 'Yes.' : 'No.'}</strong></h3>
+              <p>Out-of-sample p {fmtP(forecastP)} · {heldOut} held-out weekends</p>
+            </li>
+            <li>
+              <h3>Survives trading costs? <strong>{survivesCosts ? 'Yes.' : 'No.'}</strong></h3>
+              <p>{percent(netReturn)} [{percent(netInterval[0])}, {percent(netInterval[1])}] after fees and price impact</p>
+            </li>
+          </ol>
+        </div>
+        {tracks && !beatsPreOpen && !survivesCosts && netReturn < 0 && (
+          <p className="lp-takeaway">Prices moved together. <span>The backtest lost money.</span></p>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -83,75 +142,51 @@ export default function Landing() {
 
       <main>
         <section className="lp-hero" aria-labelledby="lp-title">
-          <div className="lp-wrap">
-            <div className="lp-pitch">
-              <p className="lp-eyebrow">Beta · For crypto funds whose returns move with macro</p>
-              <h1 id="lp-title">Verify market claims before you act on them.</h1>
-              <p className="lp-lead">{metadata.description}</p>
-              <div className="lp-actions">
-                <Link prefetch={false} href="/app/weekend" className="lp-cta lp-primary">Open the workstation</Link>
-                <a href="#whats-inside" className="lp-cta lp-secondary">See what&apos;s inside</a>
-              </div>
+          <div className="lp-wrap lp-pitch">
+            <p className="lp-eyebrow">Beta · For crypto funds whose returns move with macro</p>
+            <h1 id="lp-title">Test a market claim <span>before you trade.</span></h1>
+            <p className="lp-lead">{metadata.description}</p>
+            <div className="lp-actions">
+              <OpenWorkstation />
+              <a href="#how-it-works" className="lp-cta lp-secondary">See how it works</a>
             </div>
           </div>
+        </section>
+
+        <section className="lp-wrap lp-workflow" id="how-it-works" aria-labelledby="lp-steps-title">
+          <h2 id="lp-steps-title">How it works</h2>
+          <ol>
+            {steps.map(step => (
+              <li key={step.title}>
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  {step.icon}
+                </svg>
+                <h3>{step.title}</h3>
+                <p>{step.text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <WeekendExample />
+
+        <section className="lp-wrap lp-tools" aria-labelledby="lp-tools-title">
+          <h2 id="lp-tools-title">What you can do</h2>
+          <ul>
+            {capabilities.map(([title, detail]) => (
+              <li key={title}><h3>{title}</h3><p>{detail}</p></li>
+            ))}
+          </ul>
+          <p className="lp-scope">Not a trading bot, not a chatbot, not a signal service. Deterministic statistics, and every number traces to its source.</p>
         </section>
 
         <div className="lp-data">
           <p className="lp-wrap">Data from CoinGecko API · Solana · FRED · New York Fed · US Treasury</p>
         </div>
-
-        <section className="lp-wrap lp-hook" aria-labelledby="lp-hook-title">
-          <h2 id="lp-hook-title">Most claims look true on a chart.</h2>
-          <div className="lp-hook-shots">
-            <div className="lp-hook-side">
-              <h3 className="lp-eyebrow">On a chart</h3>
-              <ProductShot names={['weekend-over-time']} />
-            </div>
-            <div className="lp-hook-side lp-hook-evidence">
-              <h3 className="lp-eyebrow">In Lattice</h3>
-              <div className="lp-diagnostic-pair">
-                <ProductShot names={['weekend-placebo']} caption="Timing placebo" />
-                <ProductShot names={['weekend-break']} caption="Structural break" />
-              </div>
-              <ul className="lp-evidence-results">
-                {landingEvidence().map(({ label, result }) => (
-                  <li key={label}><span>{label}</span><span className="lp-result-answer" data-result={result}>· {result}</span></li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        <section id="whats-inside" className="lp-wrap lp-inside" aria-labelledby="lp-inside-title">
-          <h2 id="lp-inside-title">What&apos;s inside</h2>
-          <div className="lp-details">
-            {features.map(({ eyebrow, title, detail, shots }) => (
-              <article className="lp-detail" key={eyebrow}>
-                <div className="lp-detail-copy">
-                  <p className="lp-eyebrow">{eyebrow}</p>
-                  <h3>{title}</h3>
-                  <p>{detail}</p>
-                </div>
-                <ProductShot names={shots} />
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section className="lp-wrap lp-proof" aria-labelledby="lp-proof-title">
-          <h2 id="lp-proof-title">Verified, not generated</h2>
-          <ul>
-            <li>Deterministic statistics. No AI in the verdicts.</li>
-            <li>Every result re-runs and compares exactly.</li>
-            <li>Every number traces back to its source.</li>
-          </ul>
-        </section>
-
-        <section className="lp-final" aria-labelledby="lp-final-title">
-          <div className="lp-wrap lp-final-inner">
-            <h2 id="lp-final-title">See it on real data.</h2>
-            <Link prefetch={false} href="/app/weekend" className="lp-cta lp-primary">Open the workstation</Link>
-          </div>
+        <section className="lp-wrap lp-final" aria-labelledby="lp-final-title">
+          <h2 id="lp-final-title">See it on real data.</h2>
+          <OpenWorkstation />
         </section>
       </main>
 
