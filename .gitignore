@@ -9,3 +9,4 @@ data/*.duckdb
 .DS_Store
 
 /data/
+prof-*/
