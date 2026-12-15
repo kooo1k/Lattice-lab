@@ -12,9 +12,12 @@ import { api, describeError, type WeekendAsset } from '@/lib/api';
 import { fmtBps } from '@/lib/backtest';
 import { WEEKEND_MODEL } from '@/lib/modelFit';
 import { DEFAULT_POOL } from '@/lib/pools';
-import { formatClock, formatDay } from '@/lib/time';
+import { formatClock, formatDay, secToIso } from '@/lib/time';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
 import { verdictPill } from './ModelPage';
 import { State } from './State';
+import { useDataAsOf } from './useDataAsOf';
+import { useEngineOffline } from './EngineBoundary';
 
 import { Term } from './Term';
 type Run = { status: 'idle' } | { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; result: StudyResult };
@@ -71,6 +74,8 @@ function costData(r: StudyResult): CostData | null {
 const usd = (v: number | null) => (v == null ? '—' : `$${v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(2)}`);
 
 export function TradeCost() {
+  const asOf = useDataAsOf();
+  const offline = useEngineOffline();
   const [assets, setAssets] = useState<WeekendAsset[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [pool, setPool] = useState('');
@@ -99,10 +104,10 @@ export function TradeCost() {
   const draftNotional = Number(size);
   const valid = Number.isFinite(draftNotional) && draftNotional > 0;
   useEffect(() => {
-    if (!applied) return;
+    if (!applied || asOf == null) return;
     let live = true;
     setRun({ status: 'loading' });
-    const to = new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const to = secToIso(asOf / 1000);
     api
       .runStudy({ studyId: 'execution_cost', params: { pool: applied.pool, notionalUsd: applied.notional }, range: { from: WEEKEND_MODEL.from, to }, workspaceId: 'onchain' })
       .then((result) => live && setRun({ status: 'ok', result }))
@@ -110,7 +115,7 @@ export function TradeCost() {
     return () => {
       live = false;
     };
-  }, [applied]);
+  }, [applied, asOf]);
   const pools = (assets ?? []).filter((a) => a.poolAddress);
   const noPool = (assets ?? []).filter((a) => !a.poolAddress);
   const row = pools.find((a) => a.poolAddress === applied?.pool) ?? null;
@@ -133,7 +138,7 @@ export function TradeCost() {
       >
         <label>
           <span>Pool</span>
-          <select name="pool" value={pool} onChange={(e) => setPool(e.target.value)} disabled={!pools.length}>
+          <select name="pool" value={pool} onChange={(e) => setPool(e.target.value)} disabled={offline || !pools.length} title={offline ? NEEDS_ENGINE : undefined}>
             {!pools.length && <option value="">{listError ? 'The pool list did not load' : 'Loading the pools…'}</option>}
             {pools.map((a) => (
               <option key={a.poolAddress!} value={a.poolAddress!} disabled={!a.eligible}>
@@ -149,9 +154,9 @@ export function TradeCost() {
         </label>
         <label>
           <span>Trade size, USD</span>
-          <input name="tradeSize" type="number" min={1} step="any" inputMode="decimal" value={size} onChange={(e) => setSize(e.target.value)} aria-invalid={!valid} />
+          <input name="tradeSize" type="number" min={1} step="any" inputMode="decimal" value={size} onChange={(e) => setSize(e.target.value)} aria-invalid={!valid} disabled={offline} title={offline ? NEEDS_ENGINE : undefined} />
         </label>
-        <button type="submit" className="btn-primary" disabled={!valid || !pool || run.status === 'loading'}>
+        <button type="submit" className="btn-primary" disabled={offline || !valid || !pool || run.status === 'loading'} title={offline ? NEEDS_ENGINE : undefined}>
           {run.status === 'loading' ? 'Estimating…' : 'Estimate'}
         </button>
         {noPool.length > 0 && (

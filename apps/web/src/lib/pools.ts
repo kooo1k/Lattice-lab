@@ -13,13 +13,13 @@ export const isSolanaAddress = (s: string) => BASE58.test(s.trim());
  * A pool snapshot must fall inside the range: the week to the end of today, which covers the API's latest pool
  * observation, whether fetched now or recorded.
  */
-export function poolRange(nowMs = Date.now()): { from: Iso; to: Iso } {
+export function poolRange(endMs: number): { from: Iso; to: Iso } {
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  return { from: day(nowMs - 7 * 86_400_000), to: day(nowMs) };
+  return { from: day(endMs - 7 * 86_400_000), to: day(endMs) };
 }
 
-export function depthRequest(pool: string, nowMs?: number) {
-  return { studyId: 'pool_depth', params: { pool: pool.trim() }, range: poolRange(nowMs) };
+export function depthRequest(pool: string, endMs: number) {
+  return { studyId: 'pool_depth', params: { pool: pool.trim() }, range: poolRange(endMs) };
 }
 
 export interface Holding {
@@ -35,11 +35,11 @@ export function walletExitHoldings(holdings: Portfolio['holdings'], pools: reado
   }));
 }
 
-export function exitRequest(holdings: readonly Holding[], maxImpactPct: number, nowMs?: number) {
+export function exitRequest(holdings: readonly Holding[], maxImpactPct: number, endMs: number) {
   return {
     studyId: 'exit_liquidity',
     params: { holdings: holdings.map((h) => ({ asset: h.asset, amount: h.amount, pool: h.pool.trim() })), maxImpactPct } as unknown as Record<string, string | number>,
-    range: poolRange(nowMs),
+    range: poolRange(endMs),
   };
 }
 

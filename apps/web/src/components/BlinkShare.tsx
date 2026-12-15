@@ -6,18 +6,22 @@ import type { StudyResult } from '@contracts';
 import { useEffect, useRef, useState } from 'react';
 import { api, describeError } from '@/lib/api';
 import { plainError } from '@/lib/provenance';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
+import { useEngineOffline } from './EngineBoundary';
 import { actionUrlOf, httpUrl, isLocalAction, parseAction, type ActionPreview } from '@/lib/blink';
 
 type Preview = { status: 'loading' } | { status: 'ok'; preview: ActionPreview } | { status: 'error'; error: string };
 
 /** The Blink link of a saved result and a preview of what it displays. */
 export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
+  const offline = useEngineOffline();
   const action = actionUrlOf(blinkUrl);
   const openable = httpUrl(blinkUrl);
   const [preview, setPreview] = useState<Preview>({ status: 'loading' });
   const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
+    if (offline) return;
     if (!action) return setPreview({ status: 'error', error: 'The Blink link carries no Solana Action.' });
     let alive = true;
     setPreview({ status: 'loading' });
@@ -33,7 +37,7 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
     return () => {
       alive = false;
     };
-  }, [action]);
+  }, [action, offline]);
 
   const copy = () =>
     navigator.clipboard
@@ -41,7 +45,7 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
       .then(() => setCopied('Copied the Blink link.'))
       .catch(() => setCopied('The browser refused the clipboard.'));
 
-  return (
+  return offline ? <button type="button" disabled title={NEEDS_ENGINE}>Open Blink</button> : (
     <div className="blink">
       <label className="blink-link">
         <span>Blink link</span>
@@ -94,6 +98,7 @@ type Share = { result: StudyResult } & (
 );
 
 export function StudyBlinkShare({ result, quiet = false }: { result: StudyResult | null; quiet?: boolean }) {
+  const offline = useEngineOffline();
   const [open, setOpen] = useState(false);
   const [share, setShare] = useState<Share | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -133,7 +138,7 @@ export function StudyBlinkShare({ result, quiet = false }: { result: StudyResult
 
   return (
     <div className="blink-share" ref={box}>
-      <button ref={trigger} type="button" className={quiet ? 'quiet-button' : 'action-button'} disabled={!result} aria-haspopup="dialog" aria-expanded={open && !!result} onClick={() => setOpen((value) => !value)}>
+      <button ref={trigger} type="button" className={quiet ? 'quiet-button' : 'action-button'} disabled={offline || !result} title={offline ? NEEDS_ENGINE : undefined} aria-haspopup="dialog" aria-expanded={open && !!result} onClick={() => setOpen((value) => !value)}>
         Share as Blink
       </button>
       {open && result && (

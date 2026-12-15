@@ -17,6 +17,7 @@ import { formatClock, formatDay } from '@/lib/time';
 import { State } from './State';
 import { AppPageHeader } from './AppPageHeader';
 import { ResultPlaceholder } from './ResultPlaceholder';
+import { useSnapshotAt } from './SnapshotStamp';
 
 type Load<T> = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; value: T };
 
@@ -75,6 +76,7 @@ async function catalogueSeries(insts: Instrument[], hourly: (id: string) => bool
 }
 
 export function SourcesPage() {
+  const snapshotAt = useSnapshotAt();
   const [seq, setSeq] = useState(0);
   const health = useLoad(() => api.health(), seq);
   const sources = useLoad<SourceHealth[]>(() => api.sources(), seq);
@@ -139,7 +141,7 @@ export function SourcesPage() {
                   <td>
                     <b>{sourceName(r.source)}</b>
                   </td>
-                  <td>{r.status ? <span className={`pill pill-sm ${r.status === 'live' ? 'pill-pos' : r.status === 'down' ? 'pill-neg' : 'pill-warn'}`}>{sourceStatusLabel(r.status, h?.snapshotAt)}</span> : <span className="dim">not reported</span>}</td>
+                  <td>{r.status ? <span className={`pill pill-sm ${r.status === 'live' ? 'pill-pos' : r.status === 'down' ? 'pill-neg' : 'pill-warn'}`}>{sourceStatusLabel(r.status, snapshotAt)}</span> : <span className="dim">not reported</span>}</td>
                   <td className="mono nowrap">{when(r.lastSuccess)}</td>
                   <td className="n mono" title={r.freshnessSeconds != null ? `${Math.round(r.freshnessSeconds)} s since the last successful fetch` : undefined}>
                     {ageWords(r.freshnessSeconds)}

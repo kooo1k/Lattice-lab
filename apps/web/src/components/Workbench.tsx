@@ -7,9 +7,11 @@ import type { Instrument } from '@contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { estimationLabel, LAGS, regimeLabel, REGIME_SOURCES, termColor, windowWords, WINDOWS, Y_COLOR, type Estimation, type RegimeSettings } from '@/lib/model';
 import { ASSET_CLASS_WORDS, displaySymbol } from '@/lib/variables';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
 import type { FormulaTerm } from '@/lib/workspace';
 import { CustomSeries, type CustomSeriesActions } from './CustomSeries';
 import { VariablePicker } from './VariablePicker';
+import { useEngineOffline } from './EngineBoundary';
 
 function usePopover() {
   const [open, setOpen] = useState(false);
@@ -261,9 +263,11 @@ export function Workbench({
   /** A workspace's fixed model (the Weekend gap starter), fitted live: its names, read-only, and a way to fit your own. */
   fixedModel?: { y: string; terms: string[]; onLeave: () => void };
 }) {
+  const offline = useEngineOffline();
   const inModel = [y, x, ...terms].filter((v): v is string => !!v);
   return (
     <div className="wb" role="toolbar" aria-label="Model">
+      <fieldset className="engine-fields" disabled={offline} title={offline ? NEEDS_ENGINE : undefined}>
       {fixedModel ? (
       <div className="wb-model" aria-label="Workspace model">
         <span className="wb-label">Model</span>
@@ -430,6 +434,7 @@ export function Workbench({
           Run
         </button>
       </div>
+      </fieldset>
     </div>
   );
 }

@@ -8,11 +8,14 @@ import { useWallet } from '@solana/wallet-adapter-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api, describeError, type WeekendAsset } from '@/lib/api';
 import { fmtNum, VERDICT } from '@/lib/format';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
 import { DEFAULT_POOL, depthBars, depthRequest, EXIT_STATUS, exitRequest, exitRows, isSolanaAddress, poolError, walletExitHoldings, type Holding } from '@/lib/pools';
 import { useReportProvenance } from './ProvenanceProvider';
 import { State } from './State';
 import { ProvenanceLine } from './StudyResultView';
 import { useWalletHoldings, WalletCards } from './WalletStress';
+import { useDataEnd } from './useDataAsOf';
+import { useEngineOffline } from './EngineBoundary';
 
 type Run = { status: 'idle' } | { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
 
@@ -54,6 +57,7 @@ export function PoolStudies({ instruments }: { instruments: readonly Instrument[
 }
 
 function WalletExitLiquidity({ holdings, instruments }: { holdings: ReturnType<typeof useWalletHoldings>; instruments: readonly Instrument[] }) {
+  const end = useDataEnd();
   const [pools, setPools] = useState<WeekendAsset[] | null>(null);
   const [catalogueError, setCatalogueError] = useState<string | null>(null);
   const [draftLimit, setDraftLimit] = useState('2');
@@ -70,7 +74,7 @@ function WalletExitLiquidity({ holdings, instruments }: { holdings: ReturnType<t
   const positions = useMemo(() => holdings.status === 'ok' ? walletExitHoldings(holdings.portfolio.holdings, pools ?? []) : [], [holdings, pools]);
   const inputs = useMemo(() => positions.flatMap(({ instrumentId, amount, pool }) =>
     pool?.poolAddress && amount > 0 ? [{ asset: instrumentId, amount, pool: pool.poolAddress }] : []), [positions]);
-  const run = useStudy(useMemo(() => inputs.length ? exitRequest(inputs, limit) : null, [inputs, limit]), seq);
+  const run = useStudy(useMemo(() => end != null && inputs.length ? exitRequest(inputs, limit, end) : null, [end, inputs, limit]), seq);
   const result = run.status === 'ok' ? run.result : null;
   useReportProvenance('exit-liquidity', useMemo(() => result ? [{ usedBy: 'Wallet exit liquidity', provenance: result.provenance }] : [], [result]));
   const rows = new Map(exitRows(result, instruments).map((row) => [row.assetId, row]));
@@ -133,10 +137,12 @@ function WalletExitLiquidity({ holdings, instruments }: { holdings: ReturnType<t
 }
 
 function PoolDepth() {
+  const end = useDataEnd();
+  const offline = useEngineOffline();
   const [draft, setDraft] = useState(DEFAULT_POOL.address);
   const [pool, setPool] = useState(DEFAULT_POOL.address);
   const [seq, setSeq] = useState(0);
-  const run = useStudy(useMemo(() => depthRequest(pool), [pool]), seq);
+  const run = useStudy(useMemo(() => end == null ? null : depthRequest(pool, end), [end, pool]), seq);
   const result = run.status === 'ok' ? run.result : null;
   const { bars, unit } = depthBars(result);
   const max = Math.max(...bars.map((b) => b.capacity), 0);
@@ -164,9 +170,9 @@ function PoolDepth() {
       >
         <label>
           <span>Solana pool address</span>
-          <input name="pool" className="mono" value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} aria-invalid={bad} />
+          <input name="pool" className="mono" value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} aria-invalid={bad} disabled={offline} title={offline ? NEEDS_ENGINE : undefined} />
         </label>
-        <button type="submit" className="btn-primary" disabled={bad || !draft.trim()}>
+        <button type="submit" className="btn-primary" disabled={offline || bad || !draft.trim()} title={offline ? NEEDS_ENGINE : undefined}>
           Measure
         </button>
       </form>
@@ -183,7 +189,7 @@ function PoolDepth() {
           kind="error"
           title="This pool’s depth cannot be measured"
           error={run.error}
-          action={/does not publish|not a Solana|no Solana pool/.test(run.error) ? undefined : { label: 'Retry', onClick: () => setSeq((n) => n + 1) }}
+          action={offline || /does not publish|not a Solana|no Solana pool/.test(run.error) ? undefined : { label: 'Retry', onClick: () => setSeq((n) => n + 1) }}
         />
       )}
       {refusal && <State compact kind="empty" title="This pool’s depth cannot be measured">{refusal.reason}</State>}
@@ -213,12 +219,14 @@ function PoolDepth() {
 const DEFAULT_HOLDING: Holding = { asset: 'nvdax', amount: 100, pool: DEFAULT_POOL.address };
 
 function ExitLiquidity({ instruments }: { instruments: readonly Instrument[] }) {
+  const end = useDataEnd();
+  const offline = useEngineOffline();
   const tokens = useMemo(() => instruments.filter((i) => i.ids.solanaMint), [instruments]);
   const [draft, setDraft] = useState<Holding[]>([DEFAULT_HOLDING]);
   const [limit, setLimit] = useState('2');
   const [applied, setApplied] = useState<{ holdings: Holding[]; limit: number }>({ holdings: [DEFAULT_HOLDING], limit: 2 });
   const [seq, setSeq] = useState(0);
-  const run = useStudy(useMemo(() => exitRequest(applied.holdings, applied.limit), [applied]), seq);
+  const run = useStudy(useMemo(() => end == null ? null : exitRequest(applied.holdings, applied.limit, end), [applied, end]), seq);
   const result = run.status === 'ok' ? run.result : null;
   const rows = useMemo(() => exitRows(result, instruments), [result, instruments]);
   const v = result?.verdict ? VERDICT[result.verdict] : null;
@@ -246,6 +254,7 @@ function ExitLiquidity({ instruments }: { instruments: readonly Instrument[] }) 
           }
         }}
       >
+        <fieldset className="engine-fields" disabled={offline} title={offline ? NEEDS_ENGINE : undefined}>
         {draft.map((h, k) => (
           <div key={k} className="exit-holding">
             <select name="holdingToken" aria-label="Token" value={h.asset} onChange={(e) => set(k, { asset: e.target.value })}>
@@ -284,9 +293,10 @@ function ExitLiquidity({ instruments }: { instruments: readonly Instrument[] }) 
             {invalid}
           </span>
         )}
+        </fieldset>
       </form>
       {run.status === 'loading' && <State compact kind="loading" title="Quoting exits…" />}
-      {run.status === 'error' && <State compact kind="error" title="The exits could not be checked" error={run.error} action={{ label: 'Retry', onClick: () => setSeq((n) => n + 1) }} />}
+      {run.status === 'error' && <State compact kind="error" title="The exits could not be checked" error={run.error} action={offline ? undefined : { label: 'Retry', onClick: () => setSeq((n) => n + 1) }} />}
       {result && rows.length > 0 && (
         <>
           <div className="screen-table-wrap">

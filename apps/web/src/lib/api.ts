@@ -15,6 +15,8 @@ import type {
 import type { LoggedCall } from './apiCalls';
 import { visitorId } from './visitor';
 import { waitToRetry, withRequestSlot } from './requestQueue';
+import { currentEngineMode, ENGINE_OFFLINE, LIVE, setEngineMode, type EngineMode } from './engineMode';
+import { canReplayRequest, recordedResponse, recordingIndex } from './recordings';
 
 /**
  * The Lattice API's address, from NEXT_PUBLIC_API_URL only (inlined at build time). Locally `next dev` reads it from
@@ -54,13 +56,11 @@ export function toApiError(status: number, body: unknown, path: string): ApiErro
 
 /** One line for a user: what failed and why. */
 export function describeError(err: unknown): string {
+  if (err instanceof ApiError && err.code === 'engine_offline') return ENGINE_OFFLINE;
   if (err instanceof ApiError) return `${err.path} returned ${err.status} (${err.code}): ${err.message}`;
   if (err instanceof Error) return err.message;
   return String(err);
 }
-
-/** Longest wait for one API answer. */
-const REQUEST_TIMEOUT_MS = 120_000;
 
 const BUSY_RETRIES = 4;
 
@@ -79,19 +79,21 @@ interface ResponseMeta {
 
 async function sendRequest(path: string, init?: RequestInit) {
   let res: Response;
+  let text: string;
+  const timeout = AbortSignal.timeout(init?.method === 'POST' ? 15_000 : 8_000);
   try {
     res = await fetch(API_URL + path, {
-      // An API that accepts the connection but never answers ends as "not answering", not as an endless spinner.
-      // The API's own study limit is 45 s, so this only trips when the API is stuck.
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       ...init,
+      signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
       // Only bodies need a content type; leaving it off GETs avoids a CORS preflight per request.
       headers: { ...(init?.body != null ? { 'Content-Type': 'application/json' } : {}), ...(init?.headers ?? {}) },
     });
-  } catch {
+    text = await res.text();
+  } catch (error) {
+    if (init?.signal?.aborted) throw error;
+    if (timeout.aborted) throw new ApiError(0, 'timeout', 'The live engine did not answer in time.', path);
     throw new ApiError(0, 'network', `Cannot reach the API at ${API_URL}`, path);
   }
-  const text = await res.text();
   let body: unknown = null;
   if (text) {
     try {
@@ -105,13 +107,17 @@ async function sendRequest(path: string, init?: RequestInit) {
 
 const PROTECTED_STUDIES = new Set(['/studies/run', '/studies/run-batch', '/studies/rerun']);
 
-async function request<T>(path: string, init?: RequestInit, meta?: ResponseMeta): Promise<T> {
+async function requestLive<T>(path: string, init?: RequestInit, meta?: ResponseMeta): Promise<T> {
   if (!API_CONFIGURED) throw new ApiError(0, 'not_configured', 'The API address is not set (NEXT_PUBLIC_API_URL)', path);
+  const source = currentEngineMode();
   const endpoint = path.split('?')[0];
   const protectedRequest = init?.method === 'POST'
     ? PROTECTED_STUDIES.has(endpoint)
     : endpoint.startsWith('/portfolio/');
-  const send = () => sendRequest(path, init);
+  const send = () => {
+    if (currentEngineMode() !== source) throw new ApiError(0, 'engine_offline', ENGINE_OFFLINE, endpoint);
+    return sendRequest(path, init);
+  };
   let busyRetries = 0;
   let retriedTimeout = false;
   for (;;) {
@@ -133,6 +139,103 @@ async function request<T>(path: string, init?: RequestInit, meta?: ResponseMeta)
     }
     await waitToRetry(retryDelayMs(res.headers.get('Retry-After')));
   }
+}
+
+let recovery: ReturnType<typeof setTimeout> | undefined;
+let liveOnlyRequests = 0;
+
+function scheduleRecovery() {
+  if (recovery || !API_CONFIGURED) return;
+  recovery = setTimeout(async () => {
+    recovery = undefined;
+    try {
+      const { res, body } = await sendRequest('/health');
+      if (res.ok && body && typeof body === 'object' && (body as { ok?: unknown }).ok === true) {
+        setEngineMode(LIVE);
+        return;
+      }
+    } catch {
+      // Keep reading the archive until a health check answers successfully.
+    }
+    scheduleRecovery();
+  }, 60_000);
+}
+
+async function enterOffline() {
+  const index = await recordingIndex();
+  setEngineMode({ kind: 'offline', index, interrupted: liveOnlyRequests > 0 });
+  scheduleRecovery();
+}
+
+function shouldFallBack(error: unknown) {
+  return error instanceof ApiError && (
+    ['network', 'timeout', 'not_configured', 'engine_offline'].includes(error.code) ||
+    [502, 503, 504].includes(error.status)
+  );
+}
+
+async function request<T>(path: string, init?: RequestInit, meta?: ResponseMeta): Promise<T> {
+  const started = currentEngineMode();
+  const needsLive = started.kind === 'live' && !canReplayRequest(path, init);
+  if (needsLive) liveOnlyRequests += 1;
+  try {
+    return await requestFromSource<T>(started, path, init, meta);
+  } finally {
+    if (needsLive) liveOnlyRequests -= 1;
+  }
+}
+
+async function requestFromSource<T>(started: EngineMode, path: string, init?: RequestInit, meta?: ResponseMeta): Promise<T> {
+  if (started.kind === 'live') {
+    try {
+      const result = await requestLive<T>(path, init, meta);
+      if (currentEngineMode() === started) return result;
+      if (currentEngineMode().kind === 'live') throw new ApiError(0, 'engine_offline', ENGINE_OFFLINE, path.split('?')[0]);
+    } catch (error) {
+      const active = currentEngineMode();
+      if (typeof window === 'undefined' || (active.kind === 'live' && (active !== started || !shouldFallBack(error)))) throw error;
+      if (active.kind === 'live') await enterOffline();
+    }
+  }
+  const offline = currentEngineMode();
+  const result = offline.kind === 'offline' && offline.index ? await recordedResponse(offline.index, path, init) : null;
+  if (!result) throw new ApiError(0, 'engine_offline', ENGINE_OFFLINE, path.split('?')[0]);
+  if (result.status < 200 || result.status >= 300) throw toApiError(result.status, result.body, path.split('?')[0]);
+  if (meta) meta.dataMode = 'snapshot';
+  return result.body as T;
+}
+
+let dataEndCache: { mode: EngineMode; pending: Promise<number> } | undefined;
+
+/** UTC milliseconds of the active data cut. A live API can provide its current end through the demo catalogue. */
+export function dataEnd(): Promise<number> {
+  const mode = currentEngineMode();
+  if (dataEndCache?.mode === mode) return dataEndCache.pending;
+  const pending = (async () => {
+    const initial = currentEngineMode();
+    if (initial.kind === 'offline') {
+      if (initial.index) return Date.parse(initial.index.snapshotAt);
+      throw new ApiError(0, 'engine_offline', ENGINE_OFFLINE, '/health');
+    }
+    const health = await api.health().catch((error: unknown) => {
+      const status = currentEngineMode();
+      if (status.kind === 'offline' && status.index) return null;
+      throw error;
+    });
+    const active = currentEngineMode();
+    if (active.kind === 'offline' && active.index) return Date.parse(active.index.snapshotAt);
+    const snapshot = Date.parse(health?.snapshotAt ?? '');
+    if (Number.isFinite(snapshot)) return snapshot;
+    const demos = await api.demoStudies();
+    const end = Date.parse(demos.weekendGap?.range.to ?? demos.macroModel?.range.to ?? '');
+    if (Number.isFinite(end)) return end;
+    throw new ApiError(0, 'no_data_end', 'The API did not report the end of its data.', '/health');
+  })().catch((error: unknown) => {
+    if (dataEndCache?.mode === mode) dataEndCache = undefined;
+    throw error;
+  });
+  dataEndCache = { mode, pending };
+  return pending;
 }
 
 export interface Range {
@@ -230,7 +333,7 @@ export interface WeekendAssets {
 export const api = {
   health: () => request<{ ok: boolean; version: string; dataMode?: 'live' | 'fixtures' | 'snapshot' | string; snapshotAt?: string | null }>('/health'),
   instruments: () => request<Instrument[]>('/instruments'),
-  demoStudies: () => request<Partial<Record<'macroModel' | 'compass', RunRequest>>>('/demo/studies'),
+  demoStudies: () => request<Partial<Record<'macroModel' | 'compass' | 'weekendGap' | 'weekendModel', RunRequest>>>('/demo/studies'),
   studies: () => request<StudyDef[]>('/studies'),
   runStudy: (req: RunRequest) =>
     request<StudyResult>('/studies/run', { method: 'POST', body: JSON.stringify(inLedger({ ...req, record: req.record ?? false })) }),

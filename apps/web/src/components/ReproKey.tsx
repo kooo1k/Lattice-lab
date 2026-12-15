@@ -9,6 +9,8 @@ import { useState } from 'react';
 import { api, ApiError, describeError, type LedgerRun } from '@/lib/api';
 import { compareResults, compareWithRun, keyOf, type RerunCheck } from '@/lib/ledger';
 import { plainError } from '@/lib/provenance';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
+import { useEngineOffline } from './EngineBoundary';
 
 import { Term } from './Term';
 function CheckLine({ check }: { check: RerunCheck }) {
@@ -46,6 +48,7 @@ function errorWords(e: unknown): string {
 }
 
 function KeyBox({ k, onRun, check }: { k: string; onRun: () => void; check: RerunCheck }) {
+  const offline = useEngineOffline();
   const [copied, setCopied] = useState(false);
   return (
     <div className="repro" aria-label="Reproducibility key">
@@ -65,7 +68,7 @@ function KeyBox({ k, onRun, check }: { k: string; onRun: () => void; check: Reru
       >
         {copied ? 'Copied' : `${k.slice(0, 10)}…${k.slice(-6)}`}
       </button>
-      <button type="button" className="action-button repro-run" onClick={onRun} disabled={check.status === 'running'}>
+      <button type="button" className="action-button repro-run" onClick={onRun} disabled={offline || check.status === 'running'} title={offline ? NEEDS_ENGINE : undefined}>
         Re-run exactly
       </button>
       <CheckLine check={check} />

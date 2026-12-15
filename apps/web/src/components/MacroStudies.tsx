@@ -5,13 +5,13 @@
 // number is the API's; these only place them. The words are written by hand.
 import type { StudyResult } from '@contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, describeError } from '@/lib/api';
+import { api, dataEnd, describeError } from '@/lib/api';
 import { fmtNum, fmtP } from '@/lib/format';
 import { plainError } from '@/lib/provenance';
 import { rangeEnding } from '@/lib/regimeMap';
 import { EVENT_NAME, type EventType as ReleaseType } from '@/lib/events';
 import { ESTIMATOR_NAME, GARCH_PARAM, readEventStudy, readGarch, readRealizedVol, readStationarity, readWarnings, type AssumptionWarning, type EventType } from '@/lib/macroStudies';
-import { formatDay } from '@/lib/time';
+import { dataCutoff, formatDay } from '@/lib/time';
 import { seriesMetadata } from '@/lib/units';
 import { V4 } from '@/lib/theme';
 import { verdictPill } from './ModelPage';
@@ -365,12 +365,9 @@ function StationarityRows({ id, name, workspaceId, weekly }: { id: string; name:
   useEffect(() => {
     let live = true;
     setLoad({ status: 'loading' });
-    const today = new Date();
-    const end = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
-    const range = wFrom && wTo ? { from: wFrom, to: wTo } : rangeEnding(end, 365);
-    api
-      .runBatch(FORMS.flatMap((transform) => (['adf', 'kpss'] as const).map((studyId) => ({ studyId, params: { y: id, transform }, range, workspaceId, record: false }))))
-      .then((results) => live && setLoad({ status: 'ok', results }))
+    const sample = wFrom && wTo ? Promise.resolve({ from: wFrom, to: wTo }) : dataEnd().then((end) => rangeEnding(dataCutoff(end), 365));
+    sample.then((range) => live ? api.runBatch(FORMS.flatMap((transform) => (['adf', 'kpss'] as const).map((studyId) => ({ studyId, params: { y: id, transform }, range, workspaceId, record: false })))) : null)
+      .then((results) => live && results && setLoad({ status: 'ok', results }))
       .catch((e: unknown) => live && setLoad({ status: 'error', error: describeError(e) }));
     return () => {
       live = false;

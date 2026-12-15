@@ -4,6 +4,7 @@ import { Geist_Mono, Inter } from 'next/font/google';
 import { ProvenanceProvider } from '@/components/ProvenanceProvider';
 import { WalletContext } from '@/components/WalletContext';
 import { VisitorSession } from '@/components/VisitorSession';
+import { EngineBoundary } from '@/components/EngineBoundary';
 import { THEME_BOOT } from '@/lib/themeBoot';
 import './globals.css';
 
@@ -23,10 +24,12 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <Script id="theme-boot" strategy="beforeInteractive">
           {THEME_BOOT}
         </Script>
-        <WalletContext>
-          <VisitorSession />
-          <ProvenanceProvider>{children}</ProvenanceProvider>
-        </WalletContext>
+        <EngineBoundary>
+          <WalletContext>
+            <VisitorSession />
+            <ProvenanceProvider>{children}</ProvenanceProvider>
+          </WalletContext>
+        </EngineBoundary>
       </body>
     </html>
   );

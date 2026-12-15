@@ -9,6 +9,8 @@ import type { AssetClass, Provenance, StudyResult } from '@contracts';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError } from '@/lib/api';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
+import { useEngineOffline } from './EngineBoundary';
 import {
   ALPHA,
   byEvidence,
@@ -49,12 +51,13 @@ const ci = (e: Edge | null) => (e && e.lo != null && e.hi != null ? `[${signed(e
 function pointsAt(data: ReturnType<typeof useRegimeMap>, window: number, offset: number): RegimeMapPoint[] {
   return data.universe.map((inst) => {
     const cell = data.table.get(cellKey(inst.id, window, offset));
-    const corr: Edge | null = inst.id === 'btc' ? (cell?.corr ?? { value: 1, lo: 1, hi: 1, p: null, q: null }) : (cell?.corr ?? null);
+    const corr: Edge | null = cell?.corr ?? (inst.id === 'btc' && data.run.status === 'ok' ? { value: 1, lo: 1, hi: 1, p: null, q: null } : null);
     return { id: inst.id, symbol: inst.symbol, name: inst.name, assetClass: inst.assetClass, corr, beta: cell?.beta ?? null, volPct: cell?.volPct ?? null };
   });
 }
 
 export function RegimeMap() {
+  const offline = useEngineOffline();
   const [driverId, setDriverId] = useState<string>(DRIVERS[0].id);
   const [window, setWindow] = useState<number>(60);
   const [cls, setCls] = useState<AssetClass | 'all'>('all');
@@ -143,14 +146,14 @@ export function RegimeMap() {
             </div>
             <div className="seg-group" role="group" aria-label="Window">
               {REGIME_MAP_WINDOWS.map((w) => (
-                <button key={w} type="button" aria-pressed={window === w} onClick={() => setWindow(w)} title={`${w} trading days`}>
+                <button key={w} type="button" aria-pressed={window === w} onClick={() => setWindow(w)} disabled={offline && window !== w} title={offline && window !== w ? NEEDS_ENGINE : `${w} trading days`}>
                   {w}D
                 </button>
               ))}
             </div>
             <label className="cmp-select">
               <span>Y axis</span>
-              <select name="driver" value={driverId} onChange={(e) => setDriverId(e.target.value)}>
+              <select name="driver" value={driverId} onChange={(e) => setDriverId(e.target.value)} disabled={offline} title={offline ? NEEDS_ENGINE : undefined}>
                 {DRIVERS.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.label}
@@ -510,7 +513,7 @@ function SelectedAsset({
   const s = data.prices.get(point.id);
   const quote = s && inst ? tickerQuote(inst, s) : null;
   const linkNow = linkLabel(point.beta, driverWords);
-  const day = new Date((data.asOf ?? Date.now()) - 86_400_000).toISOString().slice(0, 10);
+  const day = data.asOf == null ? null : new Date(data.asOf - 86_400_000).toISOString().slice(0, 10);
   const linkThen = then ? linkLabel(then.beta, driverWords) : null;
   return (
     <div className="cmp-sel">
@@ -571,9 +574,9 @@ function SelectedAsset({
         <Link className="wb-run cmp-open" href={`/app?y=${encodeURIComponent(point.id)}&x=${encodeURIComponent(driverId)}`}>
           Open in workstation
         </Link>
-        <Link className="wb-ctl cmp-test" href={labHref({ cause: driverId, effect: point.id, timing: 'same', freq: '1d', from: daysBefore(day, Math.round((window * 7) / 5)), to: day })}>
+        {day && <Link className="wb-ctl cmp-test" href={labHref({ cause: driverId, effect: point.id, timing: 'same', freq: '1d', from: daysBefore(day, Math.round((window * 7) / 5)), to: day })}>
           Test this move
-        </Link>
+        </Link>}
       </div>
       <p className="cmp-foot">
         {[...new Set(data.universe.flatMap((i) => (data.prices.get(i.id)?.provenance.sample ? ['sample'] : [])))].length ? 'Sample data. ' : ''}

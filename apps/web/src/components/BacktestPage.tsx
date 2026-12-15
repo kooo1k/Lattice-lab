@@ -41,6 +41,9 @@ import { ResultPlaceholder } from './ResultPlaceholder';
 import { State } from './State';
 import { AppPageHeader } from './AppPageHeader';
 import { useSnapshotAt } from './SnapshotStamp';
+import { useDataAsOf } from './useDataAsOf';
+import { useEngineOffline } from './EngineBoundary';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
 
 import { Term, Terms } from './Term';
 import { EventToggles, SvgEventMarks, useEventToggles, useMacroEvents } from './EventMarkers';
@@ -82,6 +85,8 @@ function pickAsset(list: WeekendAssets | null, wanted: string | null): string | 
 }
 
 export function BacktestPage() {
+  const dataAsOf = useDataAsOf();
+  const offline = useEngineOffline();
   const snapshotAt = useSnapshotAt();
   const [assets, setAssets] = useState<WeekendAssets | null>(null);
   const [assetsError, setAssetsError] = useState<string | null>(null);
@@ -103,10 +108,10 @@ export function BacktestPage() {
   const [training, setTraining] = useState('');
   const [appliedTraining, setAppliedTraining] = useState<number | null>(null);
   const req = useMemo(() => {
-    if (!spec?.pool) return null;
-    const request = backtestRequest(spec);
+    if (!spec?.pool || dataAsOf == null) return null;
+    const request = backtestRequest(spec, dataAsOf);
     return appliedTraining == null ? request : { ...request, params: { ...request.params, trainSize: appliedTraining } };
-  }, [spec?.pool, spec?.y, spec?.x, spec?.from, appliedTraining]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [spec?.pool, spec?.y, spec?.x, spec?.from, appliedTraining, dataAsOf]); // eslint-disable-line react-hooks/exhaustive-deps
   const [seq, setSeq] = useState(0);
   const run = useRun(req, seq);
   const result = req && run.status === 'ok' ? run.result : null;
@@ -144,10 +149,10 @@ export function BacktestPage() {
             <select
               name="asset"
               value={assetId ?? ''}
-              disabled={!assets}
+              disabled={!assets || offline}
               style={{ width: `calc(${Math.max(12, ...(assets?.assets ?? []).map((a) => `${a.symbol} · ${a.weekendCount} weekends`.length))}ch + 40px)` }}
               onChange={(e) => choose(e.target.value)}
-              title={assetsError ? `The asset list did not load: ${plainError(assetsError)}` : undefined}
+              title={offline ? NEEDS_ENGINE : assetsError ? `The asset list did not load: ${plainError(assetsError)}` : undefined}
             >
               {!assets && <option value="">{assetsError ? 'Assets unavailable' : 'Loading assets…'}</option>}
               {assets?.assets.map((a) => (
@@ -166,7 +171,7 @@ export function BacktestPage() {
           </Link>
           <label className="mw-select">
             <span className="sr-only">Initial training sample</span>
-            <select name="trainSize" value={training} onChange={(e) => setTraining(e.target.value)} disabled={!req || run.status === 'loading'}>
+            <select name="trainSize" value={training} onChange={(e) => setTraining(e.target.value)} disabled={offline || !req || run.status === 'loading'} title={offline ? NEEDS_ENGINE : undefined}>
               <option value="">Training · default</option>
               <option value="12">Training · 12 weekends</option>
             </select>
@@ -174,7 +179,7 @@ export function BacktestPage() {
           <button type="button" className="btn-primary mw-run" onClick={() => {
             setAppliedTraining(training ? Number(training) : null);
             setSeq((n) => n + 1);
-          }} disabled={!req || run.status === 'loading'}>
+          }} disabled={offline || !req || run.status === 'loading'} title={offline ? NEEDS_ENGINE : undefined}>
             {req && run.status === 'loading' ? 'Running…' : 'Run backtest'}
           </button>
       </>} metadataDetail={metadataDetail} />
@@ -189,7 +194,7 @@ export function BacktestPage() {
         </section>
       )}
       {req && run.status === 'loading' && <ResultPlaceholder status="Running the walk-forward backtest…" charts={1} />}
-      {req && run.status === 'error' && <Refused error={run.error} onRetry={() => setSeq((n) => n + 1)} />}
+      {req && run.status === 'error' && <Refused error={run.error} onRetry={offline ? undefined : () => setSeq((n) => n + 1)} />}
       {data && result && <Results data={data} result={result} />}
 
       {spec?.pool && <PoolCosts pool={spec.pool} label={spec.poolLabel ?? spec.pool} />}
@@ -211,7 +216,7 @@ export function BacktestPage() {
 
 const usd0 = (v: number) => `$${Math.round(v).toLocaleString('en-US')}`;
 
-function Refused({ error, onRetry }: { error: string; onRetry: () => void }) {
+function Refused({ error, onRetry }: { error: string; onRetry?: () => void }) {
   const w = refusalWords(error);
   return (
     <section className="card bt-refused" role="status" aria-label="Backtest unavailable">
@@ -222,7 +227,7 @@ function Refused({ error, onRetry }: { error: string; onRetry: () => void }) {
         {plainError(error)}
       </p>
       <div className="bt-refused-actions">
-        <button type="button" className="action-button" onClick={onRetry}>
+        <button type="button" className="action-button" onClick={onRetry} disabled={!onRetry} title={onRetry ? undefined : NEEDS_ENGINE}>
           Run again
         </button>
         <Link className="action-button" href="/app/weekend">
@@ -737,7 +742,8 @@ function DrawdownChart({ points, events }: { points: EquityPoint[]; events: Even
 // ---------- cost method per pool ----------
 
 function PoolCosts({ pool, label }: { pool: string; label: string }) {
-  const req = useMemo(() => costRequest(pool), [pool]);
+  const asOf = useDataAsOf();
+  const req = useMemo(() => asOf == null ? null : costRequest(pool, 1000, asOf), [asOf, pool]);
   const run = useRun(req, 0);
   const reading = run.status === 'ok' ? costReading(run.result) : null;
   useReportProvenance(`cost-${pool}`, useMemo(() => (run.status === 'ok' ? [{ usedBy: `Trade cost · ${label}`, provenance: run.result.provenance }] : []), [run, label]));

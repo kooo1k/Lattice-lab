@@ -44,6 +44,9 @@ import { useWorkspaceList } from './WorkspaceSwitcher';
 
 import { Terms } from './Term';
 import { useSnapshotMode } from './SnapshotStamp';
+import { useDataEnd } from './useDataAsOf';
+import { useEngineOffline } from './EngineBoundary';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
 type Run =
   | { status: 'idle' }
   | { status: 'running'; spec: HypothesisSpec }
@@ -51,22 +54,23 @@ type Run =
   | { status: 'error'; error: string; spec: HypothesisSpec; href: string };
 
 const noteKey = (resultId: string) => `lattice.labNote.${resultId}`;
-const today = () => new Date().toISOString().slice(0, 10);
 
 /** Series the lab can test: those with a price, yield or level the API serves daily. */
 const TESTABLE = new Set(['crypto', 'solana_token', 'tokenized_stock', 'tokenized_commodity', 'rate', 'liquidity', 'fx']);
 
 export function HypothesisLab() {
+  const offline = useEngineOffline();
+  const dataEnd = useDataEnd();
   const snapshot = useSnapshotMode();
   const params = useSearchParams();
   const router = useRouter();
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [ineligible, setIneligible] = useState<Map<string, string>>(new Map());
-  const [asOf, setAsOf] = useState<string | null>(null);
+  const asOf = dataEnd == null ? null : new Date(dataEnd).toISOString().slice(0, 10);
   const [listError, setListError] = useState<string | null>(null);
   const [listTry, setListTry] = useState(0);
   const defaults = useMemo<LabBuilder>(() => {
-    const to = asOf ?? today();
+    const to = asOf ?? '';
     return { cause: DEFAULT_WEEKEND_ASSET, effect: '', timing: 'weekend', direction: 'either', freq: '1w', from: WEEKEND_MODEL.from.slice(0, 10), to, alpha: 0.05 };
   }, [asOf]);
   const [b, setB] = useState<LabBuilder | null>(null);
@@ -85,10 +89,6 @@ export function HypothesisLab() {
         setInstruments([]);
         setListError(describeError(e));
       });
-    api
-      .health()
-      .then((h) => setAsOf(h.snapshotAt ? h.snapshotAt.slice(0, 10) : today()))
-      .catch(() => setAsOf(today()));
     api.weekendAssets()
       .then(({ assets }) => setIneligible(new Map(assets.filter((asset) => !asset.eligible).map((asset) =>
         [asset.asset, reasonLabel(asset.ineligibleReason ?? 'Not eligible')]))))
@@ -110,12 +110,12 @@ export function HypothesisLab() {
     }
   }
 
-  const runSpec = useCallback(async (s: HypothesisSpec, n0: string, href: string) => {
+  const runSpec = useCallback(async (s: HypothesisSpec, n0: string, href: string, record = true) => {
     const n = ++seq.current;
     setInspect(null);
     setRun({ status: 'running', spec: s });
     try {
-      const result = await api.runHypothesis(s, 'lab', true);
+      const result = await api.runHypothesis(s, 'lab', record);
       if (n !== seq.current) return;
       // The note is the user's own words: kept with this result, never sent for interpretation.
       try {
@@ -130,11 +130,16 @@ export function HypothesisLab() {
   }, []);
 
   const submit = () => {
-    if (!b || problems.length) return;
+    if (!b || problems.length || offline) return;
     const href = labHref(b);
     router.replace(href, { scroll: false });
     void runSpec(buildSpec(b, instruments), note, href);
   };
+
+  useEffect(() => {
+    if (!offline || !b || !instruments.length || run.status !== 'idle' || problems.length) return;
+    void runSpec(buildSpec(b, instruments), '', labHref(b), false);
+  }, [b, instruments, offline, problems.length, run.status, runSpec]);
 
   const result = run.status === 'ok' ? run.result : null;
   const groups = useMemo(() => result?.tests.map((t) => ({ usedBy: `Lab · ${testName(t)}`, provenance: t.provenance })) ?? [], [result]);
@@ -148,7 +153,7 @@ export function HypothesisLab() {
   return (
     <div className="lab">
       <AppPageHeader title={cause ? `Hypothesis lab · ${cause.symbol}` : 'Hypothesis lab'} actions={
-        <button type="submit" className="btn-primary" form="lab-builder" disabled={busy || problems.length > 0}>
+        <button type="submit" className="btn-primary" form="lab-builder" disabled={offline || busy || problems.length > 0} title={offline ? NEEDS_ENGINE : undefined}>
           {busy ? 'Testing…' : 'Run tests'}
         </button>
       } />
@@ -161,6 +166,7 @@ export function HypothesisLab() {
             submit();
           }}
         >
+          <fieldset className="engine-fields" disabled={offline} title={offline ? NEEDS_ENGINE : undefined}>
           <label>
             <span>Cause</span>
             <select name="cause" value={b?.cause ?? ''} onChange={(e) => set({ cause: e.target.value })} disabled={!b || !series.length}>
@@ -235,6 +241,7 @@ export function HypothesisLab() {
             <span>Hypothesis note (optional)</span>
             <input name="note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} autoComplete="off" placeholder="Your own words, saved with the run" />
           </label>
+          </fieldset>
         </form>
         {b && instruments.length > 0 && problems.length > 0 && <div className="dim small">{problems.join(' ')}</div>}
         {b && b.timing !== 'same' && b.timing !== 'weekend' && b.freq && (
@@ -256,7 +263,7 @@ export function HypothesisLab() {
       )}
       {run.status === 'running' && <State kind="loading" title="Running the test battery…" />}
       {run.status === 'error' && (
-        <State kind="error" title="The tests could not be run" error={run.error} action={{ label: 'Retry', onClick: () => void runSpec(run.spec, note, run.href) }} />
+        <State kind="error" title="The tests could not be run" error={run.error} action={offline ? undefined : { label: 'Retry', onClick: () => void runSpec(run.spec, note, run.href) }} />
       )}
 
       {result && (
@@ -412,6 +419,7 @@ function VerdictCard({ result }: { result: HypothesisResult }) {
 // ---------- actions (HL-06) ----------
 
 function Actions({ result, note, href, onRetest, busy }: { result: HypothesisResult; note: string; href: string; onRetest: () => void; busy: boolean }) {
+  const offline = useEngineOffline();
   const spec = result.spec;
   const workspaces = useWorkspaceList();
   const router = useRouter();
@@ -454,7 +462,7 @@ function Actions({ result, note, href, onRetest, busy }: { result: HypothesisRes
     <section className="lab-card lab-actions" aria-label="Use it">
       <h2 className="lab-h">Use it</h2>
       <div className="lab-add">
-        <button type="button" className="lab-action primary" onClick={() => void addToWorkspace()}>
+        <button type="button" className="lab-action primary" onClick={() => void addToWorkspace()} disabled={offline} title={offline ? NEEDS_ENGINE : undefined}>
           Add to workspace as a link
           <span className="small">its tests, on this sample</span>
         </button>
@@ -466,7 +474,7 @@ function Actions({ result, note, href, onRetest, busy }: { result: HypothesisRes
           ))}
         </select>
       </div>
-      <button type="button" className="lab-action" onClick={onRetest} disabled={busy}>
+      <button type="button" className="lab-action" onClick={onRetest} disabled={offline || busy} title={offline ? NEEDS_ENGINE : undefined}>
         Re-test now
         <span className="small">runs the battery again with the current settings</span>
       </button>
@@ -478,7 +486,7 @@ function Actions({ result, note, href, onRetest, busy }: { result: HypothesisRes
       </button>
       <div className="lab-blink">
         <span className="lab-label">Share as Blink</span>
-        {result.blinkUrl ? (
+        {offline ? <button type="button" className="wb-ctl" disabled title={NEEDS_ENGINE}>Open Blink</button> : result.blinkUrl ? (
           <BlinkCard blinkUrl={result.blinkUrl} />
         ) : (
           <span className="small muted">The API returned no Blink link for this result.</span>

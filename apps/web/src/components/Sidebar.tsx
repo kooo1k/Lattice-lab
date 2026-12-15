@@ -12,12 +12,14 @@ import type { ItemRef } from '@/lib/workspace';
 import { useReportProvenance } from './ProvenanceProvider';
 import { RetryButton, State } from './State';
 import { useSnapshotMode } from './SnapshotStamp';
+import { useDataAsOf } from './useDataAsOf';
 
 // ---------- watchlist ----------
 
 type WatchLoad = { status: 'loading' } | { status: 'ok'; series: Series | null } | { status: 'error'; error: string };
 
 function useWatchSeries(ids: readonly string[], instruments: readonly Instrument[]): Record<string, WatchLoad> {
+  const asOf = useDataAsOf();
   const [loads, setLoads] = useState<Record<string, WatchLoad>>({});
   const byField = useMemo(() => {
     const groups = new Map<string, string[]>();
@@ -32,8 +34,9 @@ function useWatchSeries(ids: readonly string[], instruments: readonly Instrument
   const reqKey = JSON.stringify(byField);
 
   useEffect(() => {
+    if (asOf == null) return;
     let alive = true;
-    const range = lastDays(30);
+    const range = lastDays(30, asOf);
     for (const g of byField) {
       setLoads((l) => {
         const next = { ...l };
@@ -64,7 +67,7 @@ function useWatchSeries(ids: readonly string[], instruments: readonly Instrument
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reqKey is byField's identity
-  }, [reqKey]);
+  }, [asOf, reqKey]);
   return loads;
 }
 

@@ -6,6 +6,7 @@ import { WalletProvider, useWallet } from '@solana/wallet-adapter-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { encodeSignature, makeNonce, makeSession, readSession, SESSION_KEY, signInError, signInMessage, type Session } from '@/lib/siws';
+import { useEngineOffline } from './EngineBoundary';
 
 type SignIn = { status: 'idle' } | { status: 'signing' } | { status: 'verifying' } | { status: 'error'; message: string };
 
@@ -20,11 +21,12 @@ interface AuthState {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function WalletContext({ children }: { children: ReactNode }) {
+  const offline = useEngineOffline();
   const onError = useCallback(() => {
     /* surfaced by the button from wallet state; the adapter would otherwise log to the console */
   }, []);
   return (
-    <WalletProvider wallets={[]} autoConnect onError={onError} localStorageKey="lattice.walletName">
+    <WalletProvider wallets={[]} autoConnect={!offline} onError={onError} localStorageKey="lattice.walletName">
       <AuthProvider>{children}</AuthProvider>
     </WalletProvider>
   );
@@ -50,14 +52,25 @@ function AuthProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(async () => {
     if (!address || !signMessage) return;
+    setSignIn({ status: 'signing' });
+    let issuedAt: string;
+    try {
+      // Sign-in freshness uses the web server's clock. A market snapshot has no bearing on a signature's lifetime.
+      const time = await fetch('/', { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      const stamp = Date.parse(time.headers.get('Date') ?? '');
+      if (!time.ok || !Number.isFinite(stamp)) throw new Error('No server date');
+      issuedAt = new Date(stamp).toISOString();
+    } catch {
+      setSignIn({ status: 'error', message: 'Could not confirm the current time for sign-in.' });
+      return;
+    }
     const message = signInMessage({
       domain: window.location.host,
       address,
       uri: window.location.origin,
       nonce: makeNonce(),
-      issuedAt: new Date().toISOString(),
+      issuedAt,
     });
-    setSignIn({ status: 'signing' });
     let signature: string;
     try {
       signature = encodeSignature(await signMessage(new TextEncoder().encode(message)));

@@ -35,6 +35,8 @@ import { AssumptionWarnings, ReleaseStudy, StationarityTable, VolatilityCards } 
 import { EventToggles, useEventToggles, useMacroEvents } from './EventMarkers';
 import { AppPageHeader } from './AppPageHeader';
 import { useSnapshotAt } from './SnapshotStamp';
+import { useEngineOffline } from './EngineBoundary';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
 /** The API's evidence note: how far the result is from changing its answer. */
 export interface EvidenceNote {
   text: string;
@@ -129,6 +131,7 @@ export interface ModelWorkspaceProps {
 export function ModelWorkspace(props: ModelWorkspaceProps) {
   const { result, gap, contrast } = props;
   const snapshotAt = useSnapshotAt();
+  const offline = useEngineOffline();
   const p = result?.payload.kind === 'model' ? (result.payload as ModelPayload) : null;
   const u = useMemo(() => modelUnits(result), [result]);
   const [tab, setTab] = useState<Tab>('Diagnostics');
@@ -161,12 +164,12 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
       <AppPageHeader title={props.title} metadata={metadata} metadataDetail={[formula, updated, props.outcomeNote, ...definitions].filter(Boolean).join('\n')} actions={<>
           <div className="mw-asset">{props.asset}</div>
           {props.actions}
-          <button type="button" className="btn-primary mw-run" onClick={props.onRun} disabled={props.running}>
+          <button type="button" className="btn-primary mw-run" onClick={props.onRun} disabled={offline || props.running} title={offline ? NEEDS_ENGINE : undefined}>
             {props.running ? 'Running…' : 'Run model'}
           </button>
           <MoreMenu
             python={props.python}
-            onSettings={() => setSettingsOpen(true)}
+            onSettings={offline ? undefined : () => setSettingsOpen(true)}
             onCompare={() => {
               setTab('Experiments');
               if (tabsRef.current) tabsRef.current.open = true;
@@ -351,7 +354,7 @@ function sampleSummary(p: ModelPayload, unitWord: [string, string]): string {
 }
 
 /** "⋯": Model settings, Compare runs, Copy as Python. */
-function MoreMenu({ python, onSettings, onCompare }: { python?: string; onSettings: () => void; onCompare: () => void }) {
+function MoreMenu({ python, onSettings, onCompare }: { python?: string; onSettings?: () => void; onCompare: () => void }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -380,7 +383,7 @@ function MoreMenu({ python, onSettings, onCompare }: { python?: string; onSettin
       </button>
       {open && (
         <div className="mw-menu" id={id} role="menu" aria-label="More actions">
-          <button type="button" role="menuitem" onClick={pick(onSettings)}>
+          <button type="button" role="menuitem" onClick={onSettings && pick(onSettings)} disabled={!onSettings} title={onSettings ? undefined : NEEDS_ENGINE}>
             Model settings
           </button>
           <button type="button" role="menuitem" onClick={pick(onCompare)}>

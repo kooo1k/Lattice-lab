@@ -18,6 +18,8 @@ import { ReproKeyRun } from './ReproKey';
 import { State } from './State';
 import { AppPageHeader } from './AppPageHeader';
 import { useWorkspaceList } from './WorkspaceSwitcher';
+import { useEngineOffline } from './EngineBoundary';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
 
 import { Term } from './Term';
 /** An ⓘ button whose explanation shows on hover or focus. */
@@ -53,6 +55,7 @@ function useLoad<T>(fn: () => Promise<T>, key: string): [Load<T>, () => void] {
 }
 
 export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactNode }) {
+  const offline = useEngineOffline();
   // Scripted and landing-page runs keep their own ledgers; the switcher shows the research workspaces only.
   const list = useWorkspaceList().filter((w) => !HIDDEN_WORKSPACES.has(w.id));
   const [ws, setWs] = useState('weekend');
@@ -82,7 +85,8 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
   }));
   const showHypotheses = [...runTexts.values()].some(({ latest, original, fallback }) => latest || original || fallback);
   const columnCount = showHypotheses ? 9 : 8;
-  const wsName = list.find((w) => w.id === ws)?.name ?? ws;
+  const displayedWorkspace = offline ? data?.workspaceId?.split('.')[0] : ws;
+  const wsName = list.find((w) => w.id === displayedWorkspace)?.name ?? (offline ? 'the recorded workspace' : ws);
 
   return (
     <div className="page ledger">
@@ -98,7 +102,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
         </div>
         <div className="seg-v4" role="tablist" aria-label="Workspace">
           {list.map((w) => (
-            <button key={w.id} type="button" role="tab" aria-selected={ws === w.id} onClick={() => setWs(w.id)}>
+            <button key={w.id} type="button" role="tab" aria-selected={displayedWorkspace === w.id} onClick={() => setWs(w.id)} disabled={offline} title={offline ? NEEDS_ENGINE : undefined}>
               {w.name}
             </button>
           ))}

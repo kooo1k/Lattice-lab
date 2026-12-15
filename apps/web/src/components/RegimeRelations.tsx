@@ -7,6 +7,8 @@
 import type { Instrument, StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { api, describeError } from '@/lib/api';
+import { cachePerEngine, NEEDS_ENGINE } from '@/lib/engineMode';
+import { useEngineOffline } from './EngineBoundary';
 import { plainError } from '@/lib/provenance';
 import { fmtNum, fmtP } from '@/lib/format';
 import { ALPHA, rangeEnding } from '@/lib/regimeMap';
@@ -53,8 +55,9 @@ interface Comparison {
 }
 type Load = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; result: StudyResult; data: Comparison | null };
 
-const cache = new Map<string, Promise<StudyResult>>();
+const cacheFor = cachePerEngine(() => new Map<string, Promise<StudyResult>>());
 function runPairs(pairs: Pair[], asOf: number): Promise<StudyResult> {
+  const cache = cacheFor();
   const key = `${JSON.stringify(pairs)}|${asOf}`;
   let hit = cache.get(key);
   if (!hit) {
@@ -71,6 +74,7 @@ function comparisonOf(r: StudyResult): Comparison | null {
 }
 
 export function RegimeRelations({ asOf, instruments }: { asOf: number | null; instruments: Instrument[] }) {
+  const offline = useEngineOffline();
   const [pairs, setPairs] = useState<Pair[]>(DEFAULT_PAIRS);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [pick, setPick] = useState<Pair>({ y: '', x: '' });
@@ -159,7 +163,7 @@ export function RegimeRelations({ asOf, instruments }: { asOf: number | null; in
                     <span className="ph rm-ph-name"><span className="sr-only">Loading the series names</span></span>
                   )}
                   {!DEFAULT_PAIRS.some((d) => keyOf(d) === keyOf(p)) && (
-                    <button type="button" className="wb-link rm-remove" aria-label={`Remove ${name(p.y)} ~ ${name(p.x)}`} onClick={() => setPairs((ps) => ps.filter((x) => keyOf(x) !== keyOf(p)))}>
+                    <button type="button" className="wb-link rm-remove" aria-label={`Remove ${name(p.y)} ~ ${name(p.x)}`} onClick={() => setPairs((ps) => ps.filter((x) => keyOf(x) !== keyOf(p)))} disabled={offline} title={offline ? NEEDS_ENGINE : undefined}>
                       ×
                     </button>
                   )}
@@ -220,7 +224,7 @@ export function RegimeRelations({ asOf, instruments }: { asOf: number | null; in
       >
         <label>
           <span>Outcome</span>
-          <select name="pairY" value={pick.y} onChange={(e) => setPick((p) => ({ ...p, y: e.target.value }))}>
+          <select name="pairY" value={pick.y} onChange={(e) => setPick((p) => ({ ...p, y: e.target.value }))} disabled={offline} title={offline ? NEEDS_ENGINE : undefined}>
             <option value="">Pick a series</option>
             {testable.map((i) => (
               <option key={i.id} value={i.id}>
@@ -231,7 +235,7 @@ export function RegimeRelations({ asOf, instruments }: { asOf: number | null; in
         </label>
         <label>
           <span>Driver</span>
-          <select name="pairX" value={pick.x} onChange={(e) => setPick((p) => ({ ...p, x: e.target.value }))}>
+          <select name="pairX" value={pick.x} onChange={(e) => setPick((p) => ({ ...p, x: e.target.value }))} disabled={offline} title={offline ? NEEDS_ENGINE : undefined}>
             <option value="">Pick a series</option>
             {testable.map((i) => (
               <option key={i.id} value={i.id}>
@@ -240,7 +244,7 @@ export function RegimeRelations({ asOf, instruments }: { asOf: number | null; in
             ))}
           </select>
         </label>
-        <button type="submit" className="wb-ctl" disabled={!canAdd}>
+        <button type="submit" className="wb-ctl" disabled={offline || !canAdd} title={offline ? NEEDS_ENGINE : undefined}>
           Add pair
         </button>
       </form>

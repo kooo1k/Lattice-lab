@@ -5,9 +5,12 @@ import { WalletReadyState } from '@solana/wallet-adapter-base';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useEffect, useRef, useState } from 'react';
 import { shortAddress } from '@/lib/siws';
+import { NEEDS_ENGINE } from '@/lib/engineMode';
+import { useEngineOffline } from './EngineBoundary';
 import { useAuth } from './WalletContext';
 
 export function WalletButton() {
+  const offline = useEngineOffline();
   const { wallets, wallet, select, connect, disconnect, connecting, connected, publicKey } = useWallet();
   const { session, signIn, canSign, start, signOut } = useAuth();
   const [open, setOpen] = useState(false);
@@ -56,7 +59,8 @@ export function WalletButton() {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        title={connected && address ? address : 'Connect a Solana wallet, read-only'}
+        disabled={offline}
+        title={offline ? NEEDS_ENGINE : connected && address ? address : 'Connect a Solana wallet, read-only'}
       >
         {wallet?.adapter.icon && connected ? (
           <WalletIcon src={wallet.adapter.icon} size={14} />

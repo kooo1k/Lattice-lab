@@ -6,9 +6,10 @@ import type { Instrument, Series, StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { useDataAsOf } from './useDataAsOf';
 import { api, describeError } from '@/lib/api';
+import { cachePerEngine } from '@/lib/engineMode';
 import { REGIME_MAP_HISTORY_DAYS, regimeMapAssets, regimeMapTable, regimeMapUniverse, rangeEnding, type RegimeMapCell } from '@/lib/regimeMap';
 
-const cache = new Map<string, StudyResult>();
+const cacheFor = cachePerEngine(() => new Map<string, StudyResult>());
 
 export type RegimeMapRun = { status: 'loading' } | { status: 'ok'; result: StudyResult } | { status: 'error'; error: string };
 
@@ -25,6 +26,7 @@ export interface RegimeMapData {
 }
 
 export function useRegimeMap(driver: string): RegimeMapData {
+  const cache = cacheFor();
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [prices, setPrices] = useState<Map<string, Series>>(new Map());
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +63,7 @@ export function useRegimeMap(driver: string): RegimeMapData {
     return () => {
       alive = false;
     };
-  }, [driver, asOf]);
+  }, [driver, asOf, cache]);
 
   const result = run.status === 'ok' ? run.result : null;
   const table = useMemo(() => regimeMapTable(result), [result]);
@@ -75,10 +77,10 @@ export function useRegimeMap(driver: string): RegimeMapData {
   // Latest prices: one /series call for every placed asset.
   const priceKey = universe.map((i) => i.id).join(',');
   useEffect(() => {
-    if (!priceKey) return;
+    if (!priceKey || asOf == null) return;
     let alive = true;
     api
-      .series({ ids: priceKey.split(','), field: 'price', freq: '1d', ...rangeEnding(asOf ?? Date.now(), 14) })
+      .series({ ids: priceKey.split(','), field: 'price', freq: '1d', ...rangeEnding(asOf, 14) })
       .then((list) => alive && setPrices(new Map(list.map((s) => [s.instrumentId, s]))))
       .catch(() => alive && setPrices(new Map()));
     return () => {

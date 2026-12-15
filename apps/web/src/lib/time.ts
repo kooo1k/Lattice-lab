@@ -56,8 +56,14 @@ export function orderedRange(a: number, b: number): { from: number; to: number }
   return a <= b ? { from: a, to: b } : { from: b, to: a };
 }
 
-/** Default analysis window: the last `days` days ending now. */
-export function lastDays(days: number, now = Date.now()): { from: Iso; to: Iso } {
-  const to = Math.floor(now / 1000);
+/** Exclusive UTC boundary that keeps the capture day in a complete-day window. */
+export function dataCutoff(endMs: number): number {
+  const day = 86_400_000;
+  return Math.ceil(endMs / day) * day;
+}
+
+/** Analysis window ending at the active data cut. */
+export function lastDays(days: number, endMs: number): { from: Iso; to: Iso } {
+  const to = Math.floor(endMs / 1000);
   return { from: secToIso(to - days * 86400), to: secToIso(to) };
 }
