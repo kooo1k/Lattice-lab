@@ -34,9 +34,9 @@ export async function weekendExample(waitMs = 8000): Promise<WeekendExample> {
           if (!row) throw new Error('no eligible asset');
           const m = weekendModel(row.asset, { symbol: row.symbol, underlying: row.underlying });
           return Promise.all([
-            // The landing page's own ledger: rendering it (by visitors or scripted checks) never adds tests to a research workspace.
-            api.runStudy({ ...modelRequest(m.y, m.terms, { lags: m.lags, window: m.window, range }), workspaceId: 'landing' }),
-            api.runStudy({ studyId: 'weekend_gap', params: { asset: row.asset }, range, workspaceId: 'landing' }),
+            // Server-rendered example previews do not belong to a browser's ledger.
+            api.runStudy(modelRequest(m.y, m.terms, { lags: m.lags, window: m.window, range })),
+            api.runStudy({ studyId: 'weekend_gap', params: { asset: row.asset }, range }),
             Promise.resolve({ ...m, asset: row.asset, symbol: row.symbol }),
           ] as const);
         }),

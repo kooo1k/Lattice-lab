@@ -14,6 +14,7 @@ import type {
   StudyResult,
 } from '@contracts';
 import type { LoggedCall } from './apiCalls';
+import { visitorId } from './visitor';
 
 /**
  * The Lattice API's address, from NEXT_PUBLIC_API_URL only (inlined at build time). Locally `next dev` reads it from
@@ -42,7 +43,9 @@ export function toApiError(status: number, body: unknown, path: string): ApiErro
     const inner = (b.error ?? b.detail) as unknown;
     if (inner && typeof inner === 'object') {
       const e = inner as Record<string, unknown>;
-      return new ApiError(status, String(e.code ?? 'http_' + status), String(e.message ?? 'Request failed'), path);
+      const code = String(e.code ?? 'http_' + status);
+      const message = code === 'invalid_workspace' ? 'The API did not accept this browser’s workspace.' : String(e.message ?? 'Request failed');
+      return new ApiError(status, code, message, path);
     }
     if (typeof inner === 'string') return new ApiError(status, 'http_' + status, inner, path);
   }
@@ -155,14 +158,18 @@ export function ledgerOverride(): string | null {
   if (typeof window === 'undefined') return null;
   try {
     const v = window.localStorage.getItem(LEDGER_OVERRIDE_KEY);
-    return v && /^[A-Za-z0-9._-]{1,100}$/.test(v) ? v : null;
+    return v && /^[a-z0-9_-]{1,40}$/.test(v) ? v : null;
   } catch {
     return null;
   }
 }
-const inLedger = <T extends { workspaceId?: string }>(req: T): T => {
-  const ws = ledgerOverride();
-  return ws ? { ...req, workspaceId: ws } : req;
+function scopedWorkspace(base: string): string {
+  const visitor = visitorId();
+  return visitor ? `${base}.${visitor}` : base;
+}
+
+const inLedger = <T extends { workspaceId?: string }>(req: T, base = ledgerOverride() ?? req.workspaceId): T => {
+  return base ? { ...req, workspaceId: scopedWorkspace(base) } : req;
 };
 
 /** A tokenized stock with weekend trading, as GET /weekend/assets lists it. */
@@ -216,8 +223,16 @@ export const api = {
   studies: () => request<StudyDef[]>('/studies').then((defs) => defs.map((d) => ({ ...d, name: labelWords(d.name) }))),
   runStudy: (req: RunRequest) =>
     request<StudyResult>('/studies/run', { method: 'POST', body: JSON.stringify(inLedger({ ...req, record: req.record ?? false })) }),
-  runBatch: (items: RunRequest[]) =>
-    request<StudyResult[]>('/studies/run-batch', { method: 'POST', body: JSON.stringify(inLedger({ items: items.map((i) => ({ ...i, record: i.record ?? false })) } as { items: RunRequest[]; workspaceId?: string })) }),
+  runBatch: (items: RunRequest[]) => {
+    const body: { items: RunRequest[]; workspaceId?: string } = {
+      items: items.map((item) => ({
+        ...item,
+        ...(item.workspaceId ? { workspaceId: scopedWorkspace(item.workspaceId) } : {}),
+        record: item.record ?? false,
+      })),
+    };
+    return request<StudyResult[]>('/studies/run-batch', { method: 'POST', body: JSON.stringify(inLedger(body)) });
+  },
   weekendAssets: () => request<WeekendAssets>('/weekend/assets'),
   series: (q: SeriesQuery) => {
     const p = new URLSearchParams({ ids: q.ids.join(','), field: q.field, freq: q.freq });
@@ -235,7 +250,7 @@ export const api = {
   /** US macro release dates (CPI, FOMC, payrolls), past and scheduled, with their release time in New York. */
   events: (from?: string) => request<MacroEvents>(`/events${from ? `?from=${encodeURIComponent(from)}` : ''}`),
   onchainScreen: (query: string, workspaceId = 'onchain') => {
-    const ws = ledgerOverride() ?? workspaceId;
+    const ws = scopedWorkspace(ledgerOverride() ?? workspaceId);
     return request<StudyResult>(`/onchain/screen?${query}&workspaceId=${encodeURIComponent(ws)}&record=false`);
   },
   sourceCalls: (screen: string) =>
@@ -244,16 +259,15 @@ export const api = {
   allSourceCalls: () => request<LoggedCall[]>('/sources/calls'),
   /** Every upstream endpoint the API can use, by provider and purpose, with its recorded call count. */
   sourceCatalogue: () => request<SourceCatalogue>('/sources/catalogue'),
-  parseHypothesis: (claim: string) =>
-    request<HypothesisSpec>('/hypothesis/parse', { method: 'POST', body: JSON.stringify({ claim }) }),
   authSolana: (body: { wallet: string; message: string; signature: string }) =>
     request<{ token: string }>('/auth/solana', { method: 'POST', body: JSON.stringify(body) }),
   runHypothesis: (spec: HypothesisSpec, workspaceId: string, record = false) =>
-    request<HypothesisResult>(`/hypothesis/run?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}`, { method: 'POST', body: JSON.stringify({ ...spec, record }) }),
+    request<HypothesisResult>(`/hypothesis/run?workspaceId=${encodeURIComponent(scopedWorkspace(ledgerOverride() ?? workspaceId))}`, { method: 'POST', body: JSON.stringify({ ...spec, record }) }),
   /** Every recorded run in a workspace, newest first, with its workspace-corrected q (RL-02). */
-  ledger: (workspaceId: string, limit = 500) => request<LedgerResponse>(`/ledger?workspaceId=${encodeURIComponent(ledgerOverride() ?? workspaceId)}&limit=${limit}`),
+  ledger: (workspaceId: string, limit = 500) => request<LedgerResponse>(`/ledger?workspaceId=${encodeURIComponent(scopedWorkspace(ledgerOverride() ?? workspaceId))}&limit=${limit}`),
   /** The archived result saved under a reproducibility key. */
-  rerun: (reproducibilityKey: string) => request<StudyResult>('/studies/rerun', { method: 'POST', body: JSON.stringify({ reproducibilityKey }) }),
+  rerun: (reproducibilityKey: string, workspaceId: string) =>
+    request<StudyResult>('/studies/rerun', { method: 'POST', body: JSON.stringify(inLedger({ reproducibilityKey, workspaceId })) }),
 };
 
 export interface CatalogueEndpoint {

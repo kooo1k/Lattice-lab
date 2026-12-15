@@ -251,7 +251,7 @@ export function Workbench({
   ranIn: number | null;
   running: boolean;
   onRun: () => void;
-  /** "Share as Blink" for the current model. */
+  /** Link to open the current model's inputs in the Lab. */
   share?: ReactNode;
   /** Model settings › Add term › Custom series: check a formula with the API and chart it. */
   custom?: CustomSeriesActions;

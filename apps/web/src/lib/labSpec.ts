@@ -41,7 +41,6 @@ export const SAMPLE_FREQS: { id: Freq; label: string }[] = [
 ];
 
 const DIRECTION_SPEC: Record<Direction, HypothesisSpec['direction']> = { positive: 'same', negative: 'opposite', either: 'any' };
-const SPEC_DIRECTION: Record<HypothesisSpec['direction'], Direction> = { same: 'positive', opposite: 'negative', any: 'either' };
 
 /** Yields are compared as changes, everything else as returns. */
 export function transformFor(inst: Pick<Instrument, 'assetClass'> | undefined): 'diff' | 'return' {
@@ -90,21 +89,6 @@ export function buildSpec(b: LabBuilder, instruments: readonly Instrument[]): Hy
     direction: DIRECTION_SPEC[b.direction],
     sample: { from: `${b.from}T00:00:00Z`, to: `${b.to}T23:59:59Z`, freq: weekend ? '1w' : b.freq },
     alpha: b.alpha,
-  };
-}
-
-/** The builder a spec came from, for the Blink share's "see it in the lab" link. */
-export function builderFromSpec(s: HypothesisSpec): LabBuilder {
-  const t = s.cause.transform === 'weekend_return' ? 'weekend' : s.cause.transform === 'level' ? 'longrun' : /\bpredicts\b|forecast|\bleads\b|granger/i.test(s.claim) ? 'leads' : 'same';
-  return {
-    cause: s.cause.instrumentId,
-    effect: s.effect.instrumentId,
-    timing: t,
-    direction: SPEC_DIRECTION[s.direction],
-    freq: s.sample.freq,
-    from: s.sample.from.slice(0, 10),
-    to: s.sample.to.slice(0, 10),
-    alpha: s.alpha,
   };
 }
 

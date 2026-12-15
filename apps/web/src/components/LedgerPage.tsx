@@ -4,7 +4,6 @@
 // corrected for every test in the workspace, and its verdict; and on each result the pipeline it has cleared
 // (Hypothesis → Robustness → Backtest → Paper). Every value is GET /ledger's.
 import type { Instrument, StudyDef } from '@contracts';
-import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, describeError, type LedgerResponse, type LedgerRun } from '@/lib/api';
 import { fmtP, labelWords } from '@/lib/format';
@@ -106,7 +105,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
         <>
           {data.runs.length === 0 ? (
             <div className="empty-v4">
-              <b>No runs recorded in {wsName} yet.</b> Open the <Link href={`/app/${ws}`}>workspace</Link>; every study it runs is recorded here.
+              No recorded runs in this browser yet.
             </div>
           ) : (
             <section className="card ledger-table" aria-label="Runs">
@@ -190,7 +189,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                                 <ParamSummary studyId={r.studyId} params={r.params} nameOf={nameOf} limit={Infinity} />
                               </div>
                               <Tracker stages={stages} />
-                              <ReproKeyRun run={r} />
+                              <ReproKeyRun run={r} workspaceId={ws} />
                               {(() => {
                                 const link = runLink(r.studyId, r.params);
                                 return link && <LinkChange studyId={r.studyId} link={link} range={r.range} nameOf={nameOf} workspaceId={ws} />;

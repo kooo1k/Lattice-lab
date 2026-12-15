@@ -16,8 +16,7 @@ import { SAMPLE_MODEL, useModelFit } from './useModelFit';
 import { WeekendVerdict } from './WeekendVerdict';
 import { ModelWorkspace } from './ModelWorkspace';
 import { useRegimeFits } from './useRegimeFits';
-import { BlinkShareButton } from './BlinkShare';
-import { pairClaim, weekendClaim } from '@/lib/blink';
+import { labHref } from '@/lib/labSpec';
 import { weekendContrast } from '@/lib/weekend';
 import { OnchainScreen } from './OnchainScreen';
 import { observedFreq } from '@/lib/freshness';
@@ -345,6 +344,9 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const hypothesisNow = useCallback(() => hypRef.current, []);
   // Live fits by default; the example model from contracts/fixtures only when the API cannot be reached.
   const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: fixedModel, formulaTerms: doc?.formulaTerms, labelOf, workspaceId, hypothesis: hypothesisNow });
+  const labLink = preset && assetId
+    ? labHref({ cause: assetId, timing: 'weekend' })
+    : fit.y && fit.regressors[0] ? labHref({ cause: fit.regressors[0], effect: fit.y, timing: 'leads' }) : null;
   const offline = fit.run.status === 'error' && fit.run.offline;
   const yLabel = preset ? (fixedModel?.yLabel ?? WEEKEND_MODEL.yLabel) : fit.y ? labelOf(fit.y) : '';
   const modelResult = useMemo(
@@ -630,7 +632,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
         }}
         onAnalysis={() => openCatalogue()}
         running={running || fit.run.status === 'loading'}
-        share={pageMode ? undefined : <BlinkShareButton workspaceId={workspaceId} claim={preset ? (assetSymbol ? weekendClaim(assetSymbol) : null) : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />}
+        share={!pageMode && labLink ? <Link className="action-button" href={labLink}>Open in Lab</Link> : undefined}
         fixedModel={
           preset ? { y: WEEKEND_MODEL.yLabel, terms: WEEKEND_MODEL.terms.map((t) => t.label ?? t.id), onLeave: () => dispatch({ type: 'clearModel' }) } : undefined
         }
@@ -798,7 +800,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
                   Backtest
                 </Link>
               )}
-              <BlinkShareButton quiet workspaceId={workspaceId} claim={preset ? (assetSymbol ? weekendClaim(assetSymbol) : null) : fit.y && fit.regressors[0] ? pairClaim(labelOf(fit.regressors[0]), labelOf(fit.y)) : null} />
+              {labLink && <Link className="quiet-button" href={labLink}>Open in Lab</Link>}
             </>
           }
           hypothesis={hypothesis}

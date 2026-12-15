@@ -1,6 +1,6 @@
 import type { Instrument } from '@contracts';
 import { describe, expect, it } from 'vitest';
-import { builderFromParams, builderFromSpec, builderProblems, buildSpec, labHref, type LabBuilder } from './labSpec';
+import { builderFromParams, builderProblems, buildSpec, labHref, type LabBuilder } from './labSpec';
 
 const inst = (id: string, symbol: string, assetClass: Instrument['assetClass']) => ({ id, symbol, name: symbol, assetClass }) as Instrument;
 const all = [inst('btc', 'BTC', 'crypto'), inst('sol', 'SOL', 'crypto'), inst('us10y_real', 'US10Y_real', 'rate'), inst('nvdax', 'NVDAx', 'tokenized_stock')];
@@ -27,10 +27,9 @@ describe('lab test builder', () => {
     expect(builderProblems(base, all)).toEqual([]);
   });
 
-  it('round-trips the controls through a link and back from a spec', () => {
+  it('round-trips the controls through a link', () => {
     const href = labHref(base);
     expect(builderFromParams(new URL(`http://x${href}`).searchParams, { ...base, cause: 'sol', alpha: 0.1 })).toEqual(base);
     expect(builderFromParams(new URLSearchParams('timing=bogus&alpha=7'), base)).toEqual(base);
-    expect(builderFromSpec(buildSpec(base, all))).toEqual(base);
   });
 });

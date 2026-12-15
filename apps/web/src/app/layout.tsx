@@ -3,6 +3,7 @@ import Script from 'next/script';
 import { Geist_Mono, Inter } from 'next/font/google';
 import { ProvenanceProvider } from '@/components/ProvenanceProvider';
 import { WalletContext } from '@/components/WalletContext';
+import { VisitorSession } from '@/components/VisitorSession';
 import { THEME_BOOT } from '@/lib/themeBoot';
 import './globals.css';
 
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           {THEME_BOOT}
         </Script>
         <WalletContext>
+          <VisitorSession />
           <ProvenanceProvider>{children}</ProvenanceProvider>
         </WalletContext>
       </body>

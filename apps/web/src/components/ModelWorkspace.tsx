@@ -80,7 +80,7 @@ export interface ModelWorkspaceProps {
   asOf: string | null;
   /** The model settings, opened from the "⋯" menu. */
   settings: ReactNode;
-  /** Backtest and Share as Blink, before Run model. */
+  /** Backtest and Lab links, before Run model. */
   actions: ReactNode;
   /** The Python that reproduces this fit, for "Copy as Python". */
   python?: string;

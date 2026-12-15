@@ -4,6 +4,7 @@
 // the API for the run saved under that key (POST /studies/rerun) and compares its statistics and verdict with the
 // numbers on screen, so a reader can confirm the result is the one recorded.
 import type { StudyResult } from '@contracts';
+import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import { api, ApiError, describeError, type LedgerRun } from '@/lib/api';
 import { compareResults, compareWithRun, keyOf, type RerunCheck } from '@/lib/ledger';
@@ -74,6 +75,8 @@ function KeyBox({ k, onRun, check }: { k: string; onRun: () => void; check: Reru
 /** The key of a result on screen, with "Re-run exactly" comparing the recorded run against it. */
 export function ReproKey({ result }: { result: StudyResult | null }) {
   const k = keyOf(result);
+  const path = usePathname();
+  const workspaceId = path.startsWith('/app/') ? path.split('/')[2] : 'weekend';
   const [check, setCheck] = useState<RerunCheck>({ status: 'idle' });
   if (!k || !result) return null;
   return (
@@ -83,7 +86,7 @@ export function ReproKey({ result }: { result: StudyResult | null }) {
       onRun={() => {
         setCheck({ status: 'running' });
         api
-          .rerun(k)
+          .rerun(k, workspaceId)
           .then((archived) => setCheck(compareResults(result, archived)))
           .catch((e) => setCheck({ status: 'error', error: errorWords(e) }));
       }}
@@ -92,7 +95,7 @@ export function ReproKey({ result }: { result: StudyResult | null }) {
 }
 
 /** The same for a ledger row: the recorded run's verdict and headline p against the row's. */
-export function ReproKeyRun({ run }: { run: LedgerRun }) {
+export function ReproKeyRun({ run, workspaceId }: { run: LedgerRun; workspaceId: string }) {
   const [check, setCheck] = useState<RerunCheck>({ status: 'idle' });
   if (!run.reproducibilityKey) return <p className="dim small">No reproducibility key was recorded for this run.</p>;
   const k = run.reproducibilityKey;
@@ -103,7 +106,7 @@ export function ReproKeyRun({ run }: { run: LedgerRun }) {
       onRun={() => {
         setCheck({ status: 'running' });
         api
-          .rerun(k)
+          .rerun(k, workspaceId)
           .then((archived) => setCheck(compareWithRun(run, archived)))
           .catch((e) => setCheck({ status: 'error', error: errorWords(e) }));
       }}

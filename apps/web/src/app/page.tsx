@@ -72,7 +72,7 @@ export default async function Landing() {
                 Open the workstation
               </Link>
               <Link href="/lab" className="wb-ctl lp-cta-2">
-                Test a claim in plain words
+                  Build a test in the Lab
               </Link>
             </div>
             <p className="lp-credit">Data by CoinGecko API</p>
@@ -180,8 +180,7 @@ export default async function Landing() {
             <article>
               <h3>Blinks for a tested result</h3>
               <p>
-                Share as Blink tests the claim, saves the result to the ledger and returns a Blink: a Solana Action link that Blink clients show
-                with the verdict and an Open in Lattice button. The action sends no transaction.
+                Run a test in the Lab to share its result as a Blink. Blink clients show the verdict and an Open in Lattice button.
               </p>
             </article>
             <article>

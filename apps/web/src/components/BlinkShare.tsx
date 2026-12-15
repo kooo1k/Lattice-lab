@@ -1,15 +1,9 @@
 'use client';
 
 // "Share as Blink" (PF-11). A Blink shares a saved, tested hypothesis result through the API's Solana Action.
-// In the lab the result is already saved; on the workbench the pair is first tested as a claim
-// ("<driver> predicts <outcome>") by the real hypothesis run, and that result is what is shared. The preview is
-// the action's own GET response: exactly what a Blink client displays.
-import type { HypothesisResult } from '@contracts';
-import { useEffect, useRef, useState } from 'react';
-import { builderFromSpec, labHref } from '@/lib/labSpec';
-import { api, describeError } from '@/lib/api';
+// The preview renders the action's own GET response.
+import { useEffect, useState } from 'react';
 import { actionUrlOf, httpUrl, isLocalAction, parseAction, type ActionPreview } from '@/lib/blink';
-import { VERDICT } from '@/lib/format';
 
 type Preview = { status: 'loading' } | { status: 'ok'; preview: ActionPreview } | { status: 'error'; error: string };
 
@@ -84,90 +78,6 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
               </span>
             ))}
           </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-type Share = { status: 'idle' } | { status: 'running' } | { status: 'ok'; result: HypothesisResult } | { status: 'error'; error: string };
-
-/** Workbench: test the current pair as a claim, then show its Blink. */
-export function BlinkShareButton({ claim, workspaceId, disabled, quiet = false }: { claim: string | null; workspaceId: string; disabled?: boolean; quiet?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [share, setShare] = useState<Share>({ status: 'idle' });
-  const box = useRef<HTMLDivElement>(null);
-  const sharedFor = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDoc);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  // A different model invalidates a shared result.
-  useEffect(() => {
-    if (sharedFor.current !== claim) setShare({ status: 'idle' });
-  }, [claim]);
-
-  const run = async () => {
-    if (!claim) return;
-    sharedFor.current = claim;
-    setShare({ status: 'running' });
-    try {
-      const spec = await api.parseHypothesis(claim);
-      const result = await api.runHypothesis(spec, workspaceId);
-      setShare({ status: 'ok', result });
-    } catch (e) {
-      setShare({ status: 'error', error: describeError(e) });
-    }
-  };
-
-  const v = share.status === 'ok' ? VERDICT[share.result.overall] : null;
-  return (
-    <div className="blink-share" ref={box}>
-      <button type="button" className={quiet ? 'quiet-button' : 'action-button'} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} disabled={disabled || !claim}>
-        {quiet && (
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M8 10V2.5M5 5.5l3-3 3 3M3 9v3.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V9" />
-          </svg>
-        )}
-        Share as Blink
-      </button>
-      {open && claim && (
-        <div className="blink-pop" role="dialog" aria-label="Share as Blink">
-          <p className="small">
-            A Blink shares a tested claim. This tests <b>&ldquo;{claim}&rdquo;</b> with the hypothesis battery on this pair, saves the result and shares it.
-          </p>
-          {share.status === 'idle' && (
-            <button type="button" className="btn-primary" onClick={() => void run()}>
-              Test and share
-            </button>
-          )}
-          {share.status === 'running' && <p className="small muted">Testing the claim…</p>}
-          {share.status === 'error' && (
-            <>
-              <p className="small error">The claim could not be tested: {share.error}</p>
-              <button type="button" className="wb-link" onClick={() => void run()}>
-                Retry
-              </button>
-            </>
-          )}
-          {share.status === 'ok' && (
-            <>
-              <p className="small">
-                Result: {v ? v.label : share.result.overall.replace(/_/g, ' ')}, {share.result.passed} of {share.result.total} tests pass.{' '}
-                <a href={labHref(builderFromSpec(share.result.spec))}>See it in the lab</a>
-              </p>
-              {share.result.blinkUrl ? <BlinkCard blinkUrl={share.result.blinkUrl} /> : <p className="small error">The API saved the result but returned no Blink link.</p>}
-            </>
-          )}
         </div>
       )}
     </div>

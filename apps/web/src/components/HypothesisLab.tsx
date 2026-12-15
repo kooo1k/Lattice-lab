@@ -17,7 +17,6 @@ import {
   builderProblems,
   buildSpec,
   DIRECTION_OPTIONS,
-  builderFromSpec,
   labHref,
   SAMPLE_FREQS,
   TIMINGS,
@@ -44,8 +43,8 @@ import { Terms } from './Term';
 type Run =
   | { status: 'idle' }
   | { status: 'running'; spec: HypothesisSpec }
-  | { status: 'ok'; spec: HypothesisSpec; result: HypothesisResult; note: string }
-  | { status: 'error'; error: string; spec: HypothesisSpec };
+  | { status: 'ok'; result: HypothesisResult; note: string; href: string }
+  | { status: 'error'; error: string; spec: HypothesisSpec; href: string };
 
 const noteKey = (resultId: string) => `lattice.labNote.${resultId}`;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -95,7 +94,7 @@ export function HypothesisLab() {
   const set = (patch: Partial<LabBuilder>) => setB((cur) => (cur ? { ...cur, ...patch } : cur));
   const problems = b && instruments.length ? builderProblems(b, instruments) : ['Loading the series…'];
 
-  const runSpec = useCallback(async (s: HypothesisSpec, n0: string) => {
+  const runSpec = useCallback(async (s: HypothesisSpec, n0: string, href: string) => {
     const n = ++seq.current;
     setInspect(null);
     setRun({ status: 'running', spec: s });
@@ -108,16 +107,17 @@ export function HypothesisLab() {
       } catch {
         /* storage refused: the note still shows for this session */
       }
-      setRun({ status: 'ok', spec: result.spec, result, note: n0.trim() });
+      setRun({ status: 'ok', result, note: n0.trim(), href });
     } catch (e) {
-      if (n === seq.current) setRun({ status: 'error', error: describeError(e), spec: s });
+      if (n === seq.current) setRun({ status: 'error', error: describeError(e), spec: s, href });
     }
   }, []);
 
   const submit = () => {
     if (!b || problems.length) return;
-    router.replace(labHref(b), { scroll: false });
-    void runSpec(buildSpec(b, instruments), note);
+    const href = labHref(b);
+    router.replace(href, { scroll: false });
+    void runSpec(buildSpec(b, instruments), note, href);
   };
 
   const result = run.status === 'ok' ? run.result : null;
@@ -241,7 +241,7 @@ export function HypothesisLab() {
       )}
       {run.status === 'running' && <State kind="loading" title="Running the test battery…" />}
       {run.status === 'error' && (
-        <State kind="error" title="The tests could not be run" error={run.error} action={{ label: 'Retry', onClick: () => void runSpec(run.spec, note) }} />
+        <State kind="error" title="The tests could not be run" error={run.error} action={{ label: 'Retry', onClick: () => void runSpec(run.spec, note, run.href) }} />
       )}
 
       {result && (
@@ -323,7 +323,7 @@ export function HypothesisLab() {
                   <p className="muted small">The API listed nothing that would change it.</p>
                 )}
               </section>
-              <Actions result={result} note={run.status === 'ok' ? run.note : ''} onRetest={() => void runSpec(result.spec, note)} busy={busy} />
+              {run.status === 'ok' && <Actions result={result} note={run.note} href={run.href} onRetest={() => void runSpec(result.spec, note, run.href)} busy={busy} />}
               <div className="lab-prov dim small">
                 {provenance.length
                   ? [...new Set(provenance.map((p) => `${sourceName(p)} · ${feedLabel(p)}`))].join(' · ')
@@ -394,7 +394,7 @@ function VerdictCard({ result }: { result: HypothesisResult }) {
 
 // ---------- actions (HL-06) ----------
 
-function Actions({ result, note, onRetest, busy }: { result: HypothesisResult; note: string; onRetest: () => void; busy: boolean }) {
+function Actions({ result, note, href, onRetest, busy }: { result: HypothesisResult; note: string; href: string; onRetest: () => void; busy: boolean }) {
   const spec = result.spec;
   const workspaces = useWorkspaceList();
   const router = useRouter();
@@ -456,7 +456,7 @@ function Actions({ result, note, onRetest, busy }: { result: HypothesisResult; n
       <button type="button" className="lab-action" onClick={() => void copy((note ? `# Note: ${note.replace(/\n/g, ' ')}\n` : '') + hypothesisPython(result), 'Copied the full analysis as Python.')}>
         Copy the full analysis as Python
       </button>
-      <button type="button" className="lab-action" onClick={() => void copy(window.location.origin + labHref(builderFromSpec(spec)), 'Copied a link that opens this test.')}>
+      <button type="button" className="lab-action" onClick={() => void copy(window.location.origin + href, 'Copied a link that opens this test.')}>
         Copy a link to this test
       </button>
       <div className="lab-blink">
