@@ -12,6 +12,7 @@ export function Logo() {
         </svg>
       </span>
       <span className="logo-name">Lattice</span>
+      <span className="logo-beta">Beta</span>
     </Link>
   );
 }
