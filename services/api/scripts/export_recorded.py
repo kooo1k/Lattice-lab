@@ -1,8 +1,8 @@
 """Export public demo responses from an already running local snapshot API.
 
 Run with contracts/python, services/data, services/quant and services/api on PYTHONPATH.
-Pass a browser request capture as a JSON array of method/path/query/body objects
-to include exact first-load URL and body variants from the deployed frontend.
+Use --web-url to capture first-load requests from a running frontend in Chromium,
+or --browser-requests to reuse a JSON array of method/path/query/body objects.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import subprocess
 from time import sleep
 from typing import Any
 
@@ -37,8 +38,12 @@ RECORD_FIELDS = {"workspaceId", "record"}
 UNSAFE_GET_FIELDS = {"api_key", "apikey", "api-key", "authorization", "token", "secret", "signature"}
 
 
-def _without_record_fields(fields: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in fields.items() if key not in RECORD_FIELDS}
+def _without_record_fields(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _without_record_fields(item) for key, item in value.items() if key not in RECORD_FIELDS}
+    if isinstance(value, list):
+        return [_without_record_fields(item) for item in value]
+    return value
 
 
 @dataclass(frozen=True)
@@ -80,12 +85,7 @@ class Exporter:
         if request.method == "GET" and request.path in PUBLIC_GET:
             if UNSAFE_GET_FIELDS.intersection(field.casefold() for field in identity.get("query", {})):
                 raise ValueError("The request capture contains a private query field.")
-        elif request.method == "POST" and request.path in PUBLIC_POST:
-            if request.path == "/studies/run-batch" and any(
-                item.get("record") not in (None, False) for item in identity["body"]["items"]
-            ):
-                raise ValueError("The request capture contains a batch that writes to the ledger.")
-        else:
+        elif request.method != "POST" or request.path not in PUBLIC_POST:
             raise ValueError(f"Unsupported export request: {request.method} {request.path}")
 
         for attempt in range(4):
@@ -104,10 +104,28 @@ class Exporter:
         return payload
 
 
-def export(api: str, snapshot: Path, output: Path, browser_requests: list[RecordedRequest]) -> None:
+def _local_api_url(api: str) -> httpx.URL:
     url = httpx.URL(api)
-    if url.scheme != "http" or url.host != "127.0.0.1" or url.path != "/" or url.query or url.userinfo:
+    if url.scheme != "http" or url.host != "127.0.0.1" or url.path != "/" or url.query or url.userinfo or url.fragment:
         raise ValueError("Use the local snapshot API at http://127.0.0.1:<port>.")
+    return url
+
+
+def capture_browser_requests(web_url: str, api: str, browser_executable: str | None) -> list[dict[str, Any]]:
+    url = httpx.URL(web_url)
+    if url.scheme not in {"http", "https"} or not url.host or url.path != "/" or url.query or url.userinfo or url.fragment:
+        raise ValueError("Use an HTTP or HTTPS frontend origin for --web-url.")
+    config = {"webUrl": str(url), "apiUrl": str(_local_api_url(api)), "executablePath": browser_executable,
+              "getPaths": sorted(PUBLIC_GET), "postPaths": sorted(PUBLIC_POST)}
+    completed = subprocess.run(
+        ["node", str(Path(__file__).with_name("capture_recorded_requests.cjs"))],
+        input=json.dumps(config), stdout=subprocess.PIPE, encoding="utf-8", check=True,
+    )
+    return json.loads(completed.stdout)
+
+
+def export(api: str, snapshot: Path, output: Path, browser_requests: list[RecordedRequest]) -> None:
+    url = _local_api_url(api)
     output.mkdir(parents=True, exist_ok=True)
     provider = open_snapshot(snapshot)
     with httpx.Client(base_url=url, timeout=60, trust_env=False) as client:
@@ -135,7 +153,7 @@ def export(api: str, snapshot: Path, output: Path, browser_requests: list[Record
         for name, body in first_load.items():
             if ":stationarity:" in name:
                 page = name.split(":", 1)[0]
-                stationarity[page, body["params"]["y"]].append({**body, "workspaceId": page, "record": False})
+                stationarity[page, body["params"]["y"]].append(body)
         for items in stationarity.values():
             # The frontend sends level ADF/KPSS, then change ADF/KPSS.
             items.sort(key=lambda item: (item["params"]["transform"] != "level", item["studyId"]))
@@ -170,9 +188,13 @@ def main() -> None:
     parser.add_argument("--api", default="http://127.0.0.1:8080")
     parser.add_argument("--snapshot", type=Path, default=SNAPSHOT_PATH)
     parser.add_argument("--output", type=Path, default=ROOT / "exports" / "recorded")
-    parser.add_argument("--browser-requests", type=Path, required=True)
+    capture_source = parser.add_mutually_exclusive_group(required=True)
+    capture_source.add_argument("--browser-requests", type=Path, help="Replay a saved browser request list.")
+    capture_source.add_argument("--web-url", help="Frontend origin to browse, e.g. http://localhost:3000.")
+    parser.add_argument("--browser-executable", help="Use an installed Chromium or Chrome executable.")
     args = parser.parse_args()
-    capture = json.loads(args.browser_requests.read_text(encoding="utf-8-sig"))
+    capture = (capture_browser_requests(args.web_url, args.api, args.browser_executable) if args.web_url
+               else json.loads(args.browser_requests.read_text(encoding="utf-8-sig")))
     export(args.api, args.snapshot, args.output, [RecordedRequest(**request) for request in capture])
 
 
