@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Instrument, StudyResult } from '@contracts';
-import { depthBars, depthRequest, exitRequest, exitRows, isSolanaAddress, poolError, poolRange, DEFAULT_POOL } from './pools';
+import type { WeekendAsset } from './api';
+import { depthBars, depthRequest, exitRequest, exitRows, isSolanaAddress, poolError, poolRange, walletExitHoldings, DEFAULT_POOL } from './pools';
 
 const NOW = Date.parse('2026-12-12T15:00:00Z');
 
@@ -27,6 +28,16 @@ describe('on-chain pool studies', () => {
     expect(depthBars(null).bars).toEqual([]);
   });
 
+  it('keeps unmatched wallet positions and only associates the API-listed pool for each instrument', () => {
+    const pools = [{ asset: 'nvdax', poolAddress: DEFAULT_POOL.address, poolLabel: DEFAULT_POOL.label }] as WeekendAsset[];
+    const positions = walletExitHoldings([
+      { instrumentId: 'nvdax', symbol: 'NVDAx', amount: 20, valueUsd: null, priced: false },
+      { instrumentId: 'unlisted', symbol: 'NVDAx', amount: 3, valueUsd: null, priced: false },
+    ], pools);
+    expect(positions[0]).toMatchObject({ amount: 20, pool: { poolAddress: DEFAULT_POOL.address } });
+    expect(positions[1]).toMatchObject({ amount: 3, pool: null });
+  });
+
   it('reads the exit table by column name and names mints by symbol', () => {
     const r = {
       payload: {
@@ -40,7 +51,7 @@ describe('on-chain pool studies', () => {
     } as unknown as StudyResult;
     const inst = [{ id: 'nvdax', symbol: 'NVDAx', ids: { solanaMint: 'Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh' } }] as unknown as Instrument[];
     const rows = exitRows(r, inst);
-    expect(rows[0]).toMatchObject({ asset: 'NVDAx', holding: 100, capacity: null, unfilled: 100, status: 'unpriced_or_no_pool' });
+    expect(rows[0]).toMatchObject({ assetId: inst[0].ids.solanaMint, asset: 'NVDAx', holding: 100, capacity: null, unfilled: 100, status: 'unpriced_or_no_pool' });
     expect(rows[1]).toMatchObject({ asset: 'Unkn…1111', shortfallPct: 0.4, status: 'within_limit' });
   });
 

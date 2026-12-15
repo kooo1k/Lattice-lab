@@ -1,6 +1,7 @@
 // On-chain Solana (BL-16): pool depth and exit liquidity, both from POST /studies/run. These helpers build the
 // requests and read the results by name; every quantity is the API's. Nothing here simulates a trade.
-import type { Instrument, Iso, StudyResult } from '@contracts';
+import type { Instrument, Iso, Portfolio, StudyResult } from '@contracts';
+import type { WeekendAsset } from './api';
 
 /** The pool the API has recorded data for: tokenized NVIDIA against USDC on Raydium's concentrated-liquidity DEX. */
 export const DEFAULT_POOL = { address: '49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6', label: 'NVDAx / USDC · Raydium (CLMM)' };
@@ -25,6 +26,13 @@ export interface Holding {
   asset: string;
   amount: number;
   pool: string;
+}
+
+export function walletExitHoldings(holdings: Portfolio['holdings'], pools: readonly WeekendAsset[]) {
+  return holdings.map((holding) => ({
+    ...holding,
+    pool: pools.find((pool) => pool.asset === holding.instrumentId && pool.poolAddress) ?? null,
+  }));
 }
 
 export function exitRequest(holdings: readonly Holding[], maxImpactPct: number, nowMs?: number) {
@@ -62,6 +70,7 @@ export const EXIT_STATUS: Record<string, { label: string; tone: 'pos' | 'warn' |
 };
 
 export interface ExitRow {
+  assetId: string;
   asset: string;
   holding: number | null;
   capacity: number | null;
@@ -95,8 +104,10 @@ export function exitRows(r: StudyResult | null, instruments: readonly Instrument
   const symbolOf = (mint: string) => instruments.find((i) => i.ids.solanaMint === mint || i.id === mint)?.symbol ?? `${mint.slice(0, 4)}…${mint.slice(-4)}`;
   return (data.rows as unknown[]).filter(Array.isArray).map((row) => {
     const v = row as unknown[];
+    const assetId = String(v[c.asset] ?? '');
     return {
-      asset: symbolOf(String(v[c.asset] ?? '')),
+      assetId,
+      asset: symbolOf(assetId),
       holding: num(v[c.holding]),
       capacity: num(v[c.capacity]),
       permitted: num(v[c.permitted]),
