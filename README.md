@@ -16,16 +16,30 @@ The hosted demo serves real API responses recorded from the 14 Dec 2026 snapshot
 
 Demo video (link added at submission)
 
+## What's in the workbench
+
+- Workstation: Weekend gap, Macro liquidity, and On-chain Solana workspaces.
+- Signal check: simulates trades using observed Raydium pool costs.
+- Research ledger: corrects for multiple tests recorded in each workspace.
+- Hypothesis lab: build a test from cause, effect, and sample.
+- Regime map: asset exposures and Bitcoin’s calm, normal, and stressed regimes.
+- On-chain: Solana pool screen, honeypot filter, wallet sign-in, and Blinks.
+- Sources: endpoint catalogue, data freshness, and cleaning rules.
+
 ## How the hosted demo works
 
 Lattice captures a dated snapshot from live data sources, then runs the demo against that snapshot and saves the API responses. The app uses the live engine when it can reach the API. If the API becomes unreachable, the app automatically shows those recorded responses and displays a banner with the snapshot date.
 
 ## Screenshots
 
-![Weekend gap](docs/screenshots/weekend-gap.png)
-![Signal backtest](docs/screenshots/backtest.png)
-![Research ledger](docs/screenshots/ledger.png)
-![Solana pools](docs/screenshots/onchain.png)
+<img src="docs/screenshots/landing.png" alt="Landing page" width="100%">
+
+*Landing page*
+
+| | |
+| :---: | :---: |
+| ![Weekend gap · NVDAx](docs/screenshots/weekend-gap.png)<br>Weekend gap · NVDAx | ![Signal check after costs](docs/screenshots/backtest.png)<br>Signal check after costs |
+| ![Research ledger](docs/screenshots/ledger.png)<br>Research ledger | ![On-chain Solana](docs/screenshots/onchain.png)<br>On-chain Solana |
 
 ## How CoinGecko API is used
 
@@ -185,8 +199,8 @@ Lattice today tests a claim on clean data and records every test. Next: turning 
 - Signal and research API, after a data-licensing review.
 - Tail-risk methods: extreme value theory and tail dependence.
 
-### Not scheduled
-- A Lattice MCP server, so other tools can call the same verification engine. Lattice itself stays deterministic: no AI inside the tests or the verdicts.
+### Later
+- A Lattice MCP server would let other tools call the same verification engine. It is not yet scheduled. Lattice itself stays deterministic, with no AI inside the tests or the verdicts.
 
 ## Changelog since 1 Dec 2026
 
