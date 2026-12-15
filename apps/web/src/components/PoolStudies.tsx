@@ -57,7 +57,8 @@ function PoolDepth() {
   const result = run.status === 'ok' ? run.result : null;
   const { bars, unit } = depthBars(result);
   const max = Math.max(...bars.map((b) => b.capacity), 0);
-  const v = result?.verdict ? VERDICT[result.verdict] : null;
+  const refusal = result?.refusal;
+  const v = !refusal && result?.verdict ? VERDICT[result.verdict] : null;
   useReportProvenance('pool-depth', useMemo(() => (result ? [{ usedBy: 'Pool depth', provenance: result.provenance }] : []), [result]));
   const bad = draft.trim() !== '' && !isSolanaAddress(draft);
 
@@ -102,7 +103,8 @@ function PoolDepth() {
           action={/does not publish|not a Solana|no Solana pool/.test(run.error) ? undefined : { label: 'Retry', onClick: () => setSeq((n) => n + 1) }}
         />
       )}
-      {result && bars.length === 0 && <State compact kind="empty" title="The study returned no capacity figures" />}
+      {refusal && <State compact kind="empty" title="This pool’s depth cannot be measured">{refusal.reason}</State>}
+      {result && !refusal && bars.length === 0 && <State compact kind="empty" title="The study returned no capacity figures" />}
       {result && bars.length > 0 && (
         <>
           <div className="depth-bars" role="table" aria-label={`Sell capacity by price impact, ${unit}`}>

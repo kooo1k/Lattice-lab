@@ -11,11 +11,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, describeError, type WeekendAsset } from '@/lib/api';
 import { fmtBps } from '@/lib/backtest';
 import { WEEKEND_MODEL } from '@/lib/modelFit';
+import { DEFAULT_POOL } from '@/lib/pools';
 import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
 
 import { Term } from './Term';
 type Run = { status: 'idle' } | { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; result: StudyResult };
+const DEFAULT_NOTIONAL = 1000;
 
 interface CostData {
   feeBps: number | null;
@@ -71,9 +73,9 @@ export function TradeCost() {
   const [assets, setAssets] = useState<WeekendAsset[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [pool, setPool] = useState('');
-  const [size, setSize] = useState('1000');
+  const [size, setSize] = useState(String(DEFAULT_NOTIONAL));
   const [run, setRun] = useState<Run>({ status: 'idle' });
-  const [seq, setSeq] = useState(0);
+  const [applied, setApplied] = useState<{ pool: string; notional: number } | null>(null);
   useEffect(() => {
     let live = true;
     api
@@ -81,32 +83,37 @@ export function TradeCost() {
       .then((r) => {
         if (!live) return;
         setAssets(r.assets);
-        const first = r.assets.find((a) => a.eligible && a.poolAddress);
-        if (first?.poolAddress) setPool((p) => p || first.poolAddress!);
+        const eligible = r.assets.filter((a) => a.eligible && a.poolAddress);
+        const initial = eligible.find((a) => a.poolAddress === DEFAULT_POOL.address) ?? eligible[0];
+        if (initial?.poolAddress) {
+          setPool(initial.poolAddress);
+          setApplied({ pool: initial.poolAddress, notional: DEFAULT_NOTIONAL });
+        }
       })
       .catch((e: unknown) => live && setListError(describeError(e)));
     return () => {
       live = false;
     };
   }, []);
-  const notional = Number(size);
-  const valid = Number.isFinite(notional) && notional > 0;
+  const draftNotional = Number(size);
+  const valid = Number.isFinite(draftNotional) && draftNotional > 0;
   useEffect(() => {
-    if (!seq || !pool || !valid) return;
+    if (!applied) return;
     let live = true;
     setRun({ status: 'loading' });
     const to = new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
     api
-      .runStudy({ studyId: 'execution_cost', params: { pool, notionalUsd: notional }, range: { from: WEEKEND_MODEL.from, to }, workspaceId: 'onchain' })
+      .runStudy({ studyId: 'execution_cost', params: { pool: applied.pool, notionalUsd: applied.notional }, range: { from: WEEKEND_MODEL.from, to }, workspaceId: 'onchain' })
       .then((result) => live && setRun({ status: 'ok', result }))
       .catch((e: unknown) => live && setRun({ status: 'error', error: describeError(e) }));
     return () => {
       live = false;
     };
-  }, [seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [applied]);
   const pools = (assets ?? []).filter((a) => a.poolAddress);
   const noPool = (assets ?? []).filter((a) => !a.poolAddress);
-  const row = pools.find((a) => a.poolAddress === pool) ?? null;
+  const row = pools.find((a) => a.poolAddress === applied?.pool) ?? null;
+  const notional = applied?.notional ?? DEFAULT_NOTIONAL;
   const data = useMemo(() => (run.status === 'ok' ? costData(run.result) : null), [run]);
   const beyond = !!data && (data.unavailableReason === 'insufficient trade sizes' || (data.largestTradeUsd != null && notional > data.largestTradeUsd));
 
@@ -120,7 +127,7 @@ export function TradeCost() {
         className="tc-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid && pool) setSeq((n) => n + 1);
+          if (valid && pool) setApplied({ pool, notional: draftNotional });
         }}
       >
         <label>
