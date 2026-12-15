@@ -37,8 +37,8 @@ test('demo path: landing to Sources', async ({ page }) => {
     await expect(answer.getByText(/^Tracks /)).toBeVisible({ timeout: 150_000 });
   });
 
-  await test.step('Backtest', async () => {
-    await page.getByRole('link', { name: 'Backtest', exact: true }).last().click();
+  await test.step('Signal check', async () => {
+    await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Signal check', exact: true }).click();
     await expect(page).toHaveURL(/\/backtest/);
     await expect(page.getByRole('region', { name: 'Equity and drawdown' }).locator('svg').first()).toBeVisible({ timeout: 180_000 });
     await expect(page.getByText('Data by CoinGecko API').filter({ visible: true }).first()).toBeVisible();

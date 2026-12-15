@@ -29,10 +29,10 @@ function QueueStatus() {
 }
 
 /** The page navigation, in the design's order. Workstation covers every workspace except On-chain. The Notebook is
- * on the roadmap, so its tab is hidden; the Ledger has no tab in the design and sits after Backtest. */
+ * on the roadmap, so its tab is hidden; the Ledger has no tab in the design and sits after Signal check. */
 export const NAV = [
   { href: '/app', label: 'Workstation' },
-  { href: '/backtest', label: 'Backtest' },
+  { href: '/backtest', label: 'Signal check' },
   { href: '/ledger', label: 'Ledger' },
   { href: '/lab', label: 'Lab' },
   { href: '/app/regime-map', label: 'Regime map' },
