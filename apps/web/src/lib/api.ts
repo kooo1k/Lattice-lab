@@ -234,6 +234,11 @@ export const api = {
   studies: () => request<StudyDef[]>('/studies'),
   runStudy: (req: RunRequest) =>
     request<StudyResult>('/studies/run', { method: 'POST', body: JSON.stringify(inLedger({ ...req, record: req.record ?? false })) }),
+  shareStudy: (result: StudyResult) => {
+    const params = { ...result.params };
+    delete params.workspaceId;
+    return request<{ id: string; blinkUrl: string }>('/studies/share', { method: 'POST', body: JSON.stringify({ ...result, params }) });
+  },
   runBatch: (items: RunRequest[]) => {
     const body: { items: RunRequest[]; workspaceId?: string } = {
       items: items.map((item) => ({

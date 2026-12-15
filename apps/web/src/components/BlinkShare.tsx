@@ -2,7 +2,10 @@
 
 // "Share as Blink" (PF-11). A Blink shares a saved, tested hypothesis result through the API's Solana Action.
 // The preview renders the action's own GET response.
-import { useEffect, useState } from 'react';
+import type { StudyResult } from '@contracts';
+import { useEffect, useRef, useState } from 'react';
+import { api, describeError } from '@/lib/api';
+import { plainError } from '@/lib/provenance';
 import { actionUrlOf, httpUrl, isLocalAction, parseAction, type ActionPreview } from '@/lib/blink';
 
 type Preview = { status: 'loading' } | { status: 'ok'; preview: ActionPreview } | { status: 'error'; error: string };
@@ -78,6 +81,71 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
               </span>
             ))}
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Share = { result: StudyResult } & (
+  | { status: 'saving' }
+  | { status: 'ok'; blinkUrl: string }
+  | { status: 'error'; message: string }
+);
+
+export function StudyBlinkShare({ result, quiet = false }: { result: StudyResult | null; quiet?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [share, setShare] = useState<Share | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const current = share?.result === result ? share : null;
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+
+  async function save() {
+    if (!result) return;
+    setShare({ result, status: 'saving' });
+    try {
+      const { blinkUrl } = await api.shareStudy(result);
+      if (!actionUrlOf(blinkUrl)) throw new Error('The API returned no Solana Action link.');
+      setShare({ result, status: 'ok', blinkUrl });
+    } catch (error) {
+      setShare({ result, status: 'error', message: plainError(describeError(error)) });
+    }
+  }
+
+  return (
+    <div className="blink-share" ref={box}>
+      <button ref={trigger} type="button" className={quiet ? 'quiet-button' : 'action-button'} disabled={!result} aria-haspopup="dialog" aria-expanded={open && !!result} onClick={() => setOpen((value) => !value)}>
+        Share as Blink
+      </button>
+      {open && result && (
+        <div className="blink-pop" role="dialog" aria-label="Share as Blink">
+          {current?.status === 'ok' ? <BlinkCard blinkUrl={current.blinkUrl} /> : (
+            <>
+              {current?.status === 'error' && <p className="small error" role="alert">{current.message}</p>}
+              <button type="button" className="btn-primary" onClick={() => void save()} disabled={current?.status === 'saving'}>
+                {current?.status === 'saving' ? 'Saving…' : 'Share this result'}
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

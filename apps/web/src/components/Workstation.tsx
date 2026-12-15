@@ -17,7 +17,7 @@ import { SAMPLE_MODEL, useModelFit } from './useModelFit';
 import { WeekendVerdict } from './WeekendVerdict';
 import { ModelWorkspace } from './ModelWorkspace';
 import { useRegimeFits } from './useRegimeFits';
-import { labHref } from '@/lib/labSpec';
+import { StudyBlinkShare } from './BlinkShare';
 import { weekendContrast } from '@/lib/weekend';
 import { OnchainScreen } from './OnchainScreen';
 import { TradeCost } from './TradeCost';
@@ -347,9 +347,6 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   const hypothesisNow = useCallback(() => hypRef.current, []);
   // Live fits by default; the example model from contracts/fixtures only when the API cannot be reached.
   const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: fixedModel, formulaTerms: doc?.formulaTerms, labelOf, workspaceId, hypothesis: hypothesisNow });
-  const labLink = preset && assetId
-    ? labHref({ cause: assetId, timing: 'weekend' })
-    : fit.y && fit.regressors[0] ? labHref({ cause: fit.regressors[0], effect: fit.y, timing: 'leads' }) : null;
   const offline = fit.run.status === 'error' && fit.run.offline;
   const yLabel = preset ? (fixedModel?.yLabel ?? WEEKEND_MODEL.yLabel) : fit.y ? labelOf(fit.y) : '';
   const modelResult = useMemo(
@@ -365,6 +362,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     const run = item ? runs[item.key] : undefined;
     return run?.status === 'ok' && run.value.kind === 'study' ? run.value.result : run?.status === 'error' ? 'error' : 'loading';
   }, [preset, items, runs]);
+  const shareResult = preset ? (gapRun && typeof gapRun !== 'string' ? gapRun : null) : (fit.run.status === 'ok' ? fit.run.result : null);
   const runKeys = useMemo(
     () => [modelIsSample ? null : modelResult?.params?.reproducibilityKey, gapRun && gapRun !== 'error' && gapRun !== 'loading' ? gapRun.params?.reproducibilityKey : null].map((k) => (typeof k === 'string' ? k : null)),
     [modelResult, modelIsSample, gapRun],
@@ -635,7 +633,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
         }}
         onAnalysis={() => openCatalogue()}
         running={running || fit.run.status === 'loading'}
-        share={!pageMode && labLink ? <Link className="action-button" href={labLink}>Open in Lab</Link> : undefined}
+        share={!pageMode ? <StudyBlinkShare result={shareResult?.refusal ? null : shareResult} /> : undefined}
         fixedModel={
           preset ? { y: WEEKEND_MODEL.yLabel, terms: WEEKEND_MODEL.terms.map((t) => t.label ?? t.id), onLeave: () => dispatch({ type: 'clearModel' }) } : undefined
         }
@@ -803,7 +801,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
                   Backtest
                 </Link>
               )}
-              {labLink && <Link className="quiet-button" href={labLink}>Open in Lab</Link>}
+              <StudyBlinkShare result={shareResult?.refusal ? null : shareResult} quiet />
             </>
           }
           hypothesis={hypothesis}

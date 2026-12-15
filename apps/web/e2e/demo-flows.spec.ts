@@ -23,7 +23,7 @@ async function expectFittedModel(page: Page, kind: 'weekend' | 'macro' = 'weeken
     await expect(page.getByRole('heading', { name: /^Macro liquidity · /, level: 1 })).toBeVisible();
   }
   await expect(page.locator('.mw-time .mf-panes svg').first()).toBeVisible();
-  const details = page.getByRole('region', { name: 'Model details' });
+  const details = page.locator('details[aria-label="Model details"]');
   await expect(details.getByRole('tab', { name: 'Diagnostics', selected: true })).toBeVisible();
   await expect(page.getByText('Data by CoinGecko API').filter({ visible: true }).first()).toBeVisible();
   return details;
@@ -66,13 +66,21 @@ test('Weekend gap: the workspace loads, the model fits, diagnostics show and Sha
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Model settings' })).toBeHidden();
 
-  // Share as Blink: test the claim, save the result, get the link.
+  // Share the displayed weekend result through the study endpoint.
+  const parserRequests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/hypothesis/parse') parserRequests.push(request.url());
+  });
   await page.getByRole('button', { name: 'Share as Blink' }).click();
   const dialog = page.getByRole('dialog', { name: 'Share as Blink' });
-  await dialog.getByRole('button', { name: 'Test and share' }).click();
+  const saved = page.waitForResponse((response) => new URL(response.url()).pathname === '/studies/share' && response.status() === 201);
+  await dialog.getByRole('button', { name: 'Share this result' }).click();
+  expect((await saved).request().postDataJSON()).toMatchObject({ studyId: 'weekend_gap' });
   const link = dialog.getByRole('textbox');
   await expect(link).toHaveValue(/^https?:\/\/\S+/);
   expect(await link.inputValue()).toMatch(/action|blink|solana/i);
+  await expect(dialog.getByLabel('Blink preview')).toBeVisible();
+  expect(parserRequests).toEqual([]);
 });
 
 test('Macro liquidity: the workspace loads, the model fits, and the Regime map renders with its significance note', async ({ page }) => {
