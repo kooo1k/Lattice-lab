@@ -5,10 +5,13 @@ import json
 import numpy as np
 import pandas as pd
 from lattice_contracts.models import HypothesisResult, HypothesisSpec
+from scipy.stats import pearsonr
 from statsmodels.stats.multitest import multipletests
 
 from lattice_quant.hypothesis_battery import choose_battery
-from lattice_quant.hypothesis_runner import HypothesisEvidenceResult, combine_battery, prepare_pair, run_hypothesis
+from lattice_quant.hypothesis_runner import (
+    HypothesisEvidenceResult, _lead_lag_profile, combine_battery, prepare_pair, run_hypothesis,
+)
 
 
 def spec(context, claim="X correlates with Y", direction="same"):
@@ -103,6 +106,27 @@ def test_predictive_battery_uses_lagged_signal(context):
     assert actual.overall == "significant"
     assert actual.total == 5
     assert [test.study_id for test in actual.tests][:3] == ["granger", "walk_forward", "placebo"]
+
+
+def test_lead_lag_uses_positive_driver_leads_and_preserves_calendar_offsets(context):
+    index = pd.date_range("2025-06-02T14:00:00Z", periods=50, freq="W-MON")
+    x = pd.Series(np.random.default_rng(19).normal(size=len(index)), index=index)
+    y = x.shift(2)
+    keep = index.delete(12)[2:]
+    ctx = replace(context, inputs={"x": x.loc[keep], "y": y.loc[keep]})
+
+    profile = _lead_lag_profile(ctx, weekly=True)
+    assert profile is not None
+    lags = profile.data["lags"]
+    assert lags == list(range(-5, 6))
+    assert profile.data["lagConvention"] == "Positive offset means the driver leads the outcome."
+    assert profile.data["lagUnit"] == "calendar week"
+    for lag, n, corr, band in zip(lags, profile.data["n"], profile.data["corr"], profile.data["bandByLag"], strict=True):
+        sample = [(x[t], y[t + pd.Timedelta(weeks=lag)]) for t in keep if t + pd.Timedelta(weeks=lag) in keep]
+        assert n == len(sample)
+        np.testing.assert_allclose(corr, pearsonr(*zip(*sample)).statistic)
+        assert band == 1.96 / np.sqrt(n)
+    assert lags[np.argmax(profile.data["corr"])] == 2
 
 
 def test_weekend_six_test_execution_and_small_sample(context):

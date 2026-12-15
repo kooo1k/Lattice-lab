@@ -11,6 +11,38 @@ from app.main import app
 from lattice_quant.registry import ModelContext
 
 
+def test_visitors_have_independent_correction_families(monkeypatch):
+    path = Path(__file__).resolve().parents[3] / "contracts/fixtures/study_weekend_gap.json"
+    sample = StudyResult.model_validate_json(path.read_bytes())
+    monkeypatch.setattr("app.main._evaluate_study_item", lambda _: sample.model_copy(deep=True))
+    client = TestClient(app)
+    first = "weekend.11111111-1111-1111-1111-111111111111"
+    second = "weekend.22222222-2222-2222-2222-222222222222"
+    runs = {"items": [
+        {"workspaceId": workspace, "studyId": "weekend_gap", "params": {"variant": variant}, "record": True}
+        for workspace, variant in [(first, 1), (first, 2), (second, 1), ("weekend", 1)]
+    ]}
+    reply = client.post("/studies/run-batch", json=runs)
+    assert reply.status_code == 200, reply.text
+    assert [result["params"]["workspaceTestCount"] for result in reply.json()] == [2, 2, 1, 1]
+    for workspace, count in [(first, 2), (second, 1), ("weekend", 1), ("unassigned", 0)]:
+        listing = client.get("/ledger", params={"workspaceId": workspace}).json()
+        assert listing["correctionTestCount"] == len(listing["runs"]) == count
+
+
+@pytest.mark.parametrize("name", ["weekend.bad", "Weekend." + "a" * 36, "weekend/" + "a" * 36, ""])
+def test_invalid_workspace_ids_are_structured_refusals(name):
+    client = TestClient(app)
+    replies = [
+        client.get("/ledger", params={"workspaceId": name}),
+        client.get("/onchain/screen", params={"workspaceId": name}),
+        client.post("/studies/run", json={"workspaceId": name}),
+        client.post("/studies/run-batch", json={"items": [{"workspaceId": name}]}),
+        client.post("/studies/rerun", json={"workspaceId": name, "reproducibilityKey": "a" * 64}),
+    ]
+    assert all(r.status_code == 200 and r.json()["refusal"]["code"] == "invalid_workspace" for r in replies)
+
+
 def test_ledger_logs_repeat_requests_but_corrects_distinct_primary_tests(monkeypatch):
     path = Path(__file__).resolve().parents[3] / "contracts/fixtures/study_weekend_gap.json"
     sample = StudyResult.model_validate_json(path.read_bytes())

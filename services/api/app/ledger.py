@@ -51,12 +51,19 @@ def sanitize_hypothesis(value: object = None) -> str | None:
     return html_escape(cleaned, quote=True)
 
 
+class InvalidWorkspace(ValueError):
+    """A workspace ID was supplied in an unsupported format."""
+
+
 def workspace_id(value: object = None) -> str:
     if value is None:
         return DEFAULT_WORKSPACE
-    if isinstance(value, str) and re.fullmatch(r"[\w.-]{1,100}", value, flags=re.ASCII):
+    if isinstance(value, str) and (
+        re.fullmatch(r"[\w-]{1,100}", value, flags=re.ASCII)
+        or re.fullmatch(r"[a-z0-9_-]{1,40}\.[0-9a-f-]{36}", value)
+    ):
         return value
-    raise ApiError(400, "invalid_workspace", "Use a workspace ID with 1–100 letters, numbers, dots, dashes or underscores")
+    raise InvalidWorkspace("Use a legacy workspace ID or a workspace followed by a 36-character visitor ID.")
 
 
 def canonical(value: Any) -> str:
@@ -324,10 +331,12 @@ def list_runs(workspaceId: str | None = None, limit: int = Query(100, ge=1, le=1
 
 class RerunRequest(BaseModel):
     reproducibilityKey: str = Field(pattern=r"^[0-9a-f]{64}$")
+    workspaceId: Any = None
 
 
 @router.post("/studies/rerun")
 def rerun(body: RerunRequest):
+    workspace_id(body.workspaceId)
     preview = preview_body(body.reproducibilityKey)
     if preview is not None:
         return json.loads(preview)

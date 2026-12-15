@@ -396,7 +396,8 @@ class Portfolio(_M):
 
 class SourceHealth(_M):
     source: SourceId
-    status: Literal["live", "degraded", "down", "not_connected"]
+    status: Literal["live", "degraded", "down", "not_connected", "snapshot", "not_in_snapshot"]
+    captured_at: Optional[Iso] = None
     last_success: Optional[Iso]
     freshness_seconds: Optional[float]
     usage_pct: Optional[float]

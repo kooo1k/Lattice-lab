@@ -30,6 +30,7 @@ from app.demo import demo_requests, warm_demo
 from app.executor import STUDY_EXECUTOR, StudyQueueFullError, StudyTimeoutError, study_timeout_seconds
 from app.hypotheses import router as hypotheses_router
 from app.ledger import (
+    InvalidWorkspace,
     archive_preview, record_requested, record_results, router as ledger_router, sanitize_hypothesis, workspace_id,
 )
 from app.refresh import refresh_interval_seconds, run_refresh_loop, should_enable_refresh
@@ -126,6 +127,11 @@ app.include_router(ledger_router)
 def handle_api_error(request: Request, exc: ApiError) -> JSONResponse:
     req_id = new_request_id(request)
     return error_response(exc.status_code, exc.code, exc.message, request_id=req_id)
+
+
+@app.exception_handler(InvalidWorkspace)
+def handle_invalid_workspace(request: Request, exc: InvalidWorkspace) -> JSONResponse:
+    return JSONResponse({"refusal": {"reason": str(exc), "code": "invalid_workspace"}})
 
 
 @app.exception_handler(StudyQueueFullError)
@@ -391,6 +397,7 @@ async def run_batch(body: dict[str, Any], response: Response):
     default_record = record_requested(body.get("record", False))
     if not all(isinstance(item, dict) for item in raw_items):
         raise ApiError(400, "invalid_params", "Request body must be a JSON object")
+    workspaces = [workspace_id(item.get("workspaceId", workspace)) for item in raw_items]
     recordings = [record_requested(item.get("record", default_record)) for item in raw_items]
     if (is_snapshot_mode() or getattr(app.state, "fixture_cache", False)) and not any(recordings):
         results = await asyncio.gather(*(_browse_study(item) for item in raw_items))
@@ -404,8 +411,7 @@ async def run_batch(body: dict[str, Any], response: Response):
         runs = []
         groups = {}
         try:
-            for item, record in zip(raw_items, recordings, strict=True):
-                item_workspace = workspace_id(item.get("workspaceId", workspace))
+            for item, record, item_workspace in zip(raw_items, recordings, workspaces, strict=True):
                 run = (_evaluate_study_item(item), item.get("params"))
                 runs.append(run)
                 if record:
@@ -542,13 +548,18 @@ def events(
 @app.get("/sources")
 def sources():
     provider = get_provider()
-    if is_snapshot_mode():
-        captured = provider.snapshot_at
+    captured = provider.snapshot_at if is_snapshot_mode() else None
+    if captured is not None:
         age = max(0, (datetime.now(UTC) - captured).total_seconds())
-        rows = [{"source": source, "status": "degraded", "lastSuccess": captured.isoformat(),
-                 "freshnessSeconds": age, "usagePct": None, "feeds": feeds}
-                for source, feeds in (("coingecko", ["Snapshot prices and pool screen"]),
-                                      ("fred", ["Snapshot US yields and reserves"]))]
+        recorded = {source for (source, _), count in provider.snapshot_endpoint_counts.items() if count > 0}
+        rows = [{
+            "source": source, "status": "snapshot" if source in recorded else "not_in_snapshot",
+            "capturedAt": captured.isoformat() if source in recorded else None,
+            "lastSuccess": captured.isoformat() if source in recorded else None,
+            "freshnessSeconds": age if source in recorded else None, "usagePct": None, "feeds": feeds,
+        } for source, feeds in (("coingecko", ["Snapshot prices and pool screen"]),
+                                 ("fred", ["Snapshot US yields and reserves"]),
+                                 ("solana", ["Pool swap fees"]))]
     else:
         rows = fixture("sources")
     calls = [row for row in provider.source_calls.recent(None) if row["source"] == "solana"]
@@ -557,16 +568,23 @@ def sources():
     last = max(successes, default=None)
     solana = next((row for row in rows if row["source"] == "solana"), None)
     feeds = [*(solana["feeds"] if solana else []), "Pool swap fees"]
-    rows = [row for row in rows if row["source"] != "solana"]
-    rows.append({"source": "solana", "status": ("not_connected" if recent is None else
-                 "live" if recent["status"] == "ok" and not provider.fixture_mode else "degraded"),
-                 "lastSuccess": last, "freshnessSeconds": max(0, (datetime.now(UTC) - datetime.fromisoformat(last)).total_seconds())
-                 if last else None, "usagePct": None, "feeds": feeds, "calls": calls})
+    if captured is not None:
+        solana["calls"] = calls
+    else:
+        rows = [row for row in rows if row["source"] != "solana"]
+        rows.append({"source": "solana", "status": ("not_connected" if recent is None else
+                     "live" if recent["status"] == "ok" and not provider.fixture_mode else "degraded"),
+                     "lastSuccess": last,
+                     "freshnessSeconds": max(0, (datetime.now(UTC) - datetime.fromisoformat(last)).total_seconds())
+                     if last else None, "usagePct": None, "feeds": feeds, "calls": calls})
     for adapter in provider.adapters:
         if adapter.source not in {"nyfed", "treasury"}:
             continue
-        source_health = adapter.health().model_dump(by_alias=True, mode="json")
-        if source_health["status"] == "live" and (provider.fixture_mode or provider.snapshot_at):
+        source_health = adapter.health().model_dump(by_alias=True, mode="json", exclude={"captured_at"})
+        if captured is not None and adapter.source in recorded:
+            source_health.update(status="snapshot", capturedAt=captured.isoformat(),
+                                 lastSuccess=captured.isoformat(), freshnessSeconds=age)
+        elif source_health["status"] == "live" and (provider.fixture_mode or provider.snapshot_at):
             source_health["status"] = "degraded"
         rows.append(source_health)
     return rows

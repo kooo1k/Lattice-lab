@@ -8,6 +8,7 @@ import base58
 import httpx
 from fastapi.testclient import TestClient
 from nacl.signing import SigningKey
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app import actions, snapshot
 from app.main import app
@@ -127,6 +128,32 @@ def test_rate_limiter_trust_proxy_flag_and_fly_client_ip(monkeypatch):
     assert c1_a.status_code != 429
     assert c1_b.status_code == 429  # Same Fly-Client-IP despite different X-Forwarded-For
     assert c2_a.status_code != 429  # Distinct Fly-Client-IP gets its own bucket
+
+
+def test_funnel_rate_limit_uses_uvicorn_client_from_trusted_loopback(monkeypatch):
+    monkeypatch.setenv("LATTICE_TRUST_PROXY", "0")
+    monkeypatch.setenv("LATTICE_RATE_LIMIT_ENABLED", "1")
+    monkeypatch.setenv("LATTICE_RATE_LIMIT_WINDOW_SECONDS", "60")
+    monkeypatch.setenv("LATTICE_RATE_LIMIT_STUDIES", "1")
+    RATE_LIMITER.clear()
+    forwarded_app = ProxyHeadersMiddleware(app, trusted_hosts="127.0.0.1")
+
+    def rerun(client: TestClient, visitor: str, fake_fly_ip: str) -> httpx.Response:
+        return client.post(
+            "/studies/rerun", json={"reproducibilityKey": "missing"},
+            headers={"X-Forwarded-For": visitor, "Fly-Client-IP": fake_fly_ip},
+        )
+
+    proxy = TestClient(forwarded_app, client=("127.0.0.1", 40000))
+    assert rerun(proxy, "203.0.113.50", "198.51.100.10").status_code != 429
+    limited = rerun(proxy, "203.0.113.50", "198.51.100.99")
+    assert limited.status_code == 429
+    assert 1 <= int(limited.headers["Retry-After"]) <= 60
+    assert rerun(proxy, "2001:db8::51", "198.51.100.10").status_code != 429
+
+    direct = TestClient(forwarded_app, client=("192.0.2.10", 40000))
+    assert rerun(direct, "203.0.113.52", "198.51.100.10").status_code != 429
+    assert rerun(direct, "203.0.113.53", "198.51.100.99").status_code == 429
 
 
 def test_input_validation_bounds(monkeypatch):

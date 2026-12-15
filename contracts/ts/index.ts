@@ -202,7 +202,8 @@ export interface Portfolio { wallet: string; holdings: Holding[]; totalUsd: numb
 
 export interface SourceHealth {
   source: SourceId;
-  status: 'live' | 'degraded' | 'down' | 'not_connected';
+  status: 'live' | 'degraded' | 'down' | 'not_connected' | 'snapshot' | 'not_in_snapshot';
+  capturedAt?: Iso | null;
   lastSuccess: Iso | null;
   freshnessSeconds: number | null;
   usagePct: number | null;

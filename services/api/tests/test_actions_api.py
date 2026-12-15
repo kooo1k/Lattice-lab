@@ -40,10 +40,12 @@ def test_blink_serves_saved_evidence_and_opens_same_result(tmp_path, monkeypatch
     assert get.headers["access-control-allow-origin"] == "*"
     assert get.json()["title"] == result.spec.claim
     assert "Verdict:" in get.json()["description"] and result.tests[0].stats[0].name in get.json()["description"]
+    assert "Data by CoinGecko API · FRED" in get.json()["description"]
     assert client.get(get.json()["icon"]).status_code == 200
     assert get.json()["links"]["actions"][0]["type"] == "external-link"
     post = client.post(get.json()["links"]["actions"][0]["href"], json={}).json()
     assert post == {"type": "external-link", "externalLink": f"https://api.lattice.test/results/{result.id}"}
+    assert "Data by CoinGecko API · FRED" in client.get(post["externalLink"]).text
     view = client.get(post["externalLink"])
     assert view.status_code == 200 and "&lt;script&gt;" in view.text
     assert "<script>" not in view.text
@@ -81,13 +83,14 @@ def test_study_blink_round_trips_the_api_result(tmp_path, monkeypatch, study_id,
     metadata = response.json()
     assert metadata["title"] == result.params["label"]
     assert "Verdict: conditional" in metadata["description"]
-    assert "Sample data." in metadata["description"] and "Data by CoinGecko API." in metadata["description"]
+    assert "Sample data." in metadata["description"] and "Data by CoinGecko API · FRED" in metadata["description"]
     headline = f"R²: {result.payload.fit.r2:.4g}" if study_id == "model_fit" else f"Monday-gap beta: {result.stats[0].value:.4g}"
     assert headline in metadata["description"]
     button = metadata["links"]["actions"][0]
     assert button["type"] == "external-link"
     opened = client.post(button["href"]).json()
     assert opened == {"type": "external-link", "externalLink": f"https://api.lattice.test/study-results/{result_id}"}
+    assert "Data by CoinGecko API · FRED" in client.get(opened["externalLink"]).text
     page = client.get(opened["externalLink"])
     assert page.status_code == 200 and headline in page.text
     assert f'href="/studies/shared/{result_id}"' in page.text

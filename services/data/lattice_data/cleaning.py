@@ -1,12 +1,14 @@
 """Automatic time-series and on-chain pool cleaning pipeline (DA-24).
 
-Runs after raw adapter fetches to repair short missing-interval gaps (causal
-forward-fill only, never look-ahead), remove stale repeated-price runs from
-inactive/thin trading, cap extreme bad-tick / innovation outliers using a causal
-trailing Median Absolute Deviation (MAD) filter, and align mixed calendars
-(24/7 vs NYSE/release). Every non-zero modification is recorded as a
+Runs after raw adapter fetches to repair short missing-interval gaps, remove
+stale repeated-price runs from inactive/thin trading, cap extreme bad-tick /
+innovation outliers using a trailing Median Absolute Deviation (MAD) filter,
+and align mixed calendars (24/7 vs NYSE/release). Every non-zero modification is recorded as a
 contract-valid CleaningStep on the Series' Provenance so the frontend Cleaning
 log displays an honest, traceable audit trail.
+
+The timestamps on either side of a gap determine whether it is short enough
+to fill. Filled values come from the last observation before the gap.
 """
 from __future__ import annotations
 
@@ -244,7 +246,7 @@ def clean_series(
                 )
             )
 
-    # 4. Short missing-interval gap fill (strictly causal forward-fill up to max_gap_bars)
+    # 4. Measure gaps between observations and fill short ones with the preceding value.
     if cfg.fill_gaps and cfg.max_gap_bars > 0 and len(ordered) >= 2:
         ordered, filled_count = _fill_short_gaps(
             ordered,
@@ -263,8 +265,9 @@ def clean_series(
                     kind="gap_fill",
                     count=filled_count,
                     detail=(
-                        f"Causally forward-filled {filled_count} missing {cadence_note} on {symbol} "
-                        f"(gaps <= {cfg.max_gap_bars} bars; zero look-ahead)."
+                        f"Filled {filled_count} missing {cadence_note} on {symbol} with the last observed value. "
+                        f"The next observation's timestamp determines the gap length. "
+                        f"Gaps longer than {cfg.max_gap_bars} bars are left empty."
                     ),
                 )
             )

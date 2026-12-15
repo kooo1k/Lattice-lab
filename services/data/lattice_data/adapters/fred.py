@@ -1,8 +1,8 @@
 """FRED macro, rates, FX, and Fed H.4.1 bank reserves adapter (DA-05, DA-06).
 
 Fetches vintage-aware observations from FRED (/fred/series/observations with
-realtime_start .. 9999-12-31) so every value carries its initial public release
-timestamp (zero revision or publication look-ahead).
+realtime_start .. 9999-12-31). For each observation date, it keeps the earliest
+valid vintage returned and combines its date with the configured release time.
 """
 from __future__ import annotations
 
