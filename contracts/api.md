@@ -180,3 +180,12 @@ Weekend-gap studies (`weekend_gap`, weekend `model_fit`, and weekend `signal_bac
 - `/sources` includes a Solana RPC row with pool fee calls. `/sources/calls`
   also lists those requests under `solana:getAccountInfo` and omits RPC URLs
   and account keys.
+
+### Visitor workspace IDs
+
+Legacy undotted workspace IDs retain their existing validation. A visitor-specific
+ID has the form `<base>.<visitorId>`, with a base matching `^[a-z0-9_-]{1,40}$`
+and a visitor ID matching `^[0-9a-f-]{36}$`. The full ID identifies a separate
+ledger and correction family. An omitted ID still selects `unassigned`.
+Invalid IDs return HTTP 200 with `refusal.code = "invalid_workspace"` and a
+human-readable `refusal.reason`. Reruns still use the archived run's workspace.

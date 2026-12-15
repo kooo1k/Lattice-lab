@@ -30,6 +30,7 @@ from app.demo import demo_requests, warm_demo
 from app.executor import STUDY_EXECUTOR, StudyQueueFullError, StudyTimeoutError, study_timeout_seconds
 from app.hypotheses import router as hypotheses_router
 from app.ledger import (
+    InvalidWorkspace,
     archive_preview, record_requested, record_results, router as ledger_router, sanitize_hypothesis, workspace_id,
 )
 from app.refresh import refresh_interval_seconds, run_refresh_loop, should_enable_refresh
@@ -126,6 +127,11 @@ app.include_router(ledger_router)
 def handle_api_error(request: Request, exc: ApiError) -> JSONResponse:
     req_id = new_request_id(request)
     return error_response(exc.status_code, exc.code, exc.message, request_id=req_id)
+
+
+@app.exception_handler(InvalidWorkspace)
+def handle_invalid_workspace(request: Request, exc: InvalidWorkspace) -> JSONResponse:
+    return JSONResponse({"refusal": {"reason": str(exc), "code": "invalid_workspace"}})
 
 
 @app.exception_handler(StudyQueueFullError)
@@ -391,6 +397,7 @@ async def run_batch(body: dict[str, Any], response: Response):
     default_record = record_requested(body.get("record", False))
     if not all(isinstance(item, dict) for item in raw_items):
         raise ApiError(400, "invalid_params", "Request body must be a JSON object")
+    workspaces = [workspace_id(item.get("workspaceId", workspace)) for item in raw_items]
     recordings = [record_requested(item.get("record", default_record)) for item in raw_items]
     if (is_snapshot_mode() or getattr(app.state, "fixture_cache", False)) and not any(recordings):
         results = await asyncio.gather(*(_browse_study(item) for item in raw_items))
@@ -404,8 +411,7 @@ async def run_batch(body: dict[str, Any], response: Response):
         runs = []
         groups = {}
         try:
-            for item, record in zip(raw_items, recordings, strict=True):
-                item_workspace = workspace_id(item.get("workspaceId", workspace))
+            for item, record, item_workspace in zip(raw_items, recordings, workspaces, strict=True):
                 run = (_evaluate_study_item(item), item.get("params"))
                 runs.append(run)
                 if record:
