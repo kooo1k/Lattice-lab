@@ -10,6 +10,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError } from '@/lib/api';
 import { reasonLabel } from '@/lib/reasons';
+import { studyDisplayName } from '@/lib/studyNames';
 import { fmtNum, fmtP, labelWords, verdictInfo } from '@/lib/format';
 import { evidence, FREQ_LABEL, hypothesisPython, plainApiText, leadLagModel, TRANSFORM_LABEL, workspaceRefs } from '@/lib/hypothesis';
 import {
@@ -351,7 +352,7 @@ export function HypothesisLab() {
 }
 
 function testName(t: StudyResult): string {
-  return labelWords(t.payload.kind === 'lens' || t.payload.kind === 'pane' ? t.payload.title : t.studyId);
+  return studyDisplayName(t.studyId, labelWords(t.payload.kind === 'lens' || t.payload.kind === 'pane' ? t.payload.title : t.studyId));
 }
 
 function TestLine({ t, active, onInspect }: { t: StudyResult; active: boolean; onInspect: () => void }) {

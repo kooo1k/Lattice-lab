@@ -1,6 +1,7 @@
 // Workspace document (BL-02): what is on screen, saved to localStorage and restored on reload.
 // Pure data and pure functions; the React hook lives in components/useWorkspace.ts.
 import { labelWords } from './format';
+import { studyDisplayName } from './studyNames';
 import { applyParams } from './model';
 import type { Field, Freq, Placement, StudyDef } from '@contracts';
 import { defaultParams, type Registry } from './registry';
@@ -136,8 +137,7 @@ export function defaultWorkspace(reg: Registry, id = 'macro', name = 'Macro liqu
 /** Display name: the catalogue's name, else the id in words ("regime_shading" -> "Regime shading"). */
 export function studyName(reg: Registry | null, studyId: string): string {
   const n = reg?.byId.get(studyId)?.name;
-  if (n) return n;
-  return labelWords(studyId);
+  return studyDisplayName(studyId, n ? labelWords(n) : undefined);
 }
 
 // ---------- parsing (localStorage is untrusted input: an old version, a hand edit, another tab) ----------

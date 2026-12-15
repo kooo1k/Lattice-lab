@@ -7,6 +7,7 @@ import type { Instrument, StudyDef } from '@contracts';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, describeError, type LedgerResponse, type LedgerRun } from '@/lib/api';
 import { fmtP, labelWords } from '@/lib/format';
+import { studyDisplayName } from '@/lib/studyNames';
 import { ALPHA, DERIVED_NAMES, fmtQ, pipeline, plainHypothesis, type Stage } from '@/lib/ledger';
 import { ParamSummary } from './ParamSummary';
 import { formatClock, formatDay } from '@/lib/time';
@@ -59,7 +60,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
   const [insts] = useLoad<Instrument[]>(() => api.instruments(), 'instruments');
   const [open, setOpen] = useState<number | null>(null);
   const [show, setShow] = useState<Filter>('all');
-  const studyName = (id: string) => (defs.status === 'ok' ? defs.value.find((d) => d.id === id)?.name : null) ?? labelWords(id);
+  const studyName = (id: string) => studyDisplayName(id, labelWords((defs.status === 'ok' ? defs.value.find((d) => d.id === id)?.name : null) ?? id));
   const nameOf = (id: string) => (insts.status === 'ok' ? insts.value.find((i) => i.id === id)?.name : null) ?? DERIVED_NAMES[id] ?? id;
   const data = ledger.status === 'ok' ? ledger.value : null;
   // One row per test (the API counts re-runs on it). The survivor and correction counts are the API's own.

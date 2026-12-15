@@ -1,6 +1,7 @@
 // "+ Analysis" catalogue (BL-05): categories and search over the StudyDef list from GET /studies.
 import type { Category, StudyDef } from '@contracts';
 import { PLACEMENT_LABEL } from './registry';
+import { studyDisplayName } from './studyNames';
 
 export const CATEGORIES: readonly Category[] = ['time_series', 'overlay', 'lens', 'test', 'risk', 'onchain'];
 
@@ -16,7 +17,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
 export type CategoryFilter = Category | 'all';
 
 function haystack(d: StudyDef): string {
-  return [d.name, d.question, d.method, d.id.replace(/_/g, ' '), PLACEMENT_LABEL[d.placement], CATEGORY_LABEL[d.category] ?? d.category]
+  return [studyDisplayName(d.id, d.name), d.name, d.question, d.method, d.id.replace(/_/g, ' '), PLACEMENT_LABEL[d.placement], CATEGORY_LABEL[d.category] ?? d.category]
     .join(' ')
     .toLowerCase();
 }

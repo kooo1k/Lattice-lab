@@ -12,6 +12,7 @@ import { freshness, groupCadence, provenanceTitle, sourceLabel, worstFreshness, 
 import { LensPlot } from './LensPlot';
 import { isLens, isOverlay, isPane, isTest } from '@/lib/registry';
 import { formatDay } from '@/lib/time';
+import { studyDisplayName } from '@/lib/studyNames';
 
 import { AssumptionWarnings } from './MacroStudies';
 import { Terms } from './Term';
@@ -178,7 +179,7 @@ export function StudyResultView({ result, name }: { result: StudyResult; name?: 
         <span className="kind-tag" data-kind={p.kind}>
           {p.kind}
         </span>
-        <h3>{title}</h3>
+        <h3>{studyDisplayName(result.studyId, title)}</h3>
         <VerdictBadge verdict={result.verdict ?? (isTest(result) ? result.payload.verdict : null)} />
       </header>
       <AssumptionWarnings result={result} />

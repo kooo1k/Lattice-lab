@@ -446,7 +446,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   // Command bar (BL-06): what it can add, and how its commands change the workspace.
   const addable = useMemo<Addable[]>(() => {
     if (!reg) return [];
-    const out: Addable[] = reg.defs.map((d) => ({ studyId: d.id, name: d.name, placement: d.placement, params: defaultParams(d), inputs: d.inputs }));
+    const out: Addable[] = reg.defs.map((d) => ({ studyId: d.id, name: studyName(reg, d.id), placement: d.placement, params: defaultParams(d), inputs: d.inputs }));
     for (const d of DEFAULT_ITEMS)
       if (d.source === 'study' && !reg.byId.has(d.studyId) && !out.some((a) => a.studyId === d.studyId))
         out.push({ studyId: d.studyId, name: studyName(reg, d.studyId), placement: d.placement, params: d.params ?? {}, inputs: [] });
