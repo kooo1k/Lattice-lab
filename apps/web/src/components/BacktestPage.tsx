@@ -28,6 +28,8 @@ import {
   type MonteCarlo,
 } from '@/lib/backtest';
 import { fmtNum, fmtP } from '@/lib/format';
+import { plainError } from '@/lib/provenance';
+import { reasonLabel } from '@/lib/reasons';
 import { formatClock, formatDay } from '@/lib/time';
 import { V4 } from '@/lib/theme';
 import { DEFAULT_WEEKEND_ASSET } from '@/lib/workspaces';
@@ -124,13 +126,13 @@ export function BacktestPage() {
               disabled={!assets}
               style={{ width: `calc(${Math.max(12, ...(assets?.assets ?? []).map((a) => `${a.symbol} · ${a.weekendCount} weekends`.length))}ch + 40px)` }}
               onChange={(e) => choose(e.target.value)}
-              title={assetsError ? `The asset list did not load: ${assetsError}` : undefined}
+              title={assetsError ? `The asset list did not load: ${plainError(assetsError)}` : undefined}
             >
               {!assets && <option value="">{assetsError ? 'Assets unavailable' : 'Loading assets…'}</option>}
               {assets?.assets.map((a) => (
                 <option key={a.asset} value={a.asset} disabled={!a.eligible}>
-                  {a.symbol} · {a.weekendCount} weekends{a.eligible ? '' : ` · ${a.ineligibleReason ?? 'not eligible'}`}
-                  {a.eligible && !a.poolAddress ? ` · ${a.poolUnavailableReason ?? 'no on-chain pool'}` : ''}
+                  {a.symbol} · {a.weekendCount} weekends{a.eligible ? '' : ` · ${reasonLabel(a.ineligibleReason ?? 'Not eligible')}`}
+                  {a.eligible && !a.poolAddress ? ` · ${reasonLabel(a.poolUnavailableReason ?? 'No on-chain pool')}` : ''}
                 </option>
               ))}
             </select>
@@ -174,7 +176,7 @@ export function BacktestPage() {
       {spec && !spec.pool && (
         <section className="card bt-refused" role="status" aria-label="No pool to trade">
           <span className="eyebrow">Backtest unavailable for {spec.symbol}</span>
-          <h2>{spec.poolUnavailableReason}</h2>
+          <h2>{reasonLabel(spec.poolUnavailableReason ?? 'No on-chain pool')}</h2>
           <p className="dim">The backtest trades the token in its Solana pool and charges that pool&rsquo;s fee and price impact; without a pool there is nothing to price.</p>
         </section>
       )}
@@ -208,8 +210,8 @@ function Refused({ error, onRetry }: { error: string; onRetry: () => void }) {
       <span className="eyebrow">Backtest unavailable</span>
       <h2>{w.title}</h2>
       <p>{w.detail}</p>
-      <p className="dim small mono" title="The API's own message">
-        {error}
+      <p className="dim small">
+        {plainError(error)}
       </p>
       <div className="bt-refused-actions">
         <button type="button" className="action-button" onClick={onRetry}>
@@ -767,7 +769,7 @@ function PoolCosts({ pool, label }: { pool: string; label: string }) {
                 {reading.method}
                 {reading.trades != null && <div className="dim small">{reading.trades} trades recorded</div>}
               </td>
-              <td className="n">{reading.feeBps != null ? `${fmtBps(reading.feeBps)} bp` : <span className="dim">{reading.feeReason ?? 'unknown'}</span>}</td>
+              <td className="n">{reading.feeBps != null ? `${fmtBps(reading.feeBps)} bp` : <span className="dim">{reasonLabel(reading.feeReason ?? 'Unknown')}</span>}</td>
               <td className="n">
                 {reading.impactPct != null ? (
                   <>
@@ -780,7 +782,7 @@ function PoolCosts({ pool, label }: { pool: string; label: string }) {
                 )}
               </td>
               <td>{reading.costLabel ?? '—'}</td>
-              <td className="dim">{reading.unavailableReason ?? reading.feeReason ?? ''}</td>
+              <td className="dim">{reasonLabel(reading.unavailableReason ?? reading.feeReason ?? '')}</td>
             </tr>
           </tbody>
         </table>

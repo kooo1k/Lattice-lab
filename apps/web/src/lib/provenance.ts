@@ -1,4 +1,5 @@
 import type { Provenance, SourceHealth, SourceId } from '@contracts';
+import { reasonLabel } from './reasons';
 
 export const SOURCE_LABEL: Record<SourceId, string> = {
   coingecko: 'CoinGecko API',
@@ -78,6 +79,6 @@ export function plainError(message: string): string {
   if (/\(not_configured\)|API address is not set/i.test(message)) return 'This deployment has no Lattice API address set.';
   if (/cannot reach the api/i.test(message) || /\(network\)/.test(message)) return 'The Lattice API is not answering.';
   const m = message.match(/^\/\S*\s+returned\s+\d+\s+\([^)]*\):\s*(.*)$/s);
-  const reason = (m ? m[1] : message).trim();
+  const reason = reasonLabel((m ? m[1] : message).trim());
   return reason ? reason.charAt(0).toUpperCase() + reason.slice(1) : 'Something went wrong.';
 }

@@ -5,6 +5,7 @@
 // the largest recorded trade the API gives no estimate from trades, only the reserve-scenario bound, and the page
 // says so. The recorded trade sizes are drawn as the API returns them, with the requested size marked.
 import { plainError } from '@/lib/provenance';
+import { reasonLabel } from '@/lib/reasons';
 import type { StudyResult } from '@contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { api, describeError, type WeekendAsset } from '@/lib/api';
@@ -80,7 +81,7 @@ export function TradeCost() {
       .then((r) => {
         if (!live) return;
         setAssets(r.assets);
-        const first = r.assets.find((a) => a.poolAddress);
+        const first = r.assets.find((a) => a.eligible && a.poolAddress);
         if (first?.poolAddress) setPool((p) => p || first.poolAddress!);
       })
       .catch((e: unknown) => live && setListError(describeError(e)));
@@ -127,8 +128,13 @@ export function TradeCost() {
           <select name="pool" value={pool} onChange={(e) => setPool(e.target.value)} disabled={!pools.length}>
             {!pools.length && <option value="">{listError ? 'The pool list did not load' : 'Loading the pools…'}</option>}
             {pools.map((a) => (
-              <option key={a.poolAddress!} value={a.poolAddress!}>
-                {a.poolLabel ?? a.symbol}
+              <option key={a.poolAddress!} value={a.poolAddress!} disabled={!a.eligible}>
+                {a.poolLabel ?? a.symbol}{!a.eligible && ` · ${reasonLabel(a.ineligibleReason ?? 'Not eligible')}`}
+              </option>
+            ))}
+            {noPool.filter((a) => !a.eligible).map((a) => (
+              <option key={a.asset} value={a.asset} disabled>
+                {a.symbol} · {reasonLabel(a.ineligibleReason ?? 'Not eligible')}
               </option>
             ))}
           </select>
@@ -142,7 +148,7 @@ export function TradeCost() {
         </button>
         {noPool.length > 0 && (
           <span className="dim small tc-nopool">
-            {noPool.map((a) => `${a.symbol}: ${a.poolUnavailableReason ?? 'no pool listed'}`).join(' · ')}
+            {noPool.map((a) => `${a.symbol}: ${reasonLabel(a.ineligibleReason ?? a.poolUnavailableReason ?? 'No pool listed')}`).join(' · ')}
           </span>
         )}
       </form>
@@ -158,7 +164,7 @@ export function TradeCost() {
                 <Term k="poolFee">Pool fee</Term>
               </dt>
               <dd>{data.feeBps != null ? `${fmtBps(data.feeBps)} bp` : '—'}</dd>
-              <dd className="dim small">{data.feeKnown ? 'read from the pool' : (data.feeReason ?? 'not known')}</dd>
+              <dd className="dim small">{data.feeKnown ? 'read from the pool' : reasonLabel(data.feeReason ?? 'Not known')}</dd>
             </div>
             <div>
               <dt>Price impact</dt>
@@ -180,7 +186,7 @@ export function TradeCost() {
                       '—'
                     )}
                   </dd>
-                  <dd className="dim small">{data.boundLabel ?? data.unavailableReason ?? ''}</dd>
+                  <dd className="dim small">{data.boundLabel ?? reasonLabel(data.unavailableReason ?? '')}</dd>
                 </>
               )}
             </div>
@@ -192,7 +198,7 @@ export function TradeCost() {
             <div>
               <dt>Verdict</dt>
               <dd>{verdictPill(run.result.verdict, ' pill-sm') ?? '—'}</dd>
-              <dd className="dim small">{data.unavailableReason ?? ''}</dd>
+              <dd className="dim small">{reasonLabel(data.unavailableReason ?? '')}</dd>
             </div>
           </dl>
           <SizeStrip sizes={data.sizes} smallest={data.smallestTradeUsd} largest={data.largestTradeUsd} mark={notional} />

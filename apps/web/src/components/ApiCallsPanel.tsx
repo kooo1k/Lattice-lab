@@ -4,6 +4,7 @@
 // each number carries, with the counts and failures from the API's call log (GET /sources/calls). The status-bar
 // button shows the logged total for this screen; the log is read again whenever what is on screen changes.
 import { feedLabel, plainError } from '@/lib/provenance';
+import { reasonLabel } from '@/lib/reasons';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api, describeError } from '@/lib/api';
@@ -165,7 +166,7 @@ function ApiCallsPanel({ onClose, log, inline = false }: { onClose?: () => void;
             Other requests logged for this screen, behind nothing listed above:{' '}
             {off
               .slice(0, 3)
-              .map((c) => `${feedLabel({ source: c.source as never, endpoint: c.endpoint })} ${c.count}${c.failed ? ` (${c.failed} failed${c.lastFailure ? `, last ${c.lastFailure}` : ''})` : ''}`)
+              .map((c) => `${feedLabel({ source: c.source as never, endpoint: c.endpoint })} ${c.count}${c.failed ? ` (${c.failed} failed${c.lastFailure ? `, last ${reasonLabel(c.lastFailure)}` : ''})` : ''}`)
               .join('; ')}
             {off.length > 3 ? `; ${off.length - 3} more` : ''}.{' '}
           </span>

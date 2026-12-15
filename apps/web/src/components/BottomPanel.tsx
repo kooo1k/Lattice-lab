@@ -9,7 +9,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { CLEANING_LABEL, cleaningLog, dataWindowRows, type HoverStore } from '@/lib/bottomTabs';
 import type { ChartPane } from '@/lib/chartModel';
 import { fmtNum } from '@/lib/format';
-import { feedLabel, SOURCE_LABEL } from '@/lib/provenance';
+import { feedLabel, plainError, SOURCE_LABEL } from '@/lib/provenance';
 import { formatClock, formatDay, type Sec } from '@/lib/time';
 import { BOTTOM_TABS, type BottomTab } from '@/lib/workspace';
 import { stateHint } from '@/lib/states';
@@ -134,7 +134,7 @@ function TestsTab({
         <div key={e.key} className="test-row mono error" role="row">
           <span role="cell">{labelOf?.(e.id) ?? e.id}</span>
           <span role="cell" className="span-rest">
-            {e.error}
+            {plainError(e.error)}
             {stateHint(e.error) && <span className="sans muted"> · {stateHint(e.error)}</span>}
             {onRetry && (
               <>

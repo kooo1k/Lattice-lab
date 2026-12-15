@@ -9,6 +9,7 @@ import { api, describeError, type SourceCatalogue } from '@/lib/api';
 import { countBasisWords } from '@/lib/landingSources';
 import type { LoggedCall } from '@/lib/apiCalls';
 import { SOURCE_LABEL, plainError } from '@/lib/provenance';
+import { reasonLabel } from '@/lib/reasons';
 import { WEEKEND_MODEL } from '@/lib/modelFit';
 import { watchField } from '@/lib/sidebar';
 import { ageWords, cleaningRows, endpointRows, ruleName, sourceRows, sourceStatusLabel } from '@/lib/sources';
@@ -208,7 +209,7 @@ export function SourcesPage() {
             {failed.map((e, i) => (
               <span key={`${e.source} ${e.endpoint}`}>
                 {i ? '; ' : ''}
-                <span className="mono">{e.endpoint}</span> {e.failures}×{e.lastFailure ? ` (last: ${e.lastFailure})` : ''}
+                <span className="mono">{e.endpoint}</span> {e.failures}×{e.lastFailure ? ` (last: ${reasonLabel(e.lastFailure)})` : ''}
               </span>
             ))}
             .
@@ -262,7 +263,7 @@ export function SourcesPage() {
                 {noHourly.map((a, i) => (
                   <span key={a.asset}>
                     {i ? '; ' : ''}
-                    {a.symbol} ({a.ineligibleReason ?? 'not listed as eligible'})
+                    {a.symbol} ({reasonLabel(a.ineligibleReason ?? 'Not eligible')})
                   </span>
                 ))}
                 .

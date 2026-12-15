@@ -4,6 +4,7 @@ import { DYNAMICS, type DynamicsId } from '@/lib/riskStudies';
 import { CLASS_FILTERS } from '@/lib/regimeMap';
 import { ModelPanel } from './ModelPanel';
 import { plainError } from '@/lib/provenance';
+import { reasonLabel } from '@/lib/reasons';
 import { estimationOf, regimesOf } from '@/lib/model';
 import { Workbench } from './Workbench';
 import { CenterTabs, ModelCentre, ModelRail, type CenterView } from './ModelFitView';
@@ -745,12 +746,12 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
                     dispatch({ type: 'params', set: { asset: e.target.value } });
                   }}
                   disabled={!weekendAssets}
-                  title={assetsError ? `The asset list did not load: ${assetsError}` : weekendAssets ? `Eligible with at least ${weekendAssets.minWeekends} weekends; ${weekendAssets.strongVerdictMinWeekends} for a firm verdict` : 'Loading the assets…'}
+                  title={assetsError ? `The asset list did not load: ${plainError(assetsError)}` : weekendAssets ? `Eligible with at least ${weekendAssets.minWeekends} weekends; ${weekendAssets.strongVerdictMinWeekends} for a firm verdict` : 'Loading the assets…'}
                 >
                   {!weekendAssets && assetId && <option value={assetId}>{assetSymbol ?? assetId}</option>}
                   {weekendAssets?.assets.map((a) => (
-                    <option key={a.asset} value={a.asset} disabled={!a.eligible} title={a.ineligibleReason ?? undefined}>
-                      {a.symbol} · {a.weekendCount} weekends{a.eligible ? '' : ` · ${a.ineligibleReason ?? 'not eligible'}`}
+                    <option key={a.asset} value={a.asset} disabled={!a.eligible}>
+                      {a.symbol} · {a.weekendCount} weekends{a.eligible ? '' : ` · ${reasonLabel(a.ineligibleReason ?? 'Not eligible')}`}
                     </option>
                   ))}
                 </select>
@@ -792,7 +793,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
                   className="quiet-button"
                   href={assetId ? `/backtest?asset=${encodeURIComponent(assetId)}` : '/backtest'}
                   aria-disabled={assetRow && !assetRow.poolAddress ? true : undefined}
-                  title={assetRow && !assetRow.poolAddress ? (assetRow.poolUnavailableReason ?? undefined) : undefined}
+                  title={assetRow && !assetRow.poolAddress && assetRow.poolUnavailableReason ? reasonLabel(assetRow.poolUnavailableReason) : undefined}
                 >
                   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M2 13.5h12M3.5 10.5l3-3.5 2.5 2 4-5" />

@@ -8,6 +8,7 @@ import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import { api, ApiError, describeError, type LedgerRun } from '@/lib/api';
 import { compareResults, compareWithRun, keyOf, type RerunCheck } from '@/lib/ledger';
+import { plainError } from '@/lib/provenance';
 
 import { Term } from './Term';
 function CheckLine({ check }: { check: RerunCheck }) {
@@ -41,7 +42,7 @@ function CheckLine({ check }: { check: RerunCheck }) {
 
 function errorWords(e: unknown): string {
   if (e instanceof ApiError && e.status === 404) return 'No recorded run matches this key on this API.';
-  return `The re-run did not complete: ${describeError(e)}`;
+  return `The re-run did not complete: ${plainError(describeError(e))}`;
 }
 
 function KeyBox({ k, onRun, check }: { k: string; onRun: () => void; check: RerunCheck }) {

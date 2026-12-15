@@ -9,6 +9,7 @@ import type { HypothesisResult, HypothesisSpec, Instrument, StudyResult } from '
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError } from '@/lib/api';
+import { reasonLabel } from '@/lib/reasons';
 import { fmtNum, fmtP, labelWords, verdictInfo } from '@/lib/format';
 import { evidence, FREQ_LABEL, hypothesisPython, plainApiText, leadLagModel, TRANSFORM_LABEL, workspaceRefs } from '@/lib/hypothesis';
 import {
@@ -56,6 +57,7 @@ export function HypothesisLab() {
   const params = useSearchParams();
   const router = useRouter();
   const [instruments, setInstruments] = useState<Instrument[]>([]);
+  const [ineligible, setIneligible] = useState<Map<string, string>>(new Map());
   const [asOf, setAsOf] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [listTry, setListTry] = useState(0);
@@ -83,6 +85,10 @@ export function HypothesisLab() {
       .health()
       .then((h) => setAsOf(h.snapshotAt ? h.snapshotAt.slice(0, 10) : today()))
       .catch(() => setAsOf(today()));
+    api.weekendAssets()
+      .then(({ assets }) => setIneligible(new Map(assets.filter((asset) => !asset.eligible).map((asset) =>
+        [asset.asset, reasonLabel(asset.ineligibleReason ?? 'Not eligible')]))))
+      .catch(() => undefined);
   }, [listTry]);
   // The controls start from the link's settings, else the defaults, once the data date is known.
   useEffect(() => {
@@ -93,6 +99,12 @@ export function HypothesisLab() {
   const symbol = useCallback((id: string) => instruments.find((i) => i.id === id)?.symbol ?? id, [instruments]);
   const set = (patch: Partial<LabBuilder>) => setB((cur) => (cur ? { ...cur, ...patch } : cur));
   const problems = b && instruments.length ? builderProblems(b, instruments) : ['Loading the series…'];
+  if (b) {
+    for (const id of new Set([b.cause, ...(b.timing === 'weekend' ? [] : [b.effect])])) {
+      const reason = ineligible.get(id);
+      if (reason) problems.push(`${symbol(id)} · ${reason}`);
+    }
+  }
 
   const runSpec = useCallback(async (s: HypothesisSpec, n0: string, href: string) => {
     const n = ++seq.current;
@@ -148,8 +160,8 @@ export function HypothesisLab() {
             <select name="cause" value={b?.cause ?? ''} onChange={(e) => set({ cause: e.target.value })} disabled={!b || !series.length}>
               {!series.length && <option value="">{listError ? 'Series unavailable' : 'Loading…'}</option>}
               {series.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.symbol} · {i.name}
+                <option key={i.id} value={i.id} disabled={ineligible.has(i.id)}>
+                  {i.symbol} · {ineligible.get(i.id) ?? i.name}
                 </option>
               ))}
             </select>
@@ -159,8 +171,8 @@ export function HypothesisLab() {
             <select name="effect" value={weekend ? (b?.cause ?? '') : (b?.effect ?? '')} onChange={(e) => set({ effect: e.target.value })} disabled={!b || weekend || !series.length}>
               <option value="">Pick a series</option>
               {series.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.symbol} · {i.name}
+                <option key={i.id} value={i.id} disabled={ineligible.has(i.id)}>
+                  {i.symbol} · {ineligible.get(i.id) ?? i.name}
                 </option>
               ))}
             </select>
