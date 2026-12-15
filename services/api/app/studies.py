@@ -1,10 +1,11 @@
 """Study catalogue and evaluation service (BL-03).
 
 Loads input series via DataProvider (DuckDB/Parquet storage + adapters), aligns
-observations causally onto a shared UTC index without look-ahead or synthetic
-interpolation, transforms levels/yields into stationary period changes, invokes
-models registered in `lattice_quant.registry`, and caches StudyResults by
-(mode, study_id, params, range).
+inputs onto a shared UTC index, transforms levels/yields into period changes,
+invokes models registered in `lattice_quant.registry`, and caches StudyResults
+by (mode, study_id, params, range). Where cleaning fills a short gap, the
+preceding observation supplies the value and the next timestamp determines
+the gap length.
 """
 from __future__ import annotations
 

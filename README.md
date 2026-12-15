@@ -63,6 +63,8 @@ In snapshot mode, `GET /series` replays NY Fed responses for the Secured Overnig
 
 The Weekend gap study uses the 10:00 ET tokenized hourly bar as its Monday open proxy. It compares forecasts with carrying forward the pre-open price.
 
+When cleaning fills a short gap, it copies the last observed value. The next observation's timestamp determines the gap length. Gaps longer than the configured limit are left empty.
+
 ## Setup
 
 Use Python 3.12, Node.js 22, and pnpm. Run commands from the repository root. Start the API and web app in separate terminals, then open [localhost:3000](http://localhost:3000). Fixture mode uses recorded responses and requires no keys.
@@ -143,7 +145,7 @@ Lattice today tests a claim on clean data and records every test. Next: turning 
 - Robustness grid: rerun each test across windows, lags, frequencies and estimators, and show where it holds.
 - Economic significance after costs: effect size, information coefficient, decay and turnover, not only p-values.
 - Probability of backtest overfitting for every signal check.
-- Leakage and look-ahead checks built from each series' release times and revision history (point-in-time macro data).
+- Checks for data that was unavailable when a model would have used it, based on series release times and revision history (point-in-time macro data).
 - More methods: dynamic correlation, market impact, risk contribution and macro surprise indices.
 
 **Signals that stay verified**
