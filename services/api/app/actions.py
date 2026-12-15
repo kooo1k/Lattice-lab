@@ -96,10 +96,9 @@ def blink_url(request: Request, result_id: str, *, kind: Literal["hypothesis", "
 
 def _summary(verdict: str | None, key: Stat | None, sources: list[Provenance]) -> str:
     evidence = f"{key.name}: {key.value:.4g}." if key is not None else "No computed headline number."
-    attribution = " Data by CoinGecko API." if any(p.source == "coingecko" for p in sources) else ""
     prefix = "Sample data. " if any(p.sample for p in sources) else ""
     verdict_label = (verdict or "unavailable").replace("_", " ")
-    return f"{prefix}Verdict: {verdict_label}. {evidence}{attribution}"
+    return f"{prefix}Verdict: {verdict_label}. {evidence} Data by CoinGecko API · FRED"
 
 
 def _hypothesis_summary(result: HypothesisResult) -> str:
