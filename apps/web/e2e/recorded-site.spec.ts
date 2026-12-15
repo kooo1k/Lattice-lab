@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 const offlineApi = process.env.E2E_OFFLINE_API_URL;
 
 const pages = [
-  ['/', '.lp-example .lp-spark polyline'],
+  ['/', '.lp-example .lp-scatter-fit'],
   ['/app/weekend', '.mw-answer'],
   ['/app/macro', '.mr-table tbody tr'],
   ['/app/onchain', '.tc-body'],
@@ -63,10 +63,16 @@ test.describe('shipped recordings', () => {
       await expect(page.getByText('Snapshot · 14 Dec 2026, 10:49 UTC', { exact: true }).first()).toBeVisible();
       await expect(page.locator(result).first()).toBeVisible({ timeout: 90_000 });
       await page.waitForLoadState('networkidle');
-      const requests = new Map<string, string>();
-      for (const request of await page.evaluate(() => (window as unknown as { recordingAudit: string[] }).recordingAudit)) {
-        requests.set(createHash('sha256').update(request).digest('hex'), request);
-      }
+      const readRequests = async () => {
+        const requests = await page.evaluate(() => (window as unknown as { recordingAudit: string[] }).recordingAudit);
+        return new Map(requests.map((request) => [createHash('sha256').update(request).digest('hex'), request]));
+      };
+      // SSR can render the verdict and the offline banner before the health replay finishes.
+      await expect.poll(async () => {
+        const requests = await readRequests();
+        return requests.size ? [...requests.keys()].filter((key) => !served.has(key)) : ['Waiting for a recording request'];
+      }).toEqual([]);
+      const requests = await readRequests();
       const missing = [...requests].filter(([key]) => !served.has(key));
       const audit = { path, requested: requests.size, served: served.size, recordedResponses, keys: [...requests.keys()], missing, failed: [...failed], errors, networkErrors };
       await info.attach('recording-coverage', { body: JSON.stringify(audit, null, 2), contentType: 'application/json' });
