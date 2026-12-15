@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 const offlineApi = process.env.E2E_OFFLINE_API_URL;
 
 const pages = [
-  ['/', '.lp-example .lp-scatter-fit'],
+  ['/', '#weekend-example figure svg'],
   ['/app/weekend', '.mw-answer'],
   ['/app/macro', '.mr-table tbody tr'],
   ['/app/onchain', '.tc-body'],

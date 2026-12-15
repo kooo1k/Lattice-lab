@@ -15,7 +15,7 @@ import { formatClock, formatSnapshot } from '@/lib/time';
 import { sourceStatusLabel } from '@/lib/sources';
 import { setThemeMode, useThemeMode } from '@/lib/themeMode';
 import { ApiCallsButton } from './ApiCallsPanel';
-import { ChartAttribution, DataAttribution } from './DataAttribution';
+import { FooterDetails } from './DataAttribution';
 import { useSnapshotAt, useSnapshotMode } from './SnapshotStamp';
 import { useProvenance, useProvenanceUsage } from './ProvenanceProvider';
 import { WalletButton } from './WalletButton';
@@ -220,8 +220,7 @@ export function AppShell({
       <div className="shell-body">{children}</div>
       <DataTools snapshot={snapshot} />
       <footer className="statusbar app-footer">
-        <DataAttribution /> <span aria-hidden="true">·</span> <ChartAttribution />
-        {snapshot && snapshotAt && <><span aria-hidden="true">·</span><ApiCallsButton snapshotAt={snapshotAt} /></>}
+        <FooterDetails>{snapshot && snapshotAt && <ApiCallsButton snapshotAt={snapshotAt} />}</FooterDetails>
       </footer>
     </div>
   );
