@@ -1011,7 +1011,9 @@ th { color: var(--dim); font-weight: 400; }
 .lp-strip b { font-weight: 600; font-size: 13.5px; }
 .lp-strip span { color: var(--text-2); font-size: 12px; }
 .lp-foot { max-width: 1200px; margin: 48px auto 0; padding: 18px 24px 28px; border-top: 1px solid var(--border); display: flex; gap: 24px; color: var(--dim); font-size: 12px; }
-.lp-foot a { margin-left: auto; color: var(--blue); text-decoration: none; }
+.lp-foot { flex-wrap: wrap; }
+.lp-foot > a:last-child { margin-left: auto; color: var(--blue); text-decoration: none; }
+.data-attribution a { color: inherit; text-underline-offset: 2px; }
 @media (max-width: 1100px) {
   .lp-hero { grid-template-columns: 1fr; }
   .lp-features, .lp-strip { grid-template-columns: 1fr; }

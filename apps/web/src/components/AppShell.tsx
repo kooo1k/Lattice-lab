@@ -14,6 +14,7 @@ import { anySample, feedLabel, hasCoinGecko, plainError, SOURCE_LABEL, sourcesOf
 import { formatClock, formatDay } from '@/lib/time';
 import { setThemeMode, useThemeMode } from '@/lib/themeMode';
 import { ApiCallsButton } from './ApiCallsPanel';
+import { ChartAttribution, DataAttribution } from './DataAttribution';
 import { useProvenance, useProvenanceUsage } from './ProvenanceProvider';
 import { WalletButton } from './WalletButton';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
@@ -156,11 +157,7 @@ function SampleBadge() {
 
 function StatusBar() {
   const provs = useProvenance();
-  const credit = (
-    <a className="sb-credit" href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener noreferrer">
-      Charts: TradingView Lightweight Charts
-    </a>
-  );
+  const credit = <><DataAttribution /><ChartAttribution /></>;
   if (provs.length === 0)
     return (
       <footer className="statusbar">
@@ -178,7 +175,7 @@ function StatusBar() {
   for (const p of provs) if (!lastFetch || Date.parse(p.fetchedAt) > Date.parse(lastFetch)) lastFetch = p.fetchedAt;
   return (
     <footer className="statusbar">
-      {hasCoinGecko(provs) && <span className="cg">Data by CoinGecko API{cgFeeds.length ? ` · ${cgFeeds.join(', ')}` : ''}</span>}
+      {cgFeeds.length > 0 && <span className="cg">CoinGecko · {cgFeeds.join(', ')}</span>}
       {others.map((o) => (
         <span key={o}>{o}</span>
       ))}

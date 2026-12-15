@@ -6,6 +6,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { fmtNum, fmtP, verdictInfo } from '@/lib/format';
 import { LandingDataUsed } from '@/components/LandingDataUsed';
+import { ChartAttribution, DataAttribution } from '@/components/DataAttribution';
 import { RECORDED_ON, weekendExample } from '@/lib/landingExample';
 import { ALPHA } from '@/lib/ledger';
 import { firstRegressor, fmtMove, signed, termLabel } from '@/lib/modelFit';
@@ -131,6 +132,7 @@ export default async function Landing() {
               </>
             )}
             <figcaption>
+              <DataAttribution /> ·{' '}
               {sample ? 'Computed on sample data. ' : ''}
               <Link href={`/app/weekend?asset=${encodeURIComponent(ex.asset)}`}>Open it in the workstation</Link> for the diagnostics and the method.
             </figcaption>
@@ -225,8 +227,8 @@ export default async function Landing() {
       </main>
 
       <footer className="lp-foot">
-        <span>Data by CoinGecko API</span>
-        <span>Economic series from FRED</span>
+        <DataAttribution />
+        <ChartAttribution />
         <span>Wallet sign-in on Solana</span>
         <Link href="/app">Open the workstation →</Link>
       </footer>
