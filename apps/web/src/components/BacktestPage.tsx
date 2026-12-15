@@ -100,7 +100,13 @@ export function BacktestPage() {
   const assetId = pickAsset(assets, wanted);
   const row = assets?.assets.find((a) => a.asset === assetId) ?? null;
   const spec: StrategySpec | null = row ? strategyFor(row) : null;
-  const req = useMemo(() => (spec?.pool ? backtestRequest(spec) : null), [spec?.pool, spec?.y, spec?.x, spec?.from]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [training, setTraining] = useState('');
+  const [appliedTraining, setAppliedTraining] = useState<number | null>(null);
+  const req = useMemo(() => {
+    if (!spec?.pool) return null;
+    const request = backtestRequest(spec);
+    return appliedTraining == null ? request : { ...request, params: { ...request.params, trainSize: appliedTraining } };
+  }, [spec?.pool, spec?.y, spec?.x, spec?.from, appliedTraining]); // eslint-disable-line react-hooks/exhaustive-deps
   const [seq, setSeq] = useState(0);
   const run = useRun(req, seq);
   const result = req && run.status === 'ok' ? run.result : null;
@@ -108,6 +114,9 @@ export function BacktestPage() {
   useReportProvenance('backtest', useMemo(() => (result ? [{ usedBy: 'Signal backtest', provenance: result.provenance }] : []), [result]));
   const choose = (id: string) => {
     setWanted(id);
+    setTraining('');
+    setAppliedTraining(null);
+    setSeq(0);
     const u = new URL(window.location.href);
     u.searchParams.set('asset', id);
     window.history.replaceState(null, '', u.toString());
@@ -155,7 +164,17 @@ export function BacktestPage() {
           <Link className="quiet-button" href="/ledger">
             Research ledger
           </Link>
-          <button type="button" className="btn-primary mw-run" onClick={() => setSeq((n) => n + 1)} disabled={!req || run.status === 'loading'}>
+          <label className="mw-select">
+            <span className="sr-only">Initial training sample</span>
+            <select name="trainSize" value={training} onChange={(e) => setTraining(e.target.value)} disabled={!req || run.status === 'loading'}>
+              <option value="">Training · default</option>
+              <option value="12">Training · 12 weekends</option>
+            </select>
+          </label>
+          <button type="button" className="btn-primary mw-run" onClick={() => {
+            setAppliedTraining(training ? Number(training) : null);
+            setSeq((n) => n + 1);
+          }} disabled={!req || run.status === 'loading'}>
             {req && run.status === 'loading' ? 'Running…' : 'Run backtest'}
           </button>
       </>} metadataDetail={metadataDetail} />
@@ -282,6 +301,7 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
             <b title={data.deflationNote ?? deflationWords(data.variantCount)}>
               {data.deflatedSharpe == null ? '—' : data.variantCount > 1 ? fmtNum(data.deflatedSharpe, 2) : rateValue(data.deflatedSharpe, 0)}
             </b>
+            {data.variantCount > 1 && <span className="dim">{data.variantCount} variants tested</span>}
           </Cell>
           <Cell k={`Chance of a loss · ${level}`}>
             {mc ? (
