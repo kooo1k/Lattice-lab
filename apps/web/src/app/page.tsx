@@ -4,7 +4,7 @@ import { Logo } from '@/components/Logo';
 import { SnapshotStamp } from '@/components/SnapshotStamp';
 import { fmtNum, fmtP } from '@/lib/format';
 import { landingEvidence } from '@/lib/landingEvidence';
-import { formatDay, formatSnapshot } from '@/lib/time';
+import { formatDay } from '@/lib/time';
 import recordingIndex from '../../public/recorded/index.json';
 
 export const metadata = {
@@ -135,7 +135,6 @@ export default function Landing() {
             <Link prefetch={false} href="/app">Workstation</Link>
             <Link prefetch={false} href="/app/regime-map">Regime map</Link>
             <Link prefetch={false} href="/lab">Hypothesis lab</Link>
-            <time className="lp-nav-snapshot" dateTime={snapshotAt}>{formatSnapshot(snapshotAt)}</time>
           </nav>
         </div>
       </header>
