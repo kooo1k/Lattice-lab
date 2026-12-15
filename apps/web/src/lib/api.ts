@@ -17,6 +17,7 @@ import { visitorId } from './visitor';
 import { waitToRetry, withRequestSlot } from './requestQueue';
 import { currentEngineMode, ENGINE_OFFLINE, LIVE, setEngineMode, type EngineMode } from './engineMode';
 import { canReplayRequest, recordedResponse, recordingIndex } from './recordings';
+import type { StudyRerunResult } from './rerun';
 
 /**
  * The Lattice API's address, from NEXT_PUBLIC_API_URL only (inlined at build time). Locally `next dev` reads it from
@@ -384,9 +385,9 @@ export const api = {
     request<HypothesisResult>(`/hypothesis/run?workspaceId=${encodeURIComponent(scopedWorkspace(ledgerOverride() ?? workspaceId))}`, { method: 'POST', body: JSON.stringify({ ...spec, record }) }),
   /** Every recorded run in a workspace, newest first, with its workspace-corrected q (RL-02). */
   ledger: (workspaceId: string, limit = 500) => request<LedgerResponse>(`/ledger?workspaceId=${encodeURIComponent(scopedWorkspace(ledgerOverride() ?? workspaceId))}&limit=${limit}`),
-  /** The archived result saved under a reproducibility key. */
+  /** Recompute a saved study and return the engine's comparison. */
   rerun: (reproducibilityKey: string, workspaceId?: string) =>
-    request<StudyResult>('/studies/rerun', { method: 'POST', body: JSON.stringify(workspaceId !== undefined ? inLedger({ reproducibilityKey, workspaceId }) : { reproducibilityKey }) }),
+    request<StudyRerunResult>('/studies/rerun', { method: 'POST', body: JSON.stringify(workspaceId !== undefined ? inLedger({ reproducibilityKey, workspaceId }) : { reproducibilityKey }) }),
   savedStudy: (id: string) => request<StudyResult>(`/studies/shared/${encodeURIComponent(id)}`),
 };
 

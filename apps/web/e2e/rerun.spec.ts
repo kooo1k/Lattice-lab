@@ -26,9 +26,16 @@ test('open a saved study from the Blink preview, then rerun it through the API',
   const rerun = page.waitForResponse((response) => new URL(response.url()).pathname === '/studies/rerun' && response.status() === 200);
   await page.getByRole('button', { name: 'Re-run exactly' }).click();
   await expect(page).toHaveURL(new RegExp(`/rerun\\?key=${key}$`));
-  expect((await rerun).request().postDataJSON()).toEqual({ reproducibilityKey: key });
-  await expect(page.getByRole('heading', { name: 'Saved result retrieved' })).toBeVisible();
-  await expect(page.getByText('The live API returned an archived result that matches the shared study.')).toBeVisible();
+  const rerunResponse = await rerun;
+  expect(rerunResponse.request().postDataJSON()).toEqual({ reproducibilityKey: key });
+  const { rerunComparison } = await rerunResponse.json();
+  expect(rerunComparison.outputs.length).toBeGreaterThan(0);
+  const exact = rerunComparison.dataHashMatches && rerunComparison.codeVersionMatches &&
+    rerunComparison.outputs.every((output: { matches: boolean }) => output.matches);
+  const status = page.getByRole('status', { name: 'Reproduction status' });
+  await expect(status.getByRole('heading', { name: exact ? 'Reproduced exactly' : 'Re-run differs' })).toBeVisible();
+  if (!rerunComparison.dataHashMatches) await expect(status.getByText('Data hash changed.')).toBeVisible();
+  if (!rerunComparison.codeVersionMatches) await expect(status.getByText('Code version changed.')).toBeVisible();
   await expect(page.locator('.result-card')).toBeVisible();
   if (process.env.E2E_RERUN_SCREENSHOT) {
     await page.emulateMedia({ colorScheme: 'dark' });

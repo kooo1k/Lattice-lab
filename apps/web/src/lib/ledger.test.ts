@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { StudyResult } from '@contracts';
 import type { LedgerRun } from './api';
-import { compareResults, paramWords, pipeline, plainHypothesis, questionOf } from './ledger';
+import { paramWords, pipeline, plainHypothesis, questionOf } from './ledger';
 
 const run = (over: Partial<LedgerRun>): LedgerRun => ({
   id: 1,
@@ -51,12 +50,6 @@ describe('research ledger', () => {
     expect(paramWords({ y: 'btc', hacLags: 3, reproducibilityKey: 'x' }, (id) => (id === 'btc' ? 'Bitcoin' : id))).toBe('outcome Bitcoin · lags 3');
   });
 
-  it('confirms a re-run only when every statistic and the verdict match', () => {
-    const a = { verdict: 'significant', stats: [{ name: 'b', value: 1.2, p: 0.01 }] } as unknown as StudyResult;
-    expect(compareResults(a, a)).toEqual({ status: 'match', compared: 1 });
-    const b = { verdict: 'significant', stats: [{ name: 'b', value: 1.3, p: 0.01 }] } as unknown as StudyResult;
-    expect(compareResults(a, b).status).toBe('differ');
-  });
 });
 
 describe('parameter words for the lab spec', () => {
