@@ -35,7 +35,8 @@ export function useSnapshotMode() {
   return mode.kind === 'offline' || health?.dataMode === 'snapshot';
 }
 
-export function SnapshotStamp() {
+export function SnapshotStamp({ recordedAt }: { recordedAt?: string }) {
   const snapshotAt = useSnapshotAt();
-  return snapshotAt ? <time dateTime={snapshotAt}>{formatSnapshot(snapshotAt)}</time> : null;
+  const at = recordedAt ?? snapshotAt;
+  return at ? <time dateTime={at}>{formatSnapshot(at)}</time> : null;
 }

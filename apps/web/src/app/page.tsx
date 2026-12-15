@@ -1,148 +1,85 @@
-import Link from 'next/link';
-import { Logo } from '@/components/Logo';
-import { LandingExampleCard } from '@/components/LandingExampleCard';
 import type { ReactNode } from 'react';
-import { LandingDataUsed } from '@/components/LandingDataUsed';
+import Link from 'next/link';
 import { ChartAttribution, DataAttribution } from '@/components/DataAttribution';
+import { LandingExampleCard } from '@/components/LandingExampleCard';
+import { Logo } from '@/components/Logo';
 import { SnapshotStamp } from '@/components/SnapshotStamp';
-
+import { landingSnapshotAt } from '@/lib/landingExample';
 
 export const metadata = {
-  title: 'Lattice · research workstation for crypto, tokenized stocks and Solana pools',
-  description:
-    'A research workstation for Bitcoin, tokenized stocks and Solana pools: CoinGecko and FRED data, cleaned and aligned, tested with stated intervals and checks.',
+  title: 'Lattice · Verify market claims',
+  description: 'Lattice cleans crypto, tokenized-stock, Solana and macro data, tests each claim, and records every test.',
 };
 
 export default function Landing() {
   return (
     <div className="lp">
       <header className="lp-nav">
-        <Logo />
-        <nav aria-label="Product">
-          <Link href="/app">Workstation</Link>
-          <Link href="/app/regime-map">Regime map</Link>
-          <Link href="/lab">Hypothesis lab</Link>
-        </nav>
-        <Link href="/app" className="wb-run lp-cta-sm">
-          Open the workstation
-        </Link>
+        <div className="lp-wrap lp-nav-inner">
+          <Logo />
+          <nav aria-label="Product">
+            <Link prefetch={false} href="/app">Workstation</Link>
+            <Link prefetch={false} href="/app/regime-map">Regime map</Link>
+            <Link prefetch={false} href="/lab">Hypothesis lab</Link>
+          </nav>
+        </div>
       </header>
 
       <main>
-        <section className="lp-hero">
-          <div className="lp-pitch">
-            <p className="lp-kicker">Research workstation for crypto, tokenized stocks and Solana</p>
-            <h1>Test claims about crypto, tokenized stocks and Solana pools on cleaned data.</h1>
-            <p className="lp-lead">
-              Prices, yields and on-chain pool data, aligned across trading calendars. Every estimate comes with its interval, the checks it passed
-              or failed, and the source of each number.
-            </p>
-            <div className="lp-actions">
-              <Link href="/app" className="wb-run lp-cta">
-                Open the workstation
-              </Link>
-              <Link href="/lab" className="wb-ctl lp-cta-2">
-                  Build a test in the Lab
-              </Link>
+        <section className="lp-hero" aria-labelledby="lp-title">
+          <svg className="lp-lattice" aria-hidden="true">
+            <defs>
+              <pattern id="lp-lattice-cell" width="96" height="96" patternUnits="userSpaceOnUse">
+                <path d="M0 0H96M0 48H96M0 96H96M0 0V96M48 0V96M96 0V96M0 48 48 0M48 96 96 48" />
+                <circle cx="48" cy="48" r="2.5" />
+                <circle cx="0" cy="48" r="2.5" />
+                <circle cx="48" cy="0" r="2.5" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#lp-lattice-cell)" />
+          </svg>
+          <div className="lp-wrap lp-hero-inner">
+            <div className="lp-pitch">
+              <h1 id="lp-title">Verify market claims before you act on them.</h1>
+              <p className="lp-lead">{metadata.description}</p>
+              <div className="lp-actions">
+                <Link prefetch={false} href="/app/weekend" className="wb-run lp-cta">Open the workstation</Link>
+                <a href="#how-it-works" className="wb-ctl lp-cta">How it works</a>
+              </div>
             </div>
-            <p className="lp-credit">Data by CoinGecko API</p>
-          </div>
-
-          <LandingExampleCard />
-        </section>
-
-        <section className="lp-features" aria-label="What Lattice does">
-          <Feature
-            title="Cleaning, listed"
-            icon={
-              <path d="M4 6h16M7 12h10M10 18h4" />
-            }
-          >
-            Weekend and holiday sessions aligned across 24/7 crypto and market-hours stocks, stale quotes filled, extreme prints capped, rates
-            differenced. Every step is counted and listed in a cleaning log next to the number it changed.
-          </Feature>
-          <Feature
-            title="Estimates with their uncertainty"
-            icon={
-              <>
-                <path d="M4 18c3-8 5-12 8-12s5 4 8 12" />
-                <path d="M12 6v12" />
-              </>
-            }
-          >
-            Intervals on every estimate, errors robust to autocorrelation, corrections for running many tests, placebo and walk-forward checks.
-            A result that does not hold up says so, and the method, assumptions and Python behind it are one click away.
-          </Feature>
-        </section>
-
-        <LandingDataUsed />
-
-        <section className="lp-sec" aria-labelledby="lp-sol">
-          <div className="lp-sec-head">
-            <h2 id="lp-sol">On Solana</h2>
-          </div>
-          <div className="lp-sol">
-            <article>
-              <h3>Wallet sign-in</h3>
-              <p>
-                Connect a Solana wallet from the header, then sign in by signing a message with a one-time nonce that the API checks. Nothing is
-                sent on chain and nothing is paid; the wallet address is the identity.
-              </p>
-            </article>
-            <article>
-              <h3>Blinks for a tested result</h3>
-              <p>
-                Run a test in the Lab to share its result as a Blink. Blink clients show the verdict and an Open in Lattice button.
-              </p>
-            </article>
-            <article>
-              <h3>On-chain pool costs</h3>
-              <p>
-                Trade cost comes from a Solana pool&rsquo;s recorded trades: the pool fee plus price impact at the trade size. The{' '}
-                <Link href="/backtest">backtest</Link> charges it on every trade; pool depth and exit liquidity are measured on the{' '}
-                <Link href="/app/onchain">On-chain</Link> workspace.
-              </p>
-            </article>
-          </div>
-          <div className="lp-links">
-            <Link href="/app" className="wb-run lp-cta">
-              Open the workstation
-            </Link>
-            <Link href="/ledger" className="wb-ctl lp-cta-2">
-              Research ledger
-            </Link>
-            <Link href="/sources" className="wb-ctl lp-cta-2">
-              Sources
-            </Link>
+            <LandingExampleCard />
           </div>
         </section>
 
-        <section className="lp-strip" aria-label="Where to start">
-          <Link href="/app/weekend">
-            <b>Weekend gap</b>
-            <span>A tokenized stock&rsquo;s Monday gap on its weekend move</span>
-          </Link>
-          <Link href="/app">
-            <b>Macro liquidity</b>
-            <span>A crypto outcome on real yields, bank reserves and the dollar</span>
-          </Link>
-          <Link href="/app/regime-map">
-            <b>Regime map</b>
-            <span>Every asset by its link to BTC and to real yields</span>
-          </Link>
-          <Link href="/app/onchain">
-            <b>On-chain Solana</b>
-            <span>New pools, depth and exit liquidity</span>
-          </Link>
+        <section id="how-it-works" className="lp-section lp-wrap" aria-labelledby="lp-how-title">
+          <h2 id="lp-how-title">How it works</h2>
+          <div className="lp-features">
+            <Feature title="Clean" icon={<path d="M4 5h16M7 10h10m-8 5h6m-3 0v4" />}>
+              Aligns 24/7 crypto with market sessions and macro releases.
+            </Feature>
+            <Feature title="Test" icon={<><path d="M4 12h4l3-6 3 12 3-6h3" /><circle cx="4" cy="12" r="1.5" /><circle cx="20" cy="12" r="1.5" /></>}>
+              Out-of-sample, placebo, break and influence checks on every claim.
+            </Feature>
+            <Feature title="Record" icon={<><rect x="5" y="4" width="14" height="16" rx="2" /><path d="M9 9h6m-6 4h6m-6 3h3" /></>}>
+              Every test is logged and corrected for how many you ran.
+            </Feature>
+          </div>
+        </section>
+
+        <section className="lp-sources lp-wrap" aria-labelledby="lp-source-title">
+          <h2 id="lp-source-title">Data from</h2>
+          <p>CoinGecko API · Solana · FRED · New York Fed · US Treasury</p>
         </section>
       </main>
 
       <footer className="lp-foot">
-        <DataAttribution />
-        <ChartAttribution />
-        <SnapshotStamp />
-        <span>Wallet sign-in on Solana</span>
-        <Link href="/app">Open the workstation →</Link>
+        <div className="lp-wrap lp-foot-inner" id="lp-attribution">
+          <DataAttribution />
+          <span aria-hidden="true">·</span>
+          <ChartAttribution />
+          <span aria-hidden="true">·</span>
+          <SnapshotStamp recordedAt={landingSnapshotAt} />
+        </div>
       </footer>
     </div>
   );
@@ -151,7 +88,7 @@ export default function Landing() {
 function Feature({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
   return (
     <article className="lp-feature">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {icon}
       </svg>
       <h3>{title}</h3>
@@ -159,5 +96,3 @@ function Feature({ title, icon, children }: { title: string; icon: ReactNode; ch
     </article>
   );
 }
-
-/** Actual Monday gaps against the model's fit and its 95% prediction interval, as returned. */
