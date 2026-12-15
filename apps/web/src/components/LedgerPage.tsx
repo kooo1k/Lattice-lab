@@ -8,7 +8,7 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, describeError, type LedgerResponse, type LedgerRun } from '@/lib/api';
 import { fmtP, labelWords } from '@/lib/format';
 import { studyDisplayName } from '@/lib/studyNames';
-import { ALPHA, DERIVED_NAMES, fmtQ, pipeline, plainHypothesis, type Stage } from '@/lib/ledger';
+import { ALPHA, DERIVED_NAMES, fmtQ, pipeline, plainHypothesis, questionOf, type Stage } from '@/lib/ledger';
 import { ParamSummary } from './ParamSummary';
 import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
@@ -70,6 +70,18 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
     [data],
   );
   const rows = useMemo(() => (data?.runs ?? []).filter((r) => show === 'all' || (show === 'survive' ? survives(r) : fails(r))), [data, show]);
+  const runTexts = new Map(data?.runs.map((run) => {
+    const question = questionOf(run);
+    const title = typeof run.params.label === 'string' ? plainHypothesis(run.params.label) : null;
+    const subject = question ? [...new Set([question.outcome, question.driver].filter(Boolean))].map(nameOf).join(' · ') : '';
+    return [run.id, {
+      latest: plainHypothesis(run.hypothesis),
+      original: plainHypothesis(run.originalHypothesis),
+      fallback: subject || title,
+    }] as const;
+  }));
+  const showHypotheses = [...runTexts.values()].some(({ latest, original, fallback }) => latest || original || fallback);
+  const columnCount = showHypotheses ? 9 : 8;
   const wsName = list.find((w) => w.id === ws)?.name ?? ws;
 
   return (
@@ -106,7 +118,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
               <table className="table-v4">
                 <colgroup>
                   <col style={{ width: '12%' }} />
-                  <col style={{ width: '17%' }} />
+                  {showHypotheses && <col style={{ width: '17%' }} />}
                   <col style={{ width: '13%' }} />
                   <col style={{ width: '9%' }} />
                   <col style={{ width: '6%' }} />
@@ -118,7 +130,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                 <thead>
                   <tr>
                     <th>Study</th>
-                    <th>Hypothesis</th>
+                    {showHypotheses && <th>Hypothesis</th>}
                     <th>Parameters</th>
                     <th>Time</th>
                     <th className="n">
@@ -127,7 +139,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                     <th className="n">
                       <Term k="q">Workspace q</Term>
                       <InfoTip label="What workspace q means">
-                        q is each test&rsquo;s raw p corrected for the false discovery rate across all {data.correctionTestCount} tests run in {wsName}. A test survives
+                        q is each test&rsquo;s raw p corrected for the false discovery rate. {data.correctionTestCount} tests in the correction family for {wsName}. A test survives
                         correction when q is below {ALPHA}. Running the same test again counts once.
                       </InfoTip>
                     </th>
@@ -141,7 +153,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                 <tbody>
                   {rows.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="dim">
+                      <td colSpan={columnCount} className="dim">
                         No test in {wsName} matches this filter.
                       </td>
                     </tr>
@@ -156,9 +168,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                             <b>{studyName(r.studyId)}</b>
                             {r.statistic && <div className="dim small ledger-statistic" title={r.statistic}>{r.statistic}</div>}
                           </td>
-                          <td className="ledger-hyp">
-                            <HypothesisCell latest={plainHypothesis(r.hypothesis)} original={plainHypothesis(r.originalHypothesis)} />
-                          </td>
+                          {showHypotheses && <td className="ledger-hyp"><HypothesisCell text={runTexts.get(r.id)} /></td>}
                           <td className="ledger-params">
                             <ParamSummary studyId={r.studyId} params={r.params} nameOf={nameOf} limit={0} />
                           </td>
@@ -177,7 +187,7 @@ export function LedgerPage({ rowExtra }: { rowExtra?: (run: LedgerRun) => ReactN
                         </tr>
                         {isOpen && (
                           <tr className="ledger-detail">
-                            <td colSpan={9}>
+                            <td colSpan={columnCount}>
                               <div className="ledger-settings">
                                 <span className="ledger-settings-k">Settings</span>
                                 <ParamSummary studyId={r.studyId} params={r.params} nameOf={nameOf} limit={Infinity} />
@@ -212,16 +222,18 @@ const HIDDEN_WORKSPACES = new Set(['qa', 'landing', 'loadtest']);
 
 type Filter = 'all' | 'survive' | 'fail';
 const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'survive', label: 'Survive correction' },
-  { id: 'fail', label: "Don't survive" },
+  { id: 'all', label: 'Listed tests' },
+  { id: 'survive', label: 'Tests that survive correction' },
+  { id: 'fail', label: 'Tests that do not survive correction' },
 ];
 const survives = (r: LedgerRun) => r.workspaceQ != null && r.workspaceQ < ALPHA;
 const fails = (r: LedgerRun) => r.workspaceQ != null && r.workspaceQ >= ALPHA;
 
 /** The hypothesis the run was submitted with: the latest, and the first one when it was different. */
-function HypothesisCell({ latest, original }: { latest: string | null; original: string | null }) {
-  if (!latest && !original) return <span className="dim">—</span>;
+function HypothesisCell({ text }: { text?: { latest: string | null; original: string | null; fallback: string | null } }) {
+  if (!text) return null;
+  const { latest, original, fallback } = text;
+  if (!latest && !original) return fallback ? <span>{fallback}</span> : null;
   const changed = !!original && !!latest && original !== latest;
   return (
     <>
