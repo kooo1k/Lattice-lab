@@ -581,7 +581,10 @@ def sources():
         if adapter.source not in {"nyfed", "treasury"}:
             continue
         source_health = adapter.health().model_dump(by_alias=True, mode="json", exclude={"captured_at"})
-        if source_health["status"] == "live" and (provider.fixture_mode or provider.snapshot_at):
+        if captured is not None and adapter.source in recorded:
+            source_health.update(status="snapshot", capturedAt=captured.isoformat(),
+                                 lastSuccess=captured.isoformat(), freshnessSeconds=age)
+        elif source_health["status"] == "live" and (provider.fixture_mode or provider.snapshot_at):
             source_health["status"] = "degraded"
         rows.append(source_health)
     return rows

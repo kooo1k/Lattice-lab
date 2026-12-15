@@ -51,7 +51,9 @@ Data by CoinGecko API. The endpoint paths below are the ones used by the CoinGec
 
 The hosted snapshot was captured from live APIs on 14 Dec 2026 at 10:49 UTC. Snapshot mode replays that archive for market studies and reports the capture time. Wallet holdings and wallet studies use live CoinGecko data when a key is configured.
 
-FRED provides the US 10-year real yield (`DFII10`), 10- and 2-year Treasury yields (`DGS10`, `DGS2`), broad dollar index (`DTWEXBGS`), PCE price index (`PCEPI`), payrolls (`PAYEMS`), bank reserves (`WRESBAL`), and release dates. The adapters use availability timestamps to align observations. The archive audit also found saved NY Fed funding and Treasury operating cash responses.
+FRED provides the US 10-year real yield (`DFII10`), 10- and 2-year Treasury yields (`DGS10`, `DGS2`), broad dollar index (`DTWEXBGS`), PCE price index (`PCEPI`), payrolls (`PAYEMS`), bank reserves (`WRESBAL`), and release dates. The adapters use availability timestamps to align observations.
+
+In snapshot mode, `GET /series` replays NY Fed responses for the Secured Overnight Financing Rate (`sofr`), overnight reverse repo usage (`reverse_repo`), and standing repo usage (`standing_repo`). It replays Treasury Fiscal Data responses for the Treasury General Account closing balance (`treasury_cash`). Sources shows the capture time for both providers.
 
 The Weekend gap study uses the 10:00 ET tokenized hourly bar as its Monday open proxy. It compares forecasts with carrying forward the pre-open price.
 

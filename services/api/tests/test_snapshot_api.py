@@ -39,6 +39,11 @@ def test_demo_snapshot_replays_public_market_data_without_network(tmp_path, monk
     assert counts["fred", "/fred/series/observations"] > 0
     assert counts["solana", "solana:getAccountInfo"] > 0
     assert counts["coingecko", "/onchain/wallets/{address}/pnl"] == 0
+    health = {row["source"]: row for row in client.get("/sources").json()}
+    for source in ("nyfed", "treasury"):
+        assert health[source]["status"] == "snapshot"
+        assert health[source]["capturedAt"] == captured
+    assert client.get("/sources/calls").json() == []
     with gzip.open(path, "rt", encoding="utf-8") as saved:
         archive = json.load(saved)
     assert sum(counts.values()) == sum(archive["recordedCallCounts"].values())
@@ -65,7 +70,9 @@ def test_demo_snapshot_replays_public_market_data_without_network(tmp_path, monk
     macro = client.get("/series", params={"ids": "sofr,reverse_repo,standing_repo,treasury_cash",
                                          "field": "level", "freq": "1d"})
     assert macro.status_code == 200, macro.text
-    assert {row["provenance"]["source"] for row in macro.json()} == {"nyfed", "treasury"}
+    assert {row["instrumentId"]: row["provenance"]["source"] for row in macro.json()} == {
+        "sofr": "nyfed", "reverse_repo": "nyfed", "standing_repo": "nyfed", "treasury_cash": "treasury",
+    }
     assert all(len(row["points"]) > 400 and not row["provenance"]["sample"] for row in macro.json())
     capture_only_holdings = get_provider().coingecko_adapter().fetch_portfolio(RECORDED_FIXTURE_WALLET)
     assert capture_only_holdings.holdings

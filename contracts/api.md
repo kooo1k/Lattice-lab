@@ -196,3 +196,8 @@ In `GET /sources`, CoinGecko, FRED and Solana RPC use `status: "snapshot"` and
 `capturedAt` when their responses are recorded. If an archive contains no
 responses for one of these sources, its status is `not_in_snapshot` and
 `capturedAt` is null. The existing live response remains supported.
+
+When the snapshot contains NY Fed or Treasury Fiscal Data responses, the
+corresponding source also reports `status: "snapshot"` and `capturedAt`.
+`GET /series` replays NY Fed observations for `sofr`, `reverse_repo`, and
+`standing_repo`, and Treasury observations for `treasury_cash`.
