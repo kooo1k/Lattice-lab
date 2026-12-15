@@ -48,7 +48,7 @@ from app.security import (
 )
 from app.source_calls import source_feed
 from app.source_catalogue import catalogue_rows
-from app.studies import catalogue_definitions, get_study_evaluator
+from app.studies import StudyEvaluator, catalogue_definitions, get_study_evaluator
 
 FIX = Path(__file__).resolve().parents[3] / "contracts" / "fixtures"
 _SNAPSHOT_PENDING: dict[tuple[asyncio.AbstractEventLoop, str], asyncio.Task[StudyResult]] = {}
@@ -254,14 +254,15 @@ def fixture(name: str):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _evaluate_study_item(body: dict[str, Any]) -> StudyResult:
+def _evaluate_study_item(body: dict[str, Any], *, evaluator: StudyEvaluator | None = None) -> StudyResult:
     if not isinstance(body, dict):
         raise ApiError(400, "invalid_params", "Request body must be a JSON object")
     study_id = str(body.get("studyId", "")).strip()
     if not study_id:
         raise ApiError(400, "invalid_params", "Field 'studyId' is required")
 
-    evaluator = get_study_evaluator()
+    if evaluator is None:
+        evaluator = get_study_evaluator()
     if study_id in evaluator.registered_ids():
         provider = get_provider()
         with source_feed("workstation", study_id):

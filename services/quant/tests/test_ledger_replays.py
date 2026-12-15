@@ -1,8 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 
+from fastapi.testclient import TestClient
 from lattice_contracts.models import LensPayload, MethodInfo, Range, Stat, StudyResult
 
 from app import ledger
+from app.main import app
 
 
 def test_identical_requests_share_one_entry_and_keep_each_archived_key(tmp_path, monkeypatch):
@@ -33,8 +35,19 @@ def test_identical_requests_share_one_entry_and_keep_each_archived_key(tmp_path,
     assert row["originalHypothesis"] == "Original claim &lt; 0"
     assert row["hypothesis"] == "Revised claim &gt; 0"
 
-    recorded = ledger.rerun(ledger.RerunRequest(reproducibilityKey=key))
-    assert recorded == original.model_dump(mode="json", by_alias=True)
+    def evaluate(request, *, evaluator):
+        assert request == {"studyId": "weekend_gap", "params": {"asset": "nvdax"},
+                           "range": {"from": "2026-01-01", "to": "2026-12-11"}}
+        return original.model_copy(deep=True)
+
+    monkeypatch.setattr("app.main._evaluate_study_item", evaluate)
+    replay = TestClient(app).post("/studies/rerun", json={"reproducibilityKey": key})
+    assert replay.status_code == 200, replay.text
+    comparison = replay.json()["rerunComparison"]
+    assert comparison["dataHashMatches"] and not comparison["codeVersionMatches"]
+    assert comparison["savedCodeVersion"] == "first" and comparison["recomputedCodeVersion"] == "second"
+    assert all(item["matches"] for item in comparison["outputs"])
+    assert ledger._archived_run(key)[0] == original
     run("different-input")
     entries = ledger.list_runs("test", limit=100, before=None)
     assert entries["testCount"] == 2 and len(entries["runs"]) == 2

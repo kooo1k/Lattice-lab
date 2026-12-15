@@ -52,6 +52,10 @@ def test_runs_weekend_battery_and_publishes_the_tested_claim(client):
     assert result.tests[0].stats[0].value == pytest.approx(study.json()["stats"][0]["value"] - 1)
     assert all(test.stats[0].q is not None for test in result.tests[:4])
     assert result.blink_url and result.id in result.blink_url
+    test_key = result.tests[0].params["reproducibilityKey"]
+    replay = client.post("/studies/rerun", json={"reproducibilityKey": test_key})
+    assert replay.status_code == 200, replay.text
+    assert all(item["matches"] for item in replay.json()["rerunComparison"]["outputs"])
     result_path = f"/hypothesis/{result.id}"
     assert HypothesisResult.model_validate(client.get(result_path).json()) == result
     action = client.get(f"/actions{result_path}")

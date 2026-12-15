@@ -47,7 +47,7 @@ def test_ledger_logs_repeat_requests_but_corrects_distinct_primary_tests(monkeyp
     path = Path(__file__).resolve().parents[3] / "contracts/fixtures/study_weekend_gap.json"
     sample = StudyResult.model_validate_json(path.read_bytes())
 
-    def evaluate(body):
+    def evaluate(body, *, evaluator=None):
         result = sample.model_copy(deep=True)
         result.params["dataHash"] = ledger.digest("fixed input")
         result.stats = result.stats[:1]
@@ -61,7 +61,11 @@ def test_ledger_logs_repeat_requests_but_corrects_distinct_primary_tests(monkeyp
     preview = client.post("/studies/run", json={**items[0], "record": False, "workspaceId": "research"})
     assert preview.status_code == 200 and "workspaceQ" not in preview.json()["params"]
     key = preview.json()["params"]["reproducibilityKey"]
-    assert client.post("/studies/rerun", json={"reproducibilityKey": key}).json() == preview.json()
+    replay = client.post("/studies/rerun", json={"reproducibilityKey": key}).json()
+    comparison = replay.pop("rerunComparison")
+    assert comparison["dataHashMatches"] and comparison["codeVersionMatches"]
+    assert all(item["matches"] for item in comparison["outputs"])
+    assert replay == preview.json()
     assert client.get(f"/studies/code/{key}").status_code == 200
     assert client.get("/ledger", params={"workspaceId": "research"}).json()["testCount"] == 0
     response = client.post("/studies/run-batch", json={"workspaceId": "research", "items": [
@@ -90,22 +94,23 @@ def test_ledger_logs_repeat_requests_but_corrects_distinct_primary_tests(monkeyp
     assert client.get("/ledger", params={"workspaceId": "other"}).json()["testCount"] == 1
 
 
-def test_rerun_returns_the_archived_numbers_even_after_the_input_changes(monkeypatch):
+def test_rerun_reports_changed_inputs_version_and_outputs_without_a_new_ledger_test(monkeypatch):
     path = Path(__file__).resolve().parents[3] / "contracts/fixtures/study_weekend_gap.json"
     sample = StudyResult.model_validate_json(path.read_bytes())
     value = 1.0
 
-    def evaluate(body):
+    def evaluate(body, *, evaluator=None):
         result = sample.model_copy(deep=True)
         ctx = ModelContext({"observed": pd.Series([value], index=pd.DatetimeIndex(["2026-10-05"], tz="UTC"))},
                            body["params"], result.range.from_, result.range.to)
         result.params["dataHash"] = ledger.input_hash(ctx)
         result.stats[0].value = value
+        result.payload.data["comparisonExample"] = value
         return result
 
     monkeypatch.setattr("app.main._evaluate_study_item", evaluate)
     client = TestClient(app)
-    request = {"studyId": "weekend_gap", "params": {"asset": "nvdax"}, "record": True}
+    request = {"studyId": "weekend_gap", "params": {"asset": "nvdax"}, "record": True, "workspaceId": "weekend"}
     original = client.post("/studies/run", json=request).json()
     key = original["params"]["reproducibilityKey"]
     assert client.post("/studies/run", json=request).json()["params"]["reproducibilityKey"] == key
@@ -115,11 +120,23 @@ def test_rerun_returns_the_archived_numbers_even_after_the_input_changes(monkeyp
     assert changed["params"]["reproducibilityKey"] != key
     assert changed["stats"][0]["value"] != original["stats"][0]["value"]
 
-    def refuse_upstream():
-        pytest.fail("Replay must not evaluate or fetch data")
-
-    monkeypatch.setattr("app.main.get_provider", refuse_upstream)
+    count_before = client.get("/ledger?workspaceId=weekend").json()["correctionTestCount"]
+    monkeypatch.setattr(ledger, "code_version", lambda: "new-version")
     replay = client.post("/studies/rerun", json={"reproducibilityKey": key})
-    assert replay.status_code == 200 and replay.json() == original
+    assert replay.status_code == 200
+    actual = replay.json()
+    assert actual["stats"][0]["value"] == 2.0
+    comparison = actual["rerunComparison"]
+    assert not comparison["dataHashMatches"] and not comparison["codeVersionMatches"]
+    assert comparison["savedDataHash"] == original["params"]["dataHash"]
+    assert comparison["recomputedDataHash"] == changed["params"]["dataHash"]
+    assert comparison["savedCodeVersion"] == original["params"]["codeVersion"]
+    assert comparison["recomputedCodeVersion"] == "new-version"
+    assert {item["output"] for item in comparison["outputs"] if not item["matches"]} == {
+        f"stats.{actual['stats'][0]['name']}", "payload.data.comparisonExample",
+    }
     assert client.post("/studies/rerun", json={"reproducibilityKey": "0" * 64}).status_code == 404
-    assert key in {row["reproducibilityKey"] for row in client.get("/ledger").json()["runs"]}
+    listing = client.get("/ledger?workspaceId=weekend").json()
+    assert listing["correctionTestCount"] == count_before
+    assert len(listing["runs"]) == 2
+    assert next(row for row in listing["runs"] if row["reproducibilityKey"] == key)["rerunCount"] == 2

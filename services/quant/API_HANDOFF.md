@@ -429,3 +429,9 @@ released values in the source responses. The Treasury endpoint does not supply h
 
 `params.regressorRobustness` is JSON with `qByTerm` (BH across all non-intercept terms), `sofr` (aligned change-day counts and fits with only change days, without change days, and without the largest changes), and `evidenceNotes` (terms whose five largest deviations from the median account for at least half of the squared deviations). A subset reports its count and any constant terms that were excluded. It returns a reason if there are too few independent observations. A published SOFR change enters at the first eligible outcome cutoff.
 
+## Study reruns and Blink destinations
+
+`POST /studies/rerun` takes `reproducibilityKey` and returns the recomputed `StudyResult` plus `rerunComparison`. Read `dataHashMatches`, `codeVersionMatches`, `savedDataHash`, `recomputedDataHash`, `savedCodeVersion`, `recomputedCodeVersion`, and `outputs` (each `{output, matches}`). The rerun uses the saved study, parameters and sample range and compares each statistic and payload field at stored precision. An existing ledger test gets one more rerun count. A shared preview retains its spec in the database.
+
+For a saved study Blink, the metadata's external link and the Action POST destination use `${LATTICE_WEB_ORIGIN}/study-results/<id>`. The default web origin is `https://latticelab.vercel.app`. The API's shared-study HTML also links to the frontend's `/rerun?key=<key>` when the result has a reproducibility key.
+

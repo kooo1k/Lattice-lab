@@ -117,6 +117,9 @@ def test_recorded_nvdax_verdict_break_evidence_and_replay(tmp_path, monkeypatch)
     assert before["runs"][0]["rerunCount"] == 0
     for _ in range(2):
         replay = post("/studies/rerun", {"reproducibilityKey": key})
+        comparison = replay.pop("rerunComparison")
+        assert comparison["dataHashMatches"] and comparison["codeVersionMatches"]
+        assert all(item["matches"] for item in comparison["outputs"])
         assert replay == original
     after = client.get("/ledger?workspaceId=weekend-verdict").json()
     before["runs"][0]["rerunCount"] = 2

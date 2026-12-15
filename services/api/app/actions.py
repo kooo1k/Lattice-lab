@@ -5,9 +5,10 @@ from html import escape
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 from typing import Literal
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
@@ -20,6 +21,7 @@ from app.provider import ApiError
 router = APIRouter()
 API_ROOT = Path(__file__).resolve().parents[1]
 RESULT_DB = API_ROOT.parents[1] / "data" / "shared-results.sqlite3"
+DEFAULT_WEB_ORIGIN = "https://latticelab.vercel.app"
 ACTION_HEADERS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -94,6 +96,20 @@ def blink_url(request: Request, result_id: str, *, kind: Literal["hypothesis", "
     return f"https://dial.to/?action={quote(f'solana-action:{target}', safe='')}"
 
 
+def _web_origin() -> str:
+    origin = os.getenv("LATTICE_WEB_ORIGIN", DEFAULT_WEB_ORIGIN).strip().rstrip("/")
+    parsed = urlsplit(origin)
+    if parsed.scheme in {"http", "https"} and parsed.hostname and not (
+        parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment
+    ):
+        return origin
+    return DEFAULT_WEB_ORIGIN
+
+
+def _study_result_url(result_id: str) -> str:
+    return f"{_web_origin()}/study-results/{quote(result_id, safe='')}"
+
+
 def _summary(verdict: str | None, key: Stat | None, sources: list[Provenance]) -> str:
     evidence = f"{key.name}: {key.value:.4g}." if key is not None else "No computed headline number."
     prefix = "Sample data. " if any(p.sample for p in sources) else ""
@@ -145,11 +161,16 @@ def action_icon():
 
 @router.post("/studies/share", status_code=201)
 def share_study(result: StudyResult, request: Request):
+    from app.ledger import preserve_shared_preview
+
     try:
         body = json.dumps(result.model_dump(mode="json", by_alias=True), sort_keys=True, allow_nan=False)
     except ValueError as exc:
         raise ApiError(400, "invalid_params", "Study results to share must have finite numbers") from exc
     result_id = "study_" + hashlib.sha256(body.encode()).hexdigest()[:32]
+    key = result.params.get("reproducibilityKey")
+    if isinstance(key, str) and re.fullmatch(r"[0-9a-f]{64}", key):
+        preserve_shared_preview(key)
     _save(result_id, body)
     return {"id": result_id, "blinkUrl": blink_url(request, result_id, kind="study")}
 
@@ -169,7 +190,8 @@ def action_metadata(kind: Literal["hypothesis", "study"], result_id: str, reques
         title, summary = _study_label(result), _study_summary(result)
     else:
         title, summary = result.spec.claim, _hypothesis_summary(result)
-    href = request.url_for("result_action", kind=kind, result_id=result_id).path
+    href = (_study_result_url(result_id) if kind == "study"
+            else request.url_for("result_action", kind=kind, result_id=result_id).path)
     return JSONResponse({
         "type": "action", "title": title, "description": summary,
         "icon": str(request.url_for("action_icon")), "label": "Open in Lattice",
@@ -182,9 +204,10 @@ def open_action(kind: Literal["hypothesis", "study"], result_id: str, request: R
     result = _load_study(result_id) if kind == "study" else load_result(result_id)
     if result is None:
         return _missing()
-    page = "shared_study_result" if kind == "study" else "shared_lattice_result"
+    href = (_study_result_url(result_id) if kind == "study"
+            else str(request.url_for("shared_lattice_result", result_id=result_id)))
     return JSONResponse({
-        "type": "external-link", "externalLink": str(request.url_for(page, result_id=result_id)),
+        "type": "external-link", "externalLink": href,
     }, headers=ACTION_HEADERS)
 
 
@@ -207,8 +230,12 @@ def shared_study_result(result_id: str, request: Request):
         interval = f" (CI {stat.ci[0]:.4g} to {stat.ci[1]:.4g})" if stat.ci else ""
         stats.append(f"<li>{escape(stat.name)} {stat.value:.4g}{interval}</li>")
     href = escape(request.url_for("saved_study_json", result_id=result_id).path)
+    links = f'<a href="{href}">View full study and provenance</a>'
+    key = result.params.get("reproducibilityKey")
+    if isinstance(key, str) and re.fullmatch(r"[0-9a-f]{64}", key):
+        links += f' <a href="{escape(_web_origin())}/rerun?key={key}">Re-run in Lattice</a>'
     return _result_page(_study_label(result), _study_summary(result), result.range.from_, result.range.to,
-                        f"<ul>{''.join(stats)}</ul><a href=\"{href}\">View full study and provenance</a>")
+                        f"<ul>{''.join(stats)}</ul>{links}")
 
 
 @router.get("/results/{result_id}", response_class=HTMLResponse, name="shared_lattice_result")
