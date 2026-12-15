@@ -109,7 +109,7 @@ export function RerunResult({ reproKey }: { reproKey: string | null }) {
         : (
           <>
             <section className="card" aria-label="Reproduction status" role="status">
-              <h2>{diffs.length ? 'Reproduction differed' : 'Reproduced exactly'}</h2>
+              <h2>{diffs.length ? 'Saved result differed' : 'Saved result retrieved'}</h2>
               {diffs.length ? <ul>{diffs.map((diff, i) => <li key={i}>{diff}</li>)}</ul>
                 : <p className="muted">{original ? 'The live API returned an archived result that matches the shared study.' : 'The live API returned the archived result under this key.'}</p>}
             </section>
