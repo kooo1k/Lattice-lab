@@ -17,12 +17,13 @@ import { State } from './State';
 import { ResultPlaceholder } from './ResultPlaceholder';
 import { ProvenanceLine } from './StudyResultView';
 
-type DemoKey = 'macroModel' | 'compass';
+type DemoKey = 'macroModel' | 'compass' | 'regimes';
 type Run = { result: StudyResult } | { error: string };
-const STUDIES: { key: DemoKey; title: string }[] = [
-  { key: 'macroModel', title: 'Bitcoin, real yields and bank reserves' },
+const STUDIES: { key: Exclude<DemoKey, 'regimes'>; title: string }[] = [
+  { key: 'macroModel', title: 'Macro model' },
   { key: 'compass', title: 'Cross-asset links to real yields' },
 ];
+const REGIME_STATES = ['calm', 'normal', 'stressed'] as const;
 
 export function MacroDemo() {
   const [runs, setRuns] = useState<Partial<Record<DemoKey, Run>>>({});
@@ -50,13 +51,19 @@ export function MacroDemo() {
           .then((result) => show(key, { result }))
           .catch((error: unknown) => show(key, { error: describeError(error) }));
       }
+      const model = requests.macroModel;
+      if (typeof model?.params.y === 'string') {
+        api.runStudy({ studyId: 'regime_shading', params: { y: model.params.y }, range: model.range, workspaceId: 'macro' })
+          .then((result) => show('regimes', { result }))
+          .catch((error: unknown) => show('regimes', { error: describeError(error) }));
+      }
     }).catch((error: unknown) => {
       for (const { key } of STUDIES) show(key, { error: describeError(error) });
     });
     return () => { active = false; };
   }, []);
 
-  useReportProvenance('macro-demo', useMemo(() => STUDIES.flatMap(({ key, title }) => {
+  useReportProvenance('macro-demo', useMemo(() => [...STUDIES, { key: 'regimes' as const, title: 'Volatility regimes' }].flatMap(({ key, title }) => {
     const run = runs[key];
     return run && 'result' in run ? [{ usedBy: title, provenance: run.result.provenance }] : [];
   }), [runs]));
@@ -75,7 +82,7 @@ export function MacroDemo() {
                 ? <ResultPlaceholder status={`Loading ${title.toLowerCase()}…`} charts={1} />
                 : <State kind="loading" title={`Loading ${title.toLowerCase()}…`} compact />) :
                 'error' in run ? <State kind="error" title="Study unavailable" error={run.error} compact /> :
-                <DemoResult study={key} result={run.result} instruments={instruments} />}
+                <DemoResult study={key} result={run.result} instruments={instruments} regimes={runs.regimes} />}
             </section>
           );
         })}
@@ -84,8 +91,11 @@ export function MacroDemo() {
   );
 }
 
-function DemoResult({ study, result, instruments }: { study: DemoKey; result: StudyResult; instruments: Instrument[] }) {
+function DemoResult({ study, result, instruments, regimes }: { study: DemoKey; result: StudyResult; instruments: Instrument[]; regimes?: Run }) {
   const payload = result.payload;
+  const regimeResult = regimes && 'result' in regimes ? regimes.result : null;
+  const shading = regimeResult?.payload.kind === 'overlay' ? regimeResult.payload.shading : undefined;
+  const regimeError = regimes && 'error' in regimes ? regimes.error : regimeResult?.refusal?.reason;
   if (result.refusal) return <State kind="error" title="Study unavailable" error={result.refusal.reason} compact />;
   return (
     <>
@@ -104,8 +114,15 @@ function DemoResult({ study, result, instruments }: { study: DemoKey; result: St
             </div>
           </div>
           <section className="card mw-time" aria-label="Time series">
-            <div className="mw-card-head"><h2>Over time</h2></div>
-            <Panes p={payload} u={modelUnits(result)} linked compact title={provenanceTitle(result.provenance)} />
+            <div className="mw-card-head">
+              <h2>Over time</h2>
+              {shading?.length ? (
+                <span className="regime-legend" role="group" aria-label="Volatility regimes" title={regimeResult ? provenanceTitle(regimeResult.provenance) : undefined}>
+                  {REGIME_STATES.map((state) => <span className="rm-state-name" key={state}><i className={`rt-${state}`} aria-hidden="true" /> {state}</span>)}
+                </span>
+              ) : regimeError ? <span className="dim" title={regimeError}>Volatility regimes unavailable</span> : null}
+            </div>
+            <Panes p={payload} u={modelUnits(result)} linked compact regimeStates={shading} primaryRegimeOverlay title={provenanceTitle(result.provenance)} />
           </section>
         </>
       ) : study === 'compass' && payload.kind === 'lens' ? (

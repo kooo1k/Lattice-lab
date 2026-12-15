@@ -1778,9 +1778,10 @@ b.rt-calm { color: var(--chart-1); } b.rt-stressed { color: var(--warning); } b.
 .rm-snap .cmp { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .rm-snap .cmp-main, .rm-snap .cmp-side { overflow: visible; }
 .rm-snap .cmp-intro h2 { margin: 0 0 var(--space-4); font-size: var(--type-md); line-height: var(--line-md); font-weight: 600; }
-.rm-price rect.rt-calm { fill: color-mix(in srgb, var(--chart-1) 35%, transparent); }
-.rm-price rect.rt-normal { fill: color-mix(in srgb, var(--muted) 22%, transparent); }
-.rm-price rect.rt-stressed { fill: color-mix(in srgb, var(--warning) 60%, transparent); }
+.rm-price rect.rt-calm, .mf-panes rect.rt-calm { fill: color-mix(in srgb, var(--chart-1) 35%, transparent); }
+.rm-price rect.rt-normal, .mf-panes rect.rt-normal { fill: color-mix(in srgb, var(--muted) 22%, transparent); }
+.rm-price rect.rt-stressed, .mf-panes rect.rt-stressed { fill: color-mix(in srgb, var(--warning) 60%, transparent); }
+.regime-legend { display: inline-flex; gap: var(--space-12); }
 .rm-price rect.rm-shade { opacity: 0.45; }
 
 /* Ledger: filter and workspace switcher in one row */
