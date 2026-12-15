@@ -385,8 +385,9 @@ export const api = {
   /** Every recorded run in a workspace, newest first, with its workspace-corrected q (RL-02). */
   ledger: (workspaceId: string, limit = 500) => request<LedgerResponse>(`/ledger?workspaceId=${encodeURIComponent(scopedWorkspace(ledgerOverride() ?? workspaceId))}&limit=${limit}`),
   /** The archived result saved under a reproducibility key. */
-  rerun: (reproducibilityKey: string, workspaceId: string) =>
-    request<StudyResult>('/studies/rerun', { method: 'POST', body: JSON.stringify(inLedger({ reproducibilityKey, workspaceId })) }),
+  rerun: (reproducibilityKey: string, workspaceId?: string) =>
+    request<StudyResult>('/studies/rerun', { method: 'POST', body: JSON.stringify(workspaceId !== undefined ? inLedger({ reproducibilityKey, workspaceId }) : { reproducibilityKey }) }),
+  savedStudy: (id: string) => request<StudyResult>(`/studies/shared/${encodeURIComponent(id)}`),
 };
 
 export interface CatalogueEndpoint {

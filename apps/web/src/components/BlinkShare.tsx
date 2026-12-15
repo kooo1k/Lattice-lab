@@ -3,17 +3,19 @@
 // "Share as Blink" (PF-11). A Blink shares a saved, tested hypothesis result through the API's Solana Action.
 // The preview renders the action's own GET response.
 import type { StudyResult } from '@contracts';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { api, describeError } from '@/lib/api';
 import { plainError } from '@/lib/provenance';
 import { NEEDS_ENGINE } from '@/lib/engineMode';
 import { useEngineOffline } from './EngineBoundary';
 import { actionUrlOf, httpUrl, isLocalAction, parseAction, type ActionPreview } from '@/lib/blink';
+import { savedStudyPath } from '@/lib/rerun';
 
 type Preview = { status: 'loading' } | { status: 'ok'; preview: ActionPreview } | { status: 'error'; error: string };
 
 /** The Blink link of a saved result and a preview of what it displays. */
-export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
+export function BlinkCard({ blinkUrl, savedPath }: { blinkUrl: string; savedPath?: string | null }) {
   const offline = useEngineOffline();
   const action = actionUrlOf(blinkUrl);
   const openable = httpUrl(blinkUrl);
@@ -80,9 +82,9 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
             <b>{preview.preview.title}</b>
             {preview.preview.description && <p>{preview.preview.description}</p>}
             {preview.preview.buttons.map((b) => (
-              <span key={b} className="blink-button">
-                {b}
-              </span>
+              savedPath && b === 'Open in Lattice'
+                ? <Link key={b} href={savedPath} prefetch={false} className="blink-button">{b}</Link>
+                : <span key={b} className="blink-button">{b}</span>
             ))}
           </div>
         </div>
@@ -93,7 +95,7 @@ export function BlinkCard({ blinkUrl }: { blinkUrl: string }) {
 
 type Share = { result: StudyResult } & (
   | { status: 'saving' }
-  | { status: 'ok'; blinkUrl: string }
+  | { status: 'ok'; blinkUrl: string; savedPath: string | null }
   | { status: 'error'; message: string }
 );
 
@@ -128,9 +130,9 @@ export function StudyBlinkShare({ result, quiet = false }: { result: StudyResult
     if (!result) return;
     setShare({ result, status: 'saving' });
     try {
-      const { blinkUrl } = await api.shareStudy(result);
+      const { blinkUrl, id } = await api.shareStudy(result);
       if (!actionUrlOf(blinkUrl)) throw new Error('The API returned no Solana Action link.');
-      setShare({ result, status: 'ok', blinkUrl });
+      setShare({ result, status: 'ok', blinkUrl, savedPath: savedStudyPath(id) });
     } catch (error) {
       setShare({ result, status: 'error', message: plainError(describeError(error)) });
     }
@@ -143,7 +145,7 @@ export function StudyBlinkShare({ result, quiet = false }: { result: StudyResult
       </button>
       {open && result && (
         <div className="blink-pop" role="dialog" aria-label="Share as Blink">
-          {current?.status === 'ok' ? <BlinkCard blinkUrl={current.blinkUrl} /> : (
+          {current?.status === 'ok' ? <BlinkCard blinkUrl={current.blinkUrl} savedPath={current.savedPath} /> : (
             <>
               {current?.status === 'error' && <p className="small error" role="alert">{current.message}</p>}
               <button type="button" className="btn-primary" onClick={() => void save()} disabled={current?.status === 'saving'}>
