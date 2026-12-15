@@ -1,0 +1,123 @@
+'use client';
+
+import type { Instrument, StudyResult } from '@contracts';
+import { useEffect, useMemo, useState } from 'react';
+import { api, describeError } from '@/lib/api';
+import { fmtNum } from '@/lib/format';
+import { provenanceTitle } from '@/lib/freshness';
+import { modelUnits } from '@/lib/units';
+import { cellKey, regimeMapAssets, regimeMapTable, type Edge } from '@/lib/regimeMap';
+import { AppShell } from './AppShell';
+import { CoefficientsTable, FitSummary, Panes } from './ModelFitView';
+import { useReportProvenance } from './ProvenanceProvider';
+import { State } from './State';
+import { ProvenanceLine } from './StudyResultView';
+
+type DemoKey = 'macroModel' | 'compass';
+type Run = { result: StudyResult } | { error: string };
+const STUDIES: { key: DemoKey; title: string }[] = [
+  { key: 'macroModel', title: 'Bitcoin, real yields and bank reserves' },
+  { key: 'compass', title: 'Cross-asset links to real yields' },
+];
+
+export function MacroDemo() {
+  const [runs, setRuns] = useState<Partial<Record<DemoKey, Run>>>({});
+  const [asset, setAsset] = useState('');
+  const [instruments, setInstruments] = useState<Instrument[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const show = (key: DemoKey, run: Run) => {
+      if (active) setRuns((current) => ({ ...current, [key]: run }));
+    };
+    api.instruments().then((items) => {
+      if (active) setInstruments(items);
+    }).catch(() => undefined);
+    api.demoStudies().then((requests) => {
+      if (!active) return;
+      if (typeof requests.macroModel?.params.y === 'string') setAsset(requests.macroModel.params.y);
+      for (const { key } of STUDIES) {
+        const request = requests[key];
+        if (!request) {
+          show(key, { error: 'This study is missing from the demo catalogue.' });
+          continue;
+        }
+        api.runStudy({ ...request, workspaceId: 'macro' })
+          .then((result) => show(key, { result }))
+          .catch((error: unknown) => show(key, { error: describeError(error) }));
+      }
+    }).catch((error: unknown) => {
+      for (const { key } of STUDIES) show(key, { error: describeError(error) });
+    });
+    return () => { active = false; };
+  }, []);
+
+  useReportProvenance('macro-demo', useMemo(() => STUDIES.flatMap(({ key, title }) => {
+    const run = runs[key];
+    return run && 'result' in run ? [{ usedBy: title, provenance: run.result.provenance }] : [];
+  }), [runs]));
+  const symbol = instruments.find((item) => item.id === asset)?.symbol ?? asset.toUpperCase();
+
+  return (
+    <AppShell workspace="macro">
+      <main className="page bt">
+        <h1 className="mw-h1">Macro liquidity{symbol && ` · ${symbol}`}</h1>
+        {STUDIES.map(({ key, title }) => {
+          const run = runs[key];
+          return (
+            <section key={key} className="card bt-chart" aria-label={title}>
+              <div className="mw-card-head"><h2>{title}</h2></div>
+              {!run ? <State kind="loading" title={`Loading ${title.toLowerCase()}…`} compact /> :
+                'error' in run ? <State kind="error" title="Study unavailable" error={run.error} compact /> :
+                <DemoResult study={key} result={run.result} instruments={instruments} />}
+            </section>
+          );
+        })}
+      </main>
+    </AppShell>
+  );
+}
+
+function DemoResult({ study, result, instruments }: { study: DemoKey; result: StudyResult; instruments: Instrument[] }) {
+  const payload = result.payload;
+  if (result.refusal) return <State kind="error" title="Study unavailable" error={result.refusal.reason} compact />;
+  return (
+    <>
+      {study === 'macroModel' && payload.kind === 'model' ? (
+        <>
+          <Panes p={payload} u={modelUnits(result)} linked title={provenanceTitle(result.provenance)} />
+          <CoefficientsTable result={result} />
+          <FitSummary result={result} />
+        </>
+      ) : study === 'compass' && payload.kind === 'lens' ? (
+        <Compass result={result} instruments={instruments} />
+      ) : <State kind="error" title="Unexpected study result" compact />}
+      <ProvenanceLine provenance={result.provenance} />
+    </>
+  );
+}
+
+const estimate = (edge: Edge | null | undefined) => edge
+  ? `${fmtNum(edge.value, 2)}${edge.lo != null && edge.hi != null ? ` [${fmtNum(edge.lo, 2)}, ${fmtNum(edge.hi, 2)}]` : ''}`
+  : 'Unavailable';
+
+function Compass({ result, instruments }: { result: StudyResult; instruments: Instrument[] }) {
+  const table = regimeMapTable(result);
+  const window = Number(result.params.window);
+  const rows = regimeMapAssets(result).map((id) => ({
+    id,
+    symbol: instruments.find((item) => item.id === id)?.symbol ?? id,
+    cell: table.get(cellKey(id, window, 0)),
+  }));
+  if (!rows.some(({ cell }) => cell)) return <State kind="empty" title="No results for this window" compact />;
+  return (
+    <div className="mf-table-wrap">
+      <table className="mt">
+        <thead><tr><th>Asset</th><th>Correlation to BTC</th><th>β to real yields</th></tr></thead>
+        <tbody>{rows.map(({ id, symbol, cell }) => (
+          <tr key={id}><th scope="row">{symbol}</th><td>{estimate(cell?.corr)}</td><td>{estimate(cell?.beta)}</td></tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}

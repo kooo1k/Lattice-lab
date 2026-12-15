@@ -31,7 +31,7 @@ describe('workspace switcher (BL-10)', () => {
     expect(newWorkspaceId('On-chain', list)).toBe('on-chain');
     expect(cleanName('  a   b ')).toBe('a b');
     expect(cleanName('   ')).toBeNull();
-    expect(workspaceHref('macro')).toBe('/app');
+    expect(workspaceHref('macro')).toBe('/app/macro');
     expect(workspaceHref('eth-desk')).toBe('/app/eth-desk');
   });
 

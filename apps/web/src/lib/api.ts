@@ -212,6 +212,7 @@ export interface WeekendAssets {
 export const api = {
   health: () => request<{ ok: boolean; version: string; dataMode?: 'live' | 'fixtures' | 'snapshot' | string; snapshotAt?: string | null }>('/health'),
   instruments: () => request<Instrument[]>('/instruments'),
+  demoStudies: () => request<Partial<Record<'macroModel' | 'compass', RunRequest>>>('/demo/studies'),
   studies: () => request<StudyDef[]>('/studies').then((defs) => defs.map((d) => ({ ...d, name: labelWords(d.name) }))),
   runStudy: (req: RunRequest) =>
     request<StudyResult>('/studies/run', { method: 'POST', body: JSON.stringify(inLedger({ ...req, record: req.record ?? false })) }),

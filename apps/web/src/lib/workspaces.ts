@@ -113,5 +113,5 @@ export function cleanName(name: string): string | null {
 }
 
 export function workspaceHref(id: string): string {
-  return id === 'macro' ? '/app' : `/app/${id}`;
+  return `/app/${id}`;
 }
