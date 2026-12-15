@@ -28,6 +28,17 @@ export interface FixedModel {
   from?: string;
 }
 
+interface ModelFitOptions {
+  fixed: FixedModel | null;
+  labelsReady: boolean;
+  labelsError: string | null;
+  formulaTerms?: readonly FormulaTerm[];
+  labelOf: (id: string) => string;
+  workspaceId?: string;
+  /** The user's hypothesis, sent with the run and kept in the ledger. */
+  hypothesis: () => string;
+}
+
 const NO_TERMS: readonly FormulaTerm[] = [];
 const iso = (sec: number) => new Date(sec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
@@ -36,26 +47,30 @@ export function useModelFit(
   terms: readonly string[],
   selection: SelectedRange | null,
   seq: number,
-  opts: { fixed?: FixedModel | null; /** Custom formula terms, fitted after the model's own terms. */ formulaTerms?: readonly FormulaTerm[]; labelOf?: (id: string) => string; workspaceId?: string; /** The user's hypothesis, sent with the run and kept in the ledger. */ hypothesis?: () => string } = {},
+  { fixed, labelsReady, labelsError, formulaTerms, labelOf, workspaceId, hypothesis }: ModelFitOptions,
 ) {
   const asOf = useDataAsOf();
   const offline = useEngineOffline();
   const pair = useMemo(() => (items ? currentPair({ items: [...items] }) : { y: null, x: null }), [items]);
   const est = useMemo(() => (items ? estimationOf(items) : { window: null, lags: null }), [items]);
   const regressors = useMemo(() => [pair.x, ...terms].filter((v, i, a): v is string => !!v && v !== pair.y && a.indexOf(v) === i), [pair, terms]);
-  const fixed = opts.fixed ?? null;
-  const labelOf = opts.labelOf;
-  const custom = opts.formulaTerms ?? NO_TERMS;
-  const labels = regressors.map((id) => labelOf?.(id) ?? id).join('|');
+  const custom = formulaTerms ?? NO_TERMS;
+  const driverTerms = !fixed && labelsReady ? regressors.map((id) => ({ id, label: labelOf(id) })) : [];
   const recordedSeq = useRef(0);
-  const key = JSON.stringify([items != null, fixed, pair.y, regressors, labels, custom, est, selection?.from, selection?.to, asOf, offline, seq]);
+  const key = JSON.stringify([items != null, labelsReady, labelsError, fixed, pair.y, regressors, driverTerms, custom, est, selection?.from, selection?.to, asOf, offline, seq]);
   const [run, setRun] = useState<ModelRun>({ status: 'idle' });
   const [request, setRequest] = useState<RunRequest | null>(null);
 
   useEffect(() => {
-    if (!items || (!fixed && (!pair.y || (!regressors.length && !custom.length)))) {
+    if (!items || (labelsReady && !fixed && (!pair.y || (!driverTerms.length && !custom.length)))) {
       setRun({ status: 'idle' });
       setRequest(null);
+      return;
+    }
+    // A provisional label would change the study's recorded request key and its coefficient labels.
+    if (!labelsReady) {
+      setRequest(null);
+      setRun(labelsError ? { status: 'error', error: labelsError } : { status: 'loading' });
       return;
     }
     let alive = true;
@@ -71,7 +86,7 @@ export function useModelFit(
       ? modelRequest(fixed.y, [...fixed.terms, ...customSpecs], { window: fixed.window, lags: fixed.lags, range })
       : modelRequest(
           pair.y!,
-          [...regressors.map((id) => ({ id, label: labelOf?.(id) ?? id })), ...customSpecs],
+          [...driverTerms, ...customSpecs],
           { window: window ?? 60, lags: est.lags ?? undefined, range },
         );
     setRequest(req);
@@ -79,7 +94,7 @@ export function useModelFit(
     const record = seq > 0 && seq !== recordedSeq.current;
     recordedSeq.current = seq;
     api
-      .runStudy({ ...req, record, ...(opts.workspaceId ? { workspaceId: opts.workspaceId } : {}), ...(!offline && opts.hypothesis?.().trim() ? { hypothesis: opts.hypothesis().trim() } : {}) })
+      .runStudy({ ...req, record, ...(workspaceId ? { workspaceId } : {}), ...(!offline && hypothesis().trim() ? { hypothesis: hypothesis().trim() } : {}) })
       .then((result) => alive && setRun(result.payload.kind === 'model' ? { status: 'ok', result } : { status: 'error', error: `The fit returned a ${result.payload.kind}, not a model.` }))
       .catch((e) => alive && setRun({ status: 'error', error: describeError(e) }));
     return () => {

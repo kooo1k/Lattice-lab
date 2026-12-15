@@ -303,8 +303,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     }
   }, [running]);
   const catalogueIds = useMemo(() => new Set(reg ? reg.byId.keys() : []), [reg]);
-  // Regression workbench (item 6): the live fit of the model in the toolbar, with the sample model as a labelled
-  // fallback when it fails. The centre shows the model by default; "Charts and tests" keeps the panes and tests.
+  // The centre shows the fitted model by default; "Charts and tests" keeps the panes and tests.
   // The view is saved with the workspace; a starter workspace says which it opens on (BL-11).
   const onchain = workspaceId === 'onchain';
   const [railOpen, setRailOpen] = useState(false);
@@ -328,6 +327,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   useEffect(() => {
     if (!preset) return;
     let live = true;
+    setAssetsError(null);
     api
       .weekendAssets()
       .then((r) => live && setWeekendAssets(r))
@@ -335,15 +335,23 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
     return () => {
       live = false;
     };
-  }, [preset]);
+  }, [preset, reloadMeta]);
   const gapItem = items.find((i) => i.source === 'study' && i.studyId === 'weekend_gap');
   const assetId = gapItem && gapItem.source === 'study' && typeof gapItem.params.asset === 'string' ? gapItem.params.asset : null;
   const assetRow = weekendAssets?.assets.find((a) => a.asset === assetId) ?? null;
   const assetSymbol = assetRow?.symbol ?? (assetId ? instruments.find((i) => i.id === assetId)?.symbol ?? null : null);
   const fixedModel = useMemo(
-    () => (preset && assetId ? weekendModel(assetId, { symbol: assetRow?.symbol ?? assetSymbol ?? assetId, underlying: assetRow?.underlying ?? assetSymbol ?? assetId }) : null),
-    [preset, assetId, assetRow, assetSymbol],
+    () => (preset && assetRow ? weekendModel(assetRow.asset, { symbol: assetRow.symbol, underlying: assetRow.underlying }) : null),
+    [preset, assetRow],
   );
+  const labelsReady = preset ? fixedModel !== null : instruments.length > 0;
+  const labelsError = preset
+    ? assetsError ?? (weekendAssets && !assetRow ? 'The selected asset is missing from the Weekend gap catalogue.' : null)
+    : instrumentsError;
+  const retryFit = () => {
+    if (!labelsReady) reloadCatalogue();
+    else setModelSeq((n) => n + 1);
+  };
   // The user's hypothesis: sent with each run (the API keeps it in the ledger) and kept in this browser under the
   // run's reproducibility keys so it shows again when the run is opened.
   const [hypothesis, setHypothesis] = useState('');
@@ -351,7 +359,9 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   hypRef.current = hypothesis;
   const [sentHypothesis, setSentHypothesis] = useState('');
   const hypothesisNow = useCallback(() => hypRef.current, []);
-  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, { fixed: fixedModel, formulaTerms: doc?.formulaTerms, labelOf, workspaceId, hypothesis: hypothesisNow });
+  const fit = useModelFit(doc ? items : null, doc?.terms ?? [], doc?.selection ?? null, modelSeq, {
+    fixed: fixedModel, labelsReady, labelsError, formulaTerms: doc?.formulaTerms, labelOf, workspaceId, hypothesis: hypothesisNow,
+  });
   const yLabel = preset ? (fixedModel?.yLabel ?? WEEKEND_MODEL.yLabel) : fit.y ? labelOf(fit.y) : '';
   const modelResult = useMemo(
     () => (fit.run.status === 'ok' ? withOutcomeLabel(fit.run.result, yLabel) : null),
@@ -698,7 +708,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
                 ) : fit.run.status === 'loading' ? (
                   <ResultPlaceholder status="Fitting the model…" />
                 ) : fit.run.status === 'error' ? (
-                  <State kind="error" title="The model could not be fitted" error={fit.run.error} action={engineOffline ? undefined : { label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }} />
+                  <State kind="error" title="The model could not be fitted" error={fit.run.error} action={engineOffline ? undefined : { label: 'Retry', onClick: retryFit }} />
                 ) : null
               }
             />
@@ -820,7 +830,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
             ) : fit.run.status === 'loading' ? (
               <ResultPlaceholder status="Fitting the model…" />
             ) : fit.run.status === 'error' ? (
-              <State kind="error" title="The model could not be fitted" error={fit.run.error} action={engineOffline ? undefined : { label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }} />
+              <State kind="error" title="The model could not be fitted" error={fit.run.error} action={engineOffline ? undefined : { label: 'Retry', onClick: retryFit }} />
             ) : gapRun === 'loading' && modelResult ? (
               <ResultPlaceholder status="Checking the Weekend gap…" />
             ) : undefined
