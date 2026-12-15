@@ -14,6 +14,7 @@ import { WEEKEND_MODEL } from '@/lib/modelFit';
 import { DEFAULT_POOL } from '@/lib/pools';
 import { formatClock, formatDay } from '@/lib/time';
 import { verdictPill } from './ModelPage';
+import { State } from './State';
 
 import { Term } from './Term';
 type Run = { status: 'idle' } | { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; result: StudyResult };
@@ -160,7 +161,13 @@ export function TradeCost() {
         )}
       </form>
 
-      {run.status === 'idle' && <p className="dim tc-pad">Pick a pool and a trade size, then Estimate.</p>}
+      {(!assets && !listError || run.status === 'loading') && (
+        <div className="tc-loading">
+          <State kind="loading" title={assets ? 'Estimating the trade cost…' : 'Reading the trading pools…'} compact />
+        </div>
+      )}
+      {run.status === 'idle' && assets && !applied && <p className="dim tc-pad">Pick a pool and a trade size, then Estimate.</p>}
+      {listError && <State kind="error" title="The trading pools did not load" error={listError} compact />}
       {run.status === 'error' && <p className="dim tc-pad">The estimate did not run: <span title={run.error}>{plainError(run.error)}</span></p>}
       {run.status === 'ok' && !data && <p className="dim tc-pad">The API returned no cost data for this pool.</p>}
       {data && run.status === 'ok' && (

@@ -16,6 +16,7 @@ import { ageWords, cleaningRows, endpointRows, ruleName, sourceRows, sourceStatu
 import { formatClock, formatDay } from '@/lib/time';
 import { State } from './State';
 import { AppPageHeader } from './AppPageHeader';
+import { ResultPlaceholder } from './ResultPlaceholder';
 
 type Load<T> = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; value: T };
 
@@ -105,13 +106,17 @@ export function SourcesPage() {
   const rows = useMemo(() => (sources.status === 'ok' ? sourceRows(sources.value, eps) : []), [sources, eps]);
   const rules = useMemo(() => (clean.status === 'ok' ? cleaningRows(clean.value.series, nameOf) : []), [clean]); // eslint-disable-line react-hooks/exhaustive-deps
   const h = health.status === 'ok' ? health.value : null;
+  const header = <AppPageHeader title="Sources" metadata={h ? `${h.dataMode === 'snapshot' ? 'Snapshot' : h.dataMode === 'fixtures' ? 'Sample data' : h.dataMode === 'live' ? 'Live data' : 'Data status unavailable'} · API version ${h.version}` : undefined} />;
+
+  if (sources.status === 'loading' || (sources.status === 'ok' && catalogue.status === 'loading')) {
+    return <div className="page sources">{header}<ResultPlaceholder status="Reading the source status and endpoints…" charts={0} /></div>;
+  }
 
   return (
     <div className="page sources">
-      <AppPageHeader title="Sources" metadata={h ? `Data mode ${h.dataMode ?? '—'} · API version ${h.version}` : undefined} />
+      {header}
 
       {sources.status === 'error' && <State kind="error" title="The source status did not load" error={sources.error} action={{ label: 'Retry', onClick: () => setSeq((n) => n + 1) }} />}
-      {sources.status === 'loading' && <State kind="loading" title="Reading the source status…" />}
       {sources.status === 'ok' && (
         <section className="card src-card" aria-label="Sources">
           <h2>Data sources</h2>

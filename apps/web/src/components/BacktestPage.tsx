@@ -114,14 +114,18 @@ export function BacktestPage() {
   };
   const asOf = result?.provenance.map((p) => p.asOf).filter(Boolean).sort().pop() ?? null;
   const ex = data?.exposure;
-  const metadata = [
+  const sample = data ? `${data.heldOut} held-out of ${data.sampleSize ?? '—'} weekends since ${formatDay(spec?.from ?? '')}` : '';
+  const updated = asOf && !snapshotAt ? `Data as of ${formatDay(asOf, false)} ${formatClock(asOf)}` : '';
+  const metadata = [sample, updated].filter(Boolean).join(' · ');
+  const metadataDetail = [
     spec && `${spec.yLabel} ~ ${spec.xLabel}`,
     result?.method.model,
-    data && `${data.heldOut} held-out of ${data.sampleSize ?? '—'} weekends since ${formatDay(spec?.from ?? '')}`,
+    sample,
     spec?.poolLabel && `Traded in ${spec.poolLabel}`,
     ex && (ex.label || ex.notionalUsd != null) && `Exposure ${ex.label ?? `${usd0(ex.notionalUsd!)} per trade${ex.capitalUsd != null ? ` from ${usd0(ex.capitalUsd)} starting equity` : ''}`}`,
-    asOf && !snapshotAt && `Data as of ${formatDay(asOf, false)} ${formatClock(asOf)}`,
-  ].filter(Boolean).join(' · ');
+    updated,
+    data?.costRange?.sizeNote,
+  ].filter(Boolean).join('\n');
 
   return (
     <div className="page bt">
@@ -154,7 +158,7 @@ export function BacktestPage() {
           <button type="button" className="btn-primary mw-run" onClick={() => setSeq((n) => n + 1)} disabled={!req || run.status === 'loading'}>
             {req && run.status === 'loading' ? 'Running…' : 'Run backtest'}
           </button>
-      </>} metadataDetail={[metadata, data?.costRange?.sizeNote].filter(Boolean).join('\n')} />
+      </>} metadataDetail={metadataDetail} />
 
       {!assets && !assetsError && <ResultPlaceholder status="Loading the tokenized stocks…" charts={1} />}
       {assetsError && <State kind="error" title="The asset list did not load" error={assetsError} action={{ label: 'Retry', onClick: () => window.location.reload() }} />}

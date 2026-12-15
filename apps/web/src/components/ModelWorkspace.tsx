@@ -147,7 +147,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
   const [fullRange, setFullRange] = useState(false);
   const formula = p ? formulaSummary(p, props.unitWord) : '';
   const updated = props.asOf && !snapshotAt ? `Data as of ${formatDay(props.asOf, false)} ${formatClock(props.asOf)}` : '';
-  const metadata = [formula, updated].filter(Boolean).join(' · ');
+  const metadata = [p ? sampleSummary(p, props.unitWord) : '', updated].filter(Boolean).join(' · ');
   const definitions = props.customTerms?.filter((term) => p?.spec.terms.some((t) => t.id === term.id))
     .map((term) => `${termLabel(term.label)} = ${term.formula}`) ?? [];
   const rangeToggle = (
@@ -158,7 +158,7 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
 
   return (
     <div className="mw">
-      <AppPageHeader title={props.title} metadata={metadata} metadataDetail={[metadata, props.outcomeNote, ...definitions].filter(Boolean).join('\n')} actions={<>
+      <AppPageHeader title={props.title} metadata={metadata} metadataDetail={[formula, updated, props.outcomeNote, ...definitions].filter(Boolean).join('\n')} actions={<>
           <div className="mw-asset">{props.asset}</div>
           {props.actions}
           <button type="button" className="btn-primary mw-run" onClick={props.onRun} disabled={props.running}>
@@ -338,11 +338,13 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
 function formulaSummary(p: ModelPayload, unitWord: [string, string]): string {
   const regs = p.spec.terms.filter((t) => t.role === 'regressor' || !t.role);
   const est = p.spec.estimator === 'HAC' ? `OLS with Newey–West errors${p.spec.hacLags ? ` (${p.spec.hacLags} lags)` : ''}` : 'OLS';
+  return [`${p.spec.y} ~ ${regs.map((t) => termLabel(t.label)).join(' + ')}`, est, sampleSummary(p, unitWord)].join(' · ');
+}
+
+function sampleSummary(p: ModelPayload, unitWord: [string, string]): string {
   const first = p.series[0]?.date;
   const last = p.series[p.series.length - 1]?.date;
   return [
-    `${p.spec.y} ~ ${regs.map((t) => termLabel(t.label)).join(' + ')}`,
-    est,
     `${p.fit.n} ${p.fit.n === 1 ? unitWord[0] : unitWord[1]}`,
     first && last ? `${formatDay(first)} – ${formatDay(last)}` : '',
   ].filter(Boolean).join(' · ');
@@ -787,6 +789,7 @@ function Scatter({ p, xKey, xName, ux, uy, brk, influential = [], fullRange = fa
           </span>
         )}
       </div>
+      {w === 0 && rows.length > 1 && <div className="ph-block" style={{ height: H }} aria-hidden="true" />}
       {w > 0 && rows.length > 1 && (
         <svg width={w} height={H} role="group" aria-label={`${p.spec.y} against ${xName}, ${rows.length} points. Select a point for its values.`}>
           {ticks(...dy).map((v) => (

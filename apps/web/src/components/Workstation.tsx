@@ -482,6 +482,7 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
   if (registry.status === 'loading')
     return shell(
       <div className="ph-page">
+        <AppPageHeader title={entry?.name ?? 'Workstation'} />
         <ResultPlaceholder status="Loading the study catalogue…" />
       </div>,
     );
@@ -832,6 +833,8 @@ export function Workstation({ workspaceId = 'weekend' }: { workspaceId?: string 
               <ResultPlaceholder status="Fitting the model…" />
             ) : fit.run.status === 'error' && !offline ? (
               <State kind="error" title="The model could not be fitted" error={fit.run.error} action={{ label: 'Retry', onClick: () => setModelSeq((n) => n + 1) }} />
+            ) : gapRun === 'loading' && modelResult ? (
+              <ResultPlaceholder status="Checking the Weekend gap…" />
             ) : undefined
           }
           banner={

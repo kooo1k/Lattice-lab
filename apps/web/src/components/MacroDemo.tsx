@@ -14,6 +14,7 @@ import { AssumptionWarnings } from './MacroStudies';
 import { verdictPill } from './ModelPage';
 import { useReportProvenance } from './ProvenanceProvider';
 import { State } from './State';
+import { ResultPlaceholder } from './ResultPlaceholder';
 import { ProvenanceLine } from './StudyResultView';
 
 type DemoKey = 'macroModel' | 'compass';
@@ -70,7 +71,9 @@ export function MacroDemo() {
           return (
             <section key={key} className={key === 'macroModel' ? 'macro-model-result' : 'card bt-chart'} aria-label={title}>
               <div className="mw-card-head"><h2>{title}</h2></div>
-              {!run ? <State kind="loading" title={`Loading ${title.toLowerCase()}…`} compact /> :
+              {!run ? (key === 'macroModel'
+                ? <ResultPlaceholder status={`Loading ${title.toLowerCase()}…`} charts={1} />
+                : <State kind="loading" title={`Loading ${title.toLowerCase()}…`} compact />) :
                 'error' in run ? <State kind="error" title="Study unavailable" error={run.error} compact /> :
                 <DemoResult study={key} result={run.result} instruments={instruments} />}
             </section>
