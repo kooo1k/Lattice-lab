@@ -15,12 +15,13 @@ from typing import Any
 
 import pandas as pd
 from fastapi import APIRouter, Query
-from lattice_contracts.models import Stat, StudyResult
+from lattice_contracts.models import HypothesisSpec, LensPayload, Stat, StudyResult
 from lattice_quant.registry import ModelContext
 from lattice_quant.signal_backtest import apply_deflation
 from lattice_quant.verdicts import adjust_fdr
 from pydantic import BaseModel, Field
 
+from app.executor import STUDY_EXECUTOR
 from app.provider import ApiError, PROJECT_ROOT
 
 router = APIRouter()
@@ -28,7 +29,7 @@ LEDGER_DB = PROJECT_ROOT / "data" / "research-ledger.sqlite3"
 DEFAULT_WORKSPACE = "unassigned"
 MAX_HYPOTHESIS_CHARS = 500
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-_PREVIEWS: OrderedDict[str, str] = OrderedDict()
+_PREVIEWS: OrderedDict[str, tuple[str, str]] = OrderedDict()
 _PREVIEW_LOCK = Lock()
 _MAX_PREVIEWS = 256
 
@@ -145,7 +146,7 @@ def archive_preview(result: StudyResult, raw_params: dict | None) -> None:
     result.params.update(dataHash=data_hash, codeVersion=version, reproducibilityKey=key)
     with _PREVIEW_LOCK:
         if key not in _PREVIEWS:
-            _PREVIEWS[key] = result.model_dump_json(by_alias=True)
+            _PREVIEWS[key] = result.model_dump_json(by_alias=True), canonical(request_params(raw_params))
             if len(_PREVIEWS) > _MAX_PREVIEWS:
                 _PREVIEWS.popitem(last=False)
         _PREVIEWS.move_to_end(key)
@@ -153,7 +154,20 @@ def archive_preview(result: StudyResult, raw_params: dict | None) -> None:
 
 def preview_body(key: str) -> str | None:
     with _PREVIEW_LOCK:
-        return _PREVIEWS.get(key)
+        preview = _PREVIEWS.get(key)
+    return preview[0] if preview is not None else None
+
+
+def preserve_shared_preview(key: str) -> None:
+    """Keep the request behind a shared preview across restarts without adding a ledger test."""
+    with _PREVIEW_LOCK:
+        preview = _PREVIEWS.get(key)
+    if preview is None:
+        return
+    body, parameters = preview
+    with closing(_connect()) as conn, conn:
+        conn.execute("INSERT OR IGNORE INTO reproducible_results VALUES (?, ?)", (key, body))
+        conn.execute("INSERT OR IGNORE INTO shared_preview_specs VALUES (?, ?)", (key, parameters))
 
 
 def _connect() -> sqlite3.Connection:
@@ -171,6 +185,7 @@ def _connect() -> sqlite3.Connection:
         CREATE INDEX IF NOT EXISTS runs_trial ON runs (workspace, trial, id);
         CREATE INDEX IF NOT EXISTS runs_identity ON runs (workspace, variant, data_hash, id);
         CREATE TABLE IF NOT EXISTS reproducible_results (key TEXT PRIMARY KEY, body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS shared_preview_specs (key TEXT PRIMARY KEY, parameters TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS run_results (run_id INTEGER PRIMARY KEY, key TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS run_replays (run_id INTEGER PRIMARY KEY, count INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS replay_keys (key TEXT PRIMARY KEY, run_id INTEGER NOT NULL);
@@ -334,19 +349,94 @@ class RerunRequest(BaseModel):
     workspaceId: Any = None
 
 
-@router.post("/studies/rerun")
-def rerun(body: RerunRequest):
-    workspace_id(body.workspaceId)
-    preview = preview_body(body.reproducibilityKey)
+def _archived_run(key: str) -> tuple[StudyResult, dict[str, Any], int | None]:
+    with _PREVIEW_LOCK:
+        preview = _PREVIEWS.get(key)
     if preview is not None:
-        return json.loads(preview)
-    with closing(_connect()) as conn, conn:
-        row = conn.execute("SELECT body FROM reproducible_results WHERE key = ?", (body.reproducibilityKey,)).fetchone()
-        if row is None:
-            raise ApiError(404, "unknown_reproducibility_key", "No saved run matches that reproducibility key")
-        original = conn.execute("""SELECT run_id FROM replay_keys WHERE key = ?
-                                   UNION ALL SELECT run_id FROM run_results WHERE key = ?
-                                   LIMIT 1""", (body.reproducibilityKey, body.reproducibilityKey)).fetchone()
-        if original is not None:
-            _count_replay(conn, original["run_id"])
-    return json.loads(row["body"])
+        return StudyResult.model_validate_json(preview[0]), json.loads(preview[1]), None
+    with closing(_connect()) as conn:
+        row = conn.execute("""SELECT a.body, r.id, COALESCE(r.parameters, s.parameters) AS parameters
+                              FROM reproducible_results AS a
+                              LEFT JOIN shared_preview_specs AS s ON s.key = a.key
+                              LEFT JOIN runs AS r ON r.id = COALESCE(
+                                  (SELECT run_id FROM replay_keys WHERE key = a.key),
+                                  (SELECT run_id FROM run_results WHERE key = a.key LIMIT 1)
+                              ) WHERE a.key = ?""", (key,)).fetchone()
+    if row is None:
+        raise ApiError(404, "unknown_reproducibility_key", "No saved run matches that reproducibility key")
+    if row["parameters"] is None:
+        raise ApiError(409, "missing_rerun_spec", "This saved result has no stored request to re-run")
+    return StudyResult.model_validate_json(row["body"]), json.loads(row["parameters"]), row["id"]
+
+
+def _output_matches(saved: dict[str, Any], computed: dict[str, Any]) -> list[dict[str, Any]]:
+    checks: list[dict[str, Any]] = []
+    missing = object()
+
+    def compare(path: str, before: Any, after: Any) -> None:
+        checks.append({"output": path, "matches": before == after})
+
+    for name in ("studyId", "range", "verdict", "refusal", "method", "provenance"):
+        compare(name, saved.get(name), computed.get(name))
+    for name in dict.fromkeys(stat["name"] for result in (saved, computed) for stat in result["stats"]):
+        archived_stats = [stat for stat in saved["stats"] if stat["name"] == name]
+        recomputed_stats = [stat for stat in computed["stats"] if stat["name"] == name]
+        compare(f"stats.{name}", archived_stats, recomputed_stats)
+    old_payload, new_payload = saved["payload"], computed["payload"]
+    for name in dict.fromkeys([*old_payload, *new_payload]):
+        before, after = old_payload.get(name, missing), new_payload.get(name, missing)
+        if name == "data" and isinstance(before, dict) and isinstance(after, dict):
+            for field in dict.fromkeys([*before, *after]):
+                compare(f"payload.data.{field}", before.get(field, missing), after.get(field, missing))
+        else:
+            compare(f"payload.{name}", before, after)
+    return checks
+
+
+def _rerun(key: str) -> dict[str, Any]:
+    from app.hypotheses import evaluate_hypothesis
+    from app.main import _evaluate_study_item
+    from app.studies import StudyEvaluator
+
+    saved, params, run_id = _archived_run(key)
+    if saved.study_id == "portfolio_stress" and saved.params.get("dataMode") == "live":
+        raise ApiError(409, "unavailable_rerun_data", "Live wallet balances cannot be re-run from the snapshot")
+    if {"cause", "effect", "sample"} <= params.keys():
+        battery = evaluate_hypothesis(HypothesisSpec.model_validate(params))
+        computed = next((test for test in battery.tests if test.study_id == saved.study_id), None)
+        if computed is None:
+            raise ApiError(409, "unavailable_rerun_study", "The current hypothesis battery no longer includes that test")
+    else:
+        # A fresh evaluator has neither a warm snapshot result nor an inner study-cache entry.
+        computed = _evaluate_study_item({"studyId": saved.study_id, "params": params,
+                                         "range": saved.range.model_dump(by_alias=True)}, evaluator=StudyEvaluator())
+    if run_id is not None and saved.study_id == "signal_backtest" and isinstance(saved.payload, LensPayload):
+        variants = saved.payload.data.get("variantCount")
+        if isinstance(variants, int) and computed.refusal is None:
+            apply_deflation(computed, variants)
+
+    current_hash = computed.params.get("dataHash") or digest(computed.payload.model_dump(mode="json", by_alias=True))
+    current_version = code_version()
+    computed.params.update(dataHash=current_hash, codeVersion=current_version, reproducibilityKey=key)
+    # The archived correction context belongs to the original workspace, not the current family.
+    for field in ("workspaceId", "workspaceQ", "workspaceTestCount", "question"):
+        if field in saved.params:
+            computed.params[field] = saved.params[field]
+    result = computed.model_dump(mode="json", by_alias=True)
+    result["rerunComparison"] = {
+        "dataHashMatches": current_hash == saved.params.get("dataHash"),
+        "codeVersionMatches": current_version == saved.params.get("codeVersion"),
+        "savedDataHash": saved.params.get("dataHash"), "recomputedDataHash": current_hash,
+        "savedCodeVersion": saved.params.get("codeVersion"), "recomputedCodeVersion": current_version,
+        "outputs": _output_matches(saved.model_dump(mode="json", by_alias=True), result),
+    }
+    if run_id is not None:
+        with closing(_connect()) as conn, conn:
+            _count_replay(conn, run_id)
+    return result
+
+
+@router.post("/studies/rerun")
+async def rerun(body: RerunRequest):
+    workspace_id(body.workspaceId)
+    return await STUDY_EXECUTOR.run(lambda: _rerun(body.reproducibilityKey))

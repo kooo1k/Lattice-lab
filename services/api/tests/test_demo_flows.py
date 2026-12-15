@@ -9,7 +9,7 @@ from lattice_data.recorded_fixtures import RECORDED_AS_OF
 from app import actions, snapshot
 from app.compass_inputs import ASSET_CLASSES
 from app.main import app
-from app.studies import get_study_evaluator
+from app.studies import StudyEvaluator, get_study_evaluator
 from capture_demo_snapshot import capture_snapshot
 
 
@@ -78,11 +78,38 @@ def test_weekend_series_to_shared_model_blink(demo_client):
     assert preview.json()["title"] == model.params["label"]
     assert f"Snapshot captured {RECORDED_AS_OF.isoformat()}" in preview.json()["description"]
     assert f"R²: {model.payload.fit.r2:.4g}" in preview.json()["description"]
-    opened = demo_client.post(preview.json()["links"]["actions"][0]["href"]).json()
+    opened = demo_client.post(f"/actions/study/{result_id}").json()
     assert opened["type"] == "external-link"
-    assert demo_client.get(opened["externalLink"]).status_code == 200
+    assert opened["externalLink"] == preview.json()["links"]["actions"][0]["href"]
+    assert opened["externalLink"].endswith(f"/study-results/{result_id}")
+    assert demo_client.get(f"/study-results/{result_id}").status_code == 200
     saved = demo_client.get(f"/studies/shared/{result_id}")
     assert StudyResult.model_validate(saved.json()) == model
+
+
+def test_snapshot_rerun_recomputes_saved_spec_even_when_the_study_is_cached(demo_client, monkeypatch):
+    request = demo_client.get("/demo/studies").json()["weekendGap"]
+    original = _run(demo_client, {**request, "record": True, "workspaceId": "weekend"})
+    model_calls = []
+    evaluate = StudyEvaluator._run_model
+
+    def count(model, context):
+        model_calls.append(model.definition.id)
+        return evaluate(model, context)
+
+    monkeypatch.setattr(StudyEvaluator, "_run_model", staticmethod(count))
+    key = original.params["reproducibilityKey"]
+    replay = demo_client.post("/studies/rerun", json={"reproducibilityKey": key})
+    assert replay.status_code == 200, replay.text
+    assert model_calls == ["weekend_gap"]
+    payload = replay.json()
+    comparison = payload.pop("rerunComparison")
+    assert comparison["dataHashMatches"] and comparison["codeVersionMatches"]
+    assert all(item["matches"] for item in comparison["outputs"])
+    assert StudyResult.model_validate(payload) == original
+    listing = demo_client.get("/ledger?workspaceId=weekend").json()
+    assert listing["correctionTestCount"] == 1
+    assert listing["runs"][0]["rerunCount"] == 1
 
 
 def test_macro_series_to_model_and_universe_compass(demo_client):

@@ -63,6 +63,10 @@ def test_study_blink_round_trips_the_api_result(tmp_path, monkeypatch, study_id,
     provider = DataProvider([make_recorded_coingecko_adapter()], fixture_mode=True)
     monkeypatch.setattr("app.main.get_provider", lambda: provider)
     monkeypatch.setattr(actions, "RESULT_DB", tmp_path / "results.sqlite3")
+    monkeypatch.delenv("LATTICE_WEB_ORIGIN", raising=False)
+    if study_id == "model_fit":
+        monkeypatch.setenv("LATTICE_WEB_ORIGIN", "https://web.lattice.test/")
+    web_origin = "https://web.lattice.test" if study_id == "model_fit" else "https://latticelab.vercel.app"
     get_study_evaluator().clear_cache()
     client = TestClient(app, base_url="https://api.lattice.test")
     response = client.post("/studies/run", json={"studyId": study_id, "params": params,
@@ -88,12 +92,19 @@ def test_study_blink_round_trips_the_api_result(tmp_path, monkeypatch, study_id,
     assert headline in metadata["description"]
     button = metadata["links"]["actions"][0]
     assert button["type"] == "external-link"
-    opened = client.post(button["href"]).json()
-    assert opened == {"type": "external-link", "externalLink": f"https://api.lattice.test/study-results/{result_id}"}
-    assert "Data by CoinGecko API · FRED" in client.get(opened["externalLink"]).text
-    page = client.get(opened["externalLink"])
-    assert page.status_code == 200 and headline in page.text
+    assert button["href"] == f"{web_origin}/study-results/{result_id}"
+    opened = client.post(action_url).json()
+    assert opened == {"type": "external-link", "externalLink": button["href"]}
+    page = client.get(f"/study-results/{result_id}")
+    assert page.status_code == 200 and headline in page.text and "Data by CoinGecko API · FRED" in page.text
     assert f'href="/studies/shared/{result_id}"' in page.text
+    key = body["params"]["reproducibilityKey"]
+    assert f'href="{web_origin}/rerun?key={key}"' in page.text
+    with ledger._PREVIEW_LOCK:
+        ledger._PREVIEWS.pop(key, None)
+    replay = client.post("/studies/rerun", json={"reproducibilityKey": key})
+    assert replay.status_code == 200, replay.text
+    assert all(item["matches"] for item in replay.json()["rerunComparison"]["outputs"])
     assert client.get(f"/studies/shared/{result_id}").json() == body
     assert client.get(f"/actions/hypothesis/{result_id}").status_code == 404
     assert client.get("/actions/study/study_missing").status_code == 404

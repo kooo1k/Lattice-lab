@@ -9,7 +9,7 @@ from lattice_data.adapters.fred import FredAdapter
 from lattice_data.fred_client import FredAPIError
 from lattice_data.storage import default_field_for_instrument
 from lattice_quant.hypothesis_battery import choose_battery, claim_type
-from lattice_quant.hypothesis_runner import run_hypothesis
+from lattice_quant.hypothesis_runner import HypothesisEvidenceResult, run_hypothesis
 from lattice_quant.registry import ModelContext
 from pydantic import BaseModel, Field
 
@@ -173,7 +173,7 @@ async def run(body: HypothesisSpec, request: Request, workspaceId: str | None = 
     return await STUDY_EXECUTOR.run(lambda: _run(body, request, workspace, record))
 
 
-def _run(body: HypothesisSpec, request: Request, workspace: str, record: bool):
+def evaluate_hypothesis(body: HypothesisSpec) -> HypothesisEvidenceResult:
     if not 0 < body.alpha < 1 or not body.claim.strip() or len(body.claim) > 600:
         raise ApiError(400, "invalid_params", "Supply a claim and alpha between zero and one")
     try:
@@ -188,6 +188,11 @@ def _run(body: HypothesisSpec, request: Request, workspace: str, record: bool):
     for test in result.tests:
         test.params.update(provider.snapshot_tags())
         test.params["dataHash"] = data_hash
+    return result
+
+
+def _run(body: HypothesisSpec, request: Request, workspace: str, record: bool):
+    result = evaluate_hypothesis(body)
     params = body.model_dump(by_alias=True, mode="json")
     if record:
         record_results(workspace, [(test, params) for test in result.tests])
