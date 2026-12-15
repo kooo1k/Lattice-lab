@@ -236,8 +236,8 @@ export function ModelWorkspace(props: ModelWorkspaceProps) {
           ) : (
           <>
           <AnswerCard result={result} p={p} gap={gap} contrast={contrast} outcome={props.outcome} unitWord={props.unitWord} />
-          <AssumptionWarnings result={result} nameOf={props.instrumentName} />
-          <AssumptionWarnings result={gap} nameOf={props.instrumentName} />
+          <AssumptionWarnings result={result} nameOf={props.instrumentName} weekend={reg ? { result: gap, term: reg.id, label: termLabel(reg.label) } : undefined} />
+          {!reg && <AssumptionWarnings result={gap} nameOf={props.instrumentName} />}
           <div className="mw-evidence">
             <section className="card mw-scatter" aria-label="Pass-through scatter">
               <div className="mw-card-head">
