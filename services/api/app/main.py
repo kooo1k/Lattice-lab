@@ -548,13 +548,18 @@ def events(
 @app.get("/sources")
 def sources():
     provider = get_provider()
-    if is_snapshot_mode():
-        captured = provider.snapshot_at
+    captured = provider.snapshot_at if is_snapshot_mode() else None
+    if captured is not None:
         age = max(0, (datetime.now(UTC) - captured).total_seconds())
-        rows = [{"source": source, "status": "degraded", "lastSuccess": captured.isoformat(),
-                 "freshnessSeconds": age, "usagePct": None, "feeds": feeds}
-                for source, feeds in (("coingecko", ["Snapshot prices and pool screen"]),
-                                      ("fred", ["Snapshot US yields and reserves"]))]
+        recorded = {source for (source, _), count in provider.snapshot_endpoint_counts.items() if count > 0}
+        rows = [{
+            "source": source, "status": "snapshot" if source in recorded else "not_in_snapshot",
+            "capturedAt": captured.isoformat() if source in recorded else None,
+            "lastSuccess": captured.isoformat() if source in recorded else None,
+            "freshnessSeconds": age if source in recorded else None, "usagePct": None, "feeds": feeds,
+        } for source, feeds in (("coingecko", ["Snapshot prices and pool screen"]),
+                                 ("fred", ["Snapshot US yields and reserves"]),
+                                 ("solana", ["Pool swap fees"]))]
     else:
         rows = fixture("sources")
     calls = [row for row in provider.source_calls.recent(None) if row["source"] == "solana"]
@@ -563,15 +568,19 @@ def sources():
     last = max(successes, default=None)
     solana = next((row for row in rows if row["source"] == "solana"), None)
     feeds = [*(solana["feeds"] if solana else []), "Pool swap fees"]
-    rows = [row for row in rows if row["source"] != "solana"]
-    rows.append({"source": "solana", "status": ("not_connected" if recent is None else
-                 "live" if recent["status"] == "ok" and not provider.fixture_mode else "degraded"),
-                 "lastSuccess": last, "freshnessSeconds": max(0, (datetime.now(UTC) - datetime.fromisoformat(last)).total_seconds())
-                 if last else None, "usagePct": None, "feeds": feeds, "calls": calls})
+    if captured is not None:
+        solana["calls"] = calls
+    else:
+        rows = [row for row in rows if row["source"] != "solana"]
+        rows.append({"source": "solana", "status": ("not_connected" if recent is None else
+                     "live" if recent["status"] == "ok" and not provider.fixture_mode else "degraded"),
+                     "lastSuccess": last,
+                     "freshnessSeconds": max(0, (datetime.now(UTC) - datetime.fromisoformat(last)).total_seconds())
+                     if last else None, "usagePct": None, "feeds": feeds, "calls": calls})
     for adapter in provider.adapters:
         if adapter.source not in {"nyfed", "treasury"}:
             continue
-        source_health = adapter.health().model_dump(by_alias=True, mode="json")
+        source_health = adapter.health().model_dump(by_alias=True, mode="json", exclude={"captured_at"})
         if source_health["status"] == "live" and (provider.fixture_mode or provider.snapshot_at):
             source_health["status"] = "degraded"
         rows.append(source_health)

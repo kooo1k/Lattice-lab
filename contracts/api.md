@@ -189,3 +189,10 @@ and a visitor ID matching `^[0-9a-f-]{36}$`. The full ID identifies a separate
 ledger and correction family. An omitted ID still selects `unassigned`.
 Invalid IDs return HTTP 200 with `refusal.code = "invalid_workspace"` and a
 human-readable `refusal.reason`. Reruns still use the archived run's workspace.
+
+### Snapshot source health
+
+In `GET /sources`, CoinGecko, FRED and Solana RPC use `status: "snapshot"` and
+`capturedAt` when their responses are recorded. If an archive contains no
+responses for one of these sources, its status is `not_in_snapshot` and
+`capturedAt` is null. The existing live response remains supported.
