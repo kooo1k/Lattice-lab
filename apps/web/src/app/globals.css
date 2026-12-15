@@ -1450,7 +1450,7 @@ body { background: var(--background); color: var(--text); }
 .bt-rule { align-items: flex-start; padding: 12px 16px; }
 .bt-words { font-size: 14px; color: var(--text); line-height: 1.5; }
 .bt-strip { display: grid; gap: 8px; padding: 12px 16px; font-size: 13px; line-height: 20px; }
-.bt-verdict { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.bt-summary-verdict { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .bt-metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; font-variant-numeric: tabular-nums; }
 .bt-metrics .mw-cell { padding: 0 0 0 8px; gap: 0; border-top: 0; }
 .bt-metrics .mw-cell:nth-child(4) { border-left: 1px solid var(--border); }

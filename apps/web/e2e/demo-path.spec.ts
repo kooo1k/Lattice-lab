@@ -42,6 +42,9 @@ test('demo path: landing to Sources', async ({ page }) => {
     await expect(page).toHaveURL(/\/backtest/);
     await expect(page.getByRole('region', { name: 'Equity and drawdown' }).locator('svg').first()).toBeVisible({ timeout: 180_000 });
     await expect(page.getByText('Data by CoinGecko API').filter({ visible: true }).first()).toBeVisible();
+    // A fresh visitor's ledger starts empty. Record the run in this test's browser before opening it.
+    await page.getByRole('button', { name: 'Run backtest', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Verdict' })).toBeVisible({ timeout: 180_000 });
   });
 
   await test.step('Ledger', async () => {

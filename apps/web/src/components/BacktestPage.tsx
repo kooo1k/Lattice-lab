@@ -274,7 +274,7 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
     <>
       {/* Verdict first: the answer, its numbers with intervals, and what would change it. */}
       <section className="card bt-strip" aria-label="Verdict">
-        <div className="bt-verdict">{verdictPill(result.verdict)} <strong>{data.finding}</strong></div>
+        <div className="bt-summary-verdict">{verdictPill(result.verdict)} <strong>{data.finding}</strong></div>
         <div className="bt-metrics">
           {data.costRange ? (
             <>

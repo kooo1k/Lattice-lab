@@ -1,61 +1,40 @@
-// Submission screenshots: one clean full-page shot per page, light mode, 1440 px wide, into .qa/submission/.
-// Uses the "qa" research-ledger workspace so nothing is written to the research ledger.
-//   node scripts/submission-shots.mjs            (web on http://localhost:3000, API running)
-//   BASE_URL=https://… PW_CHANNEL=chrome node scripts/submission-shots.mjs
+// Dark-mode README screenshots from a running workstation and API.
+// BASE_URL=http://localhost:3000 PW_CHANNEL=chrome node scripts/submission-shots.mjs
 import { mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
-const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
-const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', '.qa', 'submission');
-
-/** Each page, and what must be on screen before the shot. */
-const PAGES = [
-  { name: '01-landing', path: '/', ready: '.lp-example, main' },
-  { name: '02-workstation-weekend-gap', path: '/app/weekend', ready: '.mf-panes svg' },
-  { name: '03-workstation-macro-liquidity', path: '/app/macro', ready: '.mf-panes svg' },
-  { name: '04-workstation-onchain-solana', path: '/app/onchain', ready: '.stacked-chart canvas, .onchain, table' },
-  { name: '05-regime-map', path: '/app/regime-map', ready: '.rm-rel .pill, .hm-cell' },
-  { name: '06-backtest', path: '/backtest', ready: '.bt-svg' },
-  { name: '07-ledger', path: '/ledger', ready: '.psum' },
-  { name: '08-lab', path: '/lab', ready: '.lab-test', run: 'Run tests' },
-  { name: '09-sources', path: '/sources', ready: 'table' },
+const base = process.env.BASE_URL ?? 'http://localhost:3000';
+const out = new URL('../../../docs/screenshots/', import.meta.url);
+const pages = [
+  { name: 'weekend-gap', path: '/app/weekend?asset=nvdax', ready: '.mw-answer .mw-ans-foot' },
+  { name: 'backtest', path: '/backtest?asset=nvdax', ready: '.bt-strip .bt-metrics' },
+  { name: 'ledger', path: '/ledger', ready: '.ledger-table, .empty-v4, [role="alert"]' },
+  { name: 'onchain', path: '/app/onchain', ready: '.screen-table tbody tr' },
 ];
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
-mkdirSync(OUT, { recursive: true });
+mkdirSync(out, { recursive: true });
 const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
-let failed = 0;
-for (const pg of PAGES) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 960 }, colorScheme: 'light' });
-  await ctx.addInitScript(() => {
-    localStorage.setItem('lattice.ledgerWorkspace', 'qa');
-    localStorage.setItem('lattice.theme', 'light');
-  });
-  const page = await ctx.newPage();
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(String(e)));
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  try {
-    await page.goto(BASE + pg.path, { waitUntil: 'domcontentloaded' });
-    if (pg.run) {
-      await page.getByRole('button', { name: pg.run }).click({ timeout: 60_000 });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+await context.addInitScript(() => localStorage.setItem('lattice.theme', 'dark'));
+const page = await context.newPage();
+try {
+  for (const item of pages) {
+    await page.goto(base + item.path, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    await page.locator(item.ready).first().waitFor({ timeout: 120_000 });
+    if (item.name === 'ledger') {
+      const record = page.getByRole('button', { name: 'Record the demo runs', exact: true });
+      if (await record.isVisible()) {
+        await record.click();
+        await page.locator('.ledger-table, [role="alert"], .empty-v4').first().waitFor({ timeout: 120_000 });
+      }
     }
-    await page.waitForSelector(pg.ready, { timeout: 180_000 });
-    // Let late panes, fonts and charts settle, then park the pointer off the content so no hover state shows.
-    await wait(4000);
+    await page.evaluate(() => document.fonts.ready);
     await page.mouse.move(0, 0);
-    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-    await page.screenshot({ path: join(OUT, `${pg.name}.png`), fullPage: true });
-    console.log(`${pg.name}  ok${errors.length ? `  console errors: ${errors.slice(0, 3).join(' | ')}` : ''}`);
-  } catch (e) {
-    failed++;
-    console.log(`${pg.name}  FAILED  ${e instanceof Error ? e.message.split('\n')[0] : e}`);
+    const path = fileURLToPath(new URL(`${item.name}.png`, out));
+    await page.screenshot({ path, fullPage: true, animations: 'disabled' });
+    console.log(`Saved ${item.name}.png`);
   }
-  await ctx.close();
+} finally {
+  await browser.close();
 }
-await browser.close();
-console.log(`Saved to ${OUT}`);
-process.exit(failed ? 1 : 0);
