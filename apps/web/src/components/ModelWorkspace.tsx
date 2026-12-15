@@ -42,6 +42,7 @@ export interface EvidenceNote {
   observedEffect?: number | null;
   minimumDetectableEffect?: number | null;
   additionalObservations?: number | string | null;
+  directionMismatch?: boolean;
   closestCheck?: { label: string; value: number; threshold: number; direction: 'at_least' | 'at_most' } | null;
 }
 
@@ -470,14 +471,6 @@ function Panel({ label, onClose, children }: { label: string; onClose: () => voi
   );
 }
 
-/** The benchmark the forecasts are tested against, in the API's words (its evidence note, else the statistic name). */
-function benchmarkOf(note: EvidenceNote | null, c: WeekendContrast | null): string | null {
-  const m = note?.measure?.match(/\bvers(?:us|\.)\s+(?:the\s+)?(.+)$/i);
-  if (m) return m[1].trim();
-  const n = c?.names.gain?.match(/\bover\s+(.+)$/i);
-  return n ? n[1].trim() : null;
-}
-
 const yesNo = (v: boolean | null) => (v == null ? <span className="mw-pill-nt">not tested</span> : <span className={v ? 'mw-yes' : 'mw-no'}>{v ? 'yes' : 'no'}</span>);
 const ci = (lo: number | null | undefined, hi: number | null | undefined, d = 2) => (lo != null && hi != null ? `[${signed(lo, d)}, ${signed(hi, d)}]` : '');
 
@@ -516,9 +509,7 @@ export function Stats({ rows }: { rows: [ReactNode, ReactNode, string?][] }) {
   );
 }
 
-/** The answer: the verdict as the card's anchor, the result lines, the two questions with their key number large,
- * then stability and what would change the verdict. Only the verdict, the yes/no pills and the stability icon carry
- * colour. */
+/** The in-sample and held-out results, followed by stability and evidence. */
 function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: StudyResult; p: ModelPayload; gap: StudyResult | null; contrast: WeekendContrast | null; outcome: string; unitWord: [string, string] }) {
   const [more, setMore] = useState(false);
   const reg = firstRegressor(p);
@@ -536,86 +527,51 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
   const verdict = gap?.verdict ?? result.verdict;
   const vi = verdictInfo(verdict);
   const tracks = c ? c.p < ALPHA && (q == null || q < ALPHA) : null;
-  const bench = benchmarkOf(note, contrast) ?? 'the benchmark';
   const gain = contrast?.gain ?? null;
   const beats = contrast?.edge == null ? null : contrast.edge === 'some';
   const unitTip = note?.unit ? `in ${note.unit}` : undefined;
   const check = note?.closestCheck ?? null;
-  const short = note ? noteText(note, false) : '';
-  const long = note ? noteText(note, more && !!check) : '';
-  const hasMore = (!!note && (!!check || note.additionalObservations != null || note.sampleSize != null || long !== short)) || sens.length > 0;
+  const short = gain && gain.value < 0 && note?.directionMismatch
+    ? `Forecast gain is negative (${signed(gain.value, 2)}); more data of the same kind would not be expected to change the verdict.`
+    : note ? noteText(note, false) : '';
+  const hasMore = (!!note && (!!check || note.additionalObservations != null || note.sampleSize != null)) || sens.length > 0;
+  const qText = tests === 1 ? ': single test' : q != null ? ` ${fmtQ(q)}` : tests == null ? ': not recorded' : ': unavailable';
   return (
-    <section className={`card mw-answer tone-${verdictTone(verdict)}`} aria-label="Answer">
+    <section className={`card mw-answer mw-answer-weekend tone-${verdictTone(verdict)}`} aria-label="Answer">
       <div className="mw-ans-top">
         {vi && <p className="mw-verdict">{vi.label}</p>}
         <ul className="mw-ans-lines">
           <li>
-            Tracks {outcome}: {yesNo(tracks)}
+            <span>Tracks {outcome} {yesNo(tracks)}</span>
             {c && (
               <>
-                {' '}
-                · β {signed(c.estimate, 2)} {ci(c.ciLow, c.ciHigh)}
+                <span><Term k="beta">β</Term> {signed(c.estimate, 2)} {ci(c.ciLow, c.ciHigh)}</span>
+                <span><Term k="p">p</Term> {fmtP(c.p)}</span>
+                <span>{p.fit.n} {unitWord[1]}</span>
               </>
             )}
-            {q != null && <> · q {fmtQ(q)}</>}
+            {!c && <span className="dim">The fit returned no coefficient for the driver.</span>}
           </li>
-          {gain && (
-            <li>
-              Beats {bench}: {yesNo(beats)} · p {fmtP(gain.p)}
-              {contrast?.heldOut != null && (
-                <>
-                  {' '}
-                  on {contrast.heldOut} held-out {unitWord[1]}
-                </>
-              )}
+          {c && (
+            <li className="mw-ans-meta">
+              <span><Term k="se">SE</Term> {fmtNum(c.se, 3)}</span> ·
+              <span title={plc.tip}><Term k="placebo">placebo p</Term> {plc.text}</span> ·
+              <span><Term k="q">q</Term>{qText}</span>
             </li>
           )}
+          <li>
+            <span>Beats pre-open price {yesNo(beats)}</span>
+            {gain ? (
+              <>
+                <span title={[note?.measure, unitTip].filter(Boolean).join(', ') || undefined}>
+                  forecast gain {signed(gain.value, 2)} {gain.ci && ci(gain.ci[0], gain.ci[1])}
+                </span>
+                <span><Term k="p">p</Term> {fmtP(gain.p)}</span>
+                {contrast?.heldOut != null && <span>{contrast.heldOut} <Term k="walkForward">held-out</Term> {unitWord[1]}</span>}
+              </>
+            ) : <span className="dim">{gap ? 'The out-of-sample test returned no forecast gain.' : 'Not tested for this model.'}</span>}
+          </li>
         </ul>
-      </div>
-      <div className="mw-ans-cols">
-        <div>
-          <h3>Does it track {outcome}?</h3>
-          {c ? (
-            <>
-              <p className="mw-key">
-                <span className="mw-key-k">
-                  <Term k="beta">β</Term>
-                </span>{' '}
-                {signed(c.estimate, 2)}
-              </p>
-              <p className="mw-key-ci">95% interval {ci(c.ciLow, c.ciHigh)}</p>
-              <Stats
-                rows={[
-                  [<Term key="se" k="se">SE</Term>, fmtNum(c.se, 3), 'standard error'],
-                  [<Term key="p" k="p">p</Term>, fmtP(c.p)],
-                  [<Term key="q" k="q">q</Term>, <>{q != null ? fmtQ(q) : '—'}</>, tests != null ? `p corrected for the ${tests} tests in this workspace` : undefined],
-                  [<Term key="placebo" k="placebo">placebo p</Term>, plc.text, plc.tip ?? `real fit ${fmtNum(p.placebo.observed, 2)} against ${p.placebo.shuffled.length} shifted timings`],
-                ]}
-              />
-            </>
-          ) : (
-            <p className="dim">The fit returned no coefficient for the driver.</p>
-          )}
-        </div>
-        <div>
-          <h3>Does it beat {bench}?</h3>
-          {gain ? (
-            <>
-              <p className="mw-key" title={[note?.measure, unitTip].filter(Boolean).join(', ') || undefined}>
-                <span className="mw-key-k">forecast gain</span> {signed(gain.value, 2)}
-              </p>
-              <p className="mw-key-ci">95% interval {gain.ci ? ci(gain.ci[0], gain.ci[1]) : '—'}</p>
-              <Stats
-                rows={[
-                  ['p', fmtP(gain.p)],
-                  [`held-out ${unitWord[1]}`, contrast?.heldOut != null ? String(contrast.heldOut) : '—'],
-                ]}
-              />
-            </>
-          ) : (
-            <p className="dim">{gap ? 'The out-of-sample test returned no forecast gain.' : 'Not tested for this model.'}</p>
-          )}
-        </div>
       </div>
       {(brk || note || (infl && infl.flagged.length > 0)) && (
         <div className="mw-ans-foot">
@@ -662,8 +618,7 @@ function AnswerCard({ result, p, gap, contrast, outcome, unitWord }: { result: S
           )}
           {note ? (
             <div className={`mw-ans-change${more ? ' open' : ''}`}>
-              <span className="mw-ans-k">What would change the verdict</span>
-              <span className="mw-ans-text">{more ? long : short}</span>
+              <span>{short}</span>
               {more && (
                 <span className="mw-ans-more">
                   {check && (
