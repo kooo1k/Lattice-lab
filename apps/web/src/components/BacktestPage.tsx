@@ -151,8 +151,9 @@ export function BacktestPage() {
             {req && run.status === 'loading' ? 'Running…' : 'Run backtest'}
           </button>
         </div>
-        <h1 className="mw-h1">Signal check{spec ? ` · ${spec.yLabel} ~ ${spec.xLabel}` : assetsError ? '' : ' · …'}</h1>
+        <h1 className="mw-h1">Signal check{spec && ` · ${spec.symbol}`}</h1>
         <p className="mw-formula-line">
+          {spec && <span>{spec.yLabel} ~ {spec.xLabel}</span>}
           {result && <span>{result.method.model}</span>}
           {data && (
             <span>
@@ -237,20 +238,21 @@ function Cell({ k, children }: { k: string; children: ReactNode }) {
 }
 
 /** One cost level: its label and per-leg cost, total return with its interval, and its own verdict. */
-function CostLevelRow({ l }: { l: CostLevel }) {
+function CostLevelRow({ label, level, verdict }: { label: string; level: CostLevel; verdict: StudyResult['verdict'] }) {
+  const bps = level.referenceCostBps;
   return (
-    <span className="bt-level">
-      <span className="bt-level-k">
-        {l.label}
-        {l.referenceCostBps != null && <span className="dim"> · {fmtBps(Math.round(l.referenceCostBps * 10) / 10)} bp</span>}
-      </span>
-      <span className="bt-level-v">
-        {pct(l.totalReturnPct)} {l.totalReturnCi && <span className="dim">[{pct(l.totalReturnCi[0])}, {pct(l.totalReturnCi[1])}]</span>} {verdictPill(l.verdict ?? undefined, ' pill-sm')}
-        {l.costDriven && <span className="pill pill-warn pill-sm no-dot" title="No edge before costs, and the return interval after costs is entirely below zero">cost-driven loss</span>}
-      </span>
-    </span>
+    <Cell k={`Return · ${label}${bps != null ? ` (${fmtBps(Math.round(bps * 10) / 10)} bp)` : ''}`}>
+      <span><b>{pct(level.totalReturnPct)}</b> {metricRange(level.totalReturnCi, pct)}</span>
+      {level.verdict !== verdict && verdictPill(level.verdict ?? undefined, ' pill-sm')}
+      {level.costDriven && <span className="pill pill-warn pill-sm no-dot" title="No edge before costs, and the return interval after costs is entirely below zero">cost-driven loss</span>}
+    </Cell>
   );
 }
+
+const metricRange = (range: readonly [number, number] | null, format: (n: number) => string) =>
+  range ? <span className="dim">[{format(range[0])}, {format(range[1])}]</span> : null;
+const sharpeValue = (n: number | null) => fmtNum(n, 2);
+const rateValue = (n: number, digits = 1) => `${fmtNum(n * 100, digits)}%`;
 
 /** The release calendar and the switched-on types, shared by the equity and drawdown charts. */
 type EventItems = { all: MacroEvent[]; on: ReadonlySet<string> } | null;
@@ -263,77 +265,56 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
   const mc = data.monteCarlo;
   const note = data.evidenceNote;
   const label = costLabel(data);
+  const level = data.costRange ? 'fee + impact bound' : 'applied costs';
+  const check = note?.closestCheck;
+  const checkUnit = check && /^Return (before|after) costs,/.test(check.label) ? '%' : '';
   return (
     <>
       {/* Verdict first: the answer, its numbers with intervals, and what would change it. */}
-      <section className="card mw-strip bt-strip" aria-label="Verdict">
-        <Cell k="Verdict">
-          <span>{verdictPill(result.verdict)}</span>
-          <span className="mw-note">{data.finding}</span>
-          <ReproKey result={result} />
-        </Cell>
-        <Cell k="Across cost levels">
+      <section className="card bt-strip" aria-label="Verdict">
+        <div className="bt-verdict">{verdictPill(result.verdict)} <strong>{data.finding}</strong></div>
+        <div className="bt-metrics">
           {data.costRange ? (
             <>
-              <CostLevelRow l={data.costRange.lower} />
-              <CostLevelRow l={data.costRange.upper} />
-              {data.costRange.finding && <span className="mw-sub">{data.costRange.finding}</span>}
+              <CostLevelRow label="pool fee only" level={data.costRange.lower} verdict={result.verdict} />
+              <CostLevelRow label="fee + impact bound" level={data.costRange.upper} verdict={result.verdict} />
             </>
           ) : (
-            <>
-              <span className="mw-big">{pct(data.totalReturnPct)}</span>
-              {data.totalReturnCi && (
-                <span className="mw-sub">
-                  95% interval {pct(data.totalReturnCi[0])} to {pct(data.totalReturnCi[1])}
-                </span>
-              )}
-            </>
+            <Cell k="Return · applied costs">
+              <span><b>{pct(data.totalReturnPct)}</b> {metricRange(data.totalReturnCi, pct)}</span>
+            </Cell>
           )}
-          <span className="mw-sub">
-            {data.heldOut} held-out of {data.sampleSize ?? '—'} weekends · {data.trades.length} trades
-          </span>
-        </Cell>
-        <Cell k="Annualised Sharpe">
-          <span className="mw-mid">{data.sharpe != null ? data.sharpe.toFixed(2) : '—'}</span>
-          <span className="mw-sub">{data.sharpeCi ? `95% interval ${data.sharpeCi[0].toFixed(2)} to ${data.sharpeCi[1].toFixed(2)}` : 'Interval not returned'}</span>
-          <span className="mw-sub">
-            {data.hitRate != null ? `profitable trades ${(data.hitRate * 100).toFixed(1)}%` : ''}
-            {data.hitRateCi ? ` [${Math.round(data.hitRateCi[0] * 100)}–${Math.round(data.hitRateCi[1] * 100)}%]` : ''}
-          </span>
-        </Cell>
-        <Cell k="Deflated Sharpe">
-          <span className="mw-mid">{data.deflatedSharpe != null ? data.deflatedSharpe.toFixed(2) : '—'}</span>
-          <span className="mw-sub">{data.deflationNote ?? deflationWords(data.variantCount)}</span>
-          <span className="mw-sub">{data.variantCount > 1 ? 'probability the Sharpe beats the best variant by chance' : 'probability the Sharpe is above zero'}</span>
-        </Cell>
-        <Cell k="Chance of ending with a loss">
-          {mc ? (
-            <>
-              <span className="mw-mid">{(mc.lossProbability * 100).toFixed(1)}%</span>
-              <span className="mw-sub">
-                {mc.lossProbabilityCi ? `95% interval ${(mc.lossProbabilityCi[0] * 100).toFixed(1)}–${(mc.lossProbabilityCi[1] * 100).toFixed(1)}% · ` : ''}
-                {mc.paths.toLocaleString('en-US')} <Term k="monteCarlo">resampled paths</Term>
-              </span>
-            </>
-          ) : (
-            <span className="dim">Not returned</span>
-          )}
-        </Cell>
-        <Cell k="What would change the verdict">
-          {note ? (
-            <>
-              <span className="mw-note">{note.text}</span>
-              {note.closestCheck && (
-                <span className="mw-sub">
-                  {note.closestCheck.label}: {fmtNum(note.closestCheck.value, 2)}, needs {note.closestCheck.direction === 'at_least' ? 'at least' : 'at most'} {fmtNum(note.closestCheck.threshold, 2)}
-                </span>
-              )}
-              {typeof note.additionalObservations === 'number' && <span className="mw-sub">about {note.additionalObservations} more weekends</span>}
-            </>
-          ) : (
-            <span className="dim">Not returned for this result</span>
-          )}
-        </Cell>
+          <Cell k={`Sharpe, annualised · ${level}`}>
+            <span><b>{sharpeValue(data.sharpe)}</b> {metricRange(data.sharpeCi, sharpeValue)}</span>
+          </Cell>
+          <Cell k={data.variantCount > 1 ? 'Deflated Sharpe' : 'P(Sharpe > 0)'}>
+            <b title={data.deflationNote ?? deflationWords(data.variantCount)}>
+              {data.deflatedSharpe == null ? '—' : data.variantCount > 1 ? fmtNum(data.deflatedSharpe, 2) : rateValue(data.deflatedSharpe, 0)}
+            </b>
+          </Cell>
+          <Cell k={`Chance of a loss · ${level}`}>
+            {mc ? (
+              <>
+                <span><b>{rateValue(mc.lossProbability)}</b> {metricRange(mc.lossProbabilityCi, rateValue)}</span>
+                <span className="dim">{fmtNum(mc.paths, 0)} <Term k="monteCarlo">resampled paths</Term></span>
+              </>
+            ) : <span className="dim">Not returned</span>}
+          </Cell>
+          <Cell k="Profitable trades">
+            <span><b>{data.hitRate == null ? '—' : rateValue(data.hitRate)}</b> {metricRange(data.hitRateCi, (n) => rateValue(n, 0))}</span>
+          </Cell>
+        </div>
+        <p className="bt-summary-note">
+          {data.heldOut} <Term k="walkForward">held-out</Term> of {data.sampleSize ?? '—'} weekends · {data.trades.length} trades
+        </p>
+        {note && (
+          <p className="bt-summary-note">
+            <strong>What would change the verdict</strong> · {note.text}
+            {check && <> {check.label} {fmtNum(check.value, 2)}{checkUnit}, needs {check.direction === 'at_least' ? 'at least' : 'at most'} {fmtNum(check.threshold, 2)}{checkUnit}.</>}
+            {typeof note.additionalObservations === 'number' && <> About {note.additionalObservations} more weekends.</>}
+          </p>
+        )}
+        <ReproKey result={result} />
       </section>
 
       <section className="card bt-chart" aria-label="Equity and drawdown">
@@ -360,7 +341,7 @@ function Results({ data, result }: { data: BacktestData; result: StudyResult }) 
             </h2>
             <span className="dim">{mc ? `across ${mc.maxDrawdownPct.samples.length.toLocaleString('en-US')} resampled paths` : 'not returned'}</span>
           </div>
-          {mc ? <Histogram values={mc.maxDrawdownPct.samples} unit="%" marker={{ value: mc.maxDrawdownPct.median, label: `median ${mc.maxDrawdownPct.median.toFixed(1)}%` }} xLabel="largest fall from a peak, %" tone="neg" /> : <p className="dim bt-pad">The API returned no resampled paths.</p>}
+          {mc ? <Histogram values={mc.maxDrawdownPct.samples} unit="%" marker={{ value: mc.maxDrawdownPct.median, label: `median ${fmtNum(mc.maxDrawdownPct.median, 1)}%` }} xLabel="largest fall from a peak, %" tone="neg" /> : <p className="dim bt-pad">The API returned no resampled paths.</p>}
           {mc?.detail && <p className="dim small bt-pad">{mc.detail}</p>}
         </section>
         <section className="card" aria-label="Per-trade returns">
@@ -460,7 +441,7 @@ function Split({ s }: { s: BreakSplit }) {
     ['Held-out weekends', (x) => String(x.observations)],
     ['Trades', (x) => String(x.trades)],
     ['Total return after costs', (x) => (x.totalReturnPct != null ? `${pct(x.totalReturnPct)}${x.totalReturnCi ? ` [${pct(x.totalReturnCi[0])}, ${pct(x.totalReturnCi[1])}]` : ''}` : '—')],
-    ['Annualised Sharpe', (x) => (x.sharpe != null ? `${x.sharpe.toFixed(2)}${x.sharpeCi ? ` [${x.sharpeCi[0].toFixed(2)}, ${x.sharpeCi[1].toFixed(2)}]` : ''}` : '—')],
+    ['Annualised Sharpe', (x) => (x.sharpe != null ? `${fmtNum(x.sharpe, 2)}${x.sharpeCi ? ` [${fmtNum(x.sharpeCi[0], 2)}, ${fmtNum(x.sharpeCi[1], 2)}]` : ''}` : '—')],
     ['Profitable trades', (x) => (x.hitRate != null ? `${(x.hitRate * 100).toFixed(0)}%${x.hitRateCi ? ` [${Math.round(x.hitRateCi[0] * 100)}–${Math.round(x.hitRateCi[1] * 100)}%]` : ''}` : '—')],
   ];
   return (
@@ -519,7 +500,7 @@ function Histogram({ values, marker, xLabel, signed = false, tone = 'base' }: { 
       })}
       {ticks(lo0, hi0, 5).map((v) => (
         <text key={v} x={sx(v)} y={H2 - M.b + 14} className="mf-tick" textAnchor="middle">
-          {signed ? pct(v, 0) : `${v.toFixed(0)}%`}
+          {signed ? pct(v, 0) : `${fmtNum(v, 0)}%`}
         </text>
       ))}
       <line x1={sx(marker.value)} x2={sx(marker.value)} y1={M.t - 6} y2={H2 - M.b} stroke={V4.crosshair} strokeDasharray="4 3" />
@@ -790,7 +771,7 @@ function PoolCosts({ pool, label }: { pool: string; label: string }) {
               <td className="n">
                 {reading.impactPct != null ? (
                   <>
-                    {reading.impactPct.toFixed(3)}%{reading.ciPct && <span className="dim"> [{reading.ciPct[0].toFixed(3)}, {reading.ciPct[1].toFixed(3)}]</span>}
+                    {fmtNum(reading.impactPct, 3)}%{reading.ciPct && <span className="dim"> [{fmtNum(reading.ciPct[0], 3)}, {fmtNum(reading.ciPct[1], 3)}]</span>}
                   </>
                 ) : reading.impactBoundBps != null ? (
                   `at most ${fmtBps(Math.round(reading.impactBoundBps * 100) / 100)} bp`
