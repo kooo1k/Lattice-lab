@@ -1,0 +1,205 @@
+﻿<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lattice · Research evidence</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#162d29;--green:#05634e;--mute:#596c66;--line:#dce2dc;--soft:#eef3ee;--paper:#fcfcf8;--copper:#904b25}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:920px;margin:auto;padding:20px clamp(14px,4vw,32px);overflow-wrap:anywhere}
+header,footer,.row,nav,.logo,.facts,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+.logo{gap:8px;font-weight:650;font-size:17px;letter-spacing:-.6px}
+.logo i{display:block;width:21px;height:21px;background:repeating-linear-gradient(115deg,var(--green) 0 3px,transparent 3px 6px),repeating-linear-gradient(65deg,var(--green) 0 3px,transparent 3px 6px)}
+.tag,.eyebrow{font:600 11px/1.6 "Segoe UI",sans-serif;letter-spacing:1.3px;text-transform:uppercase}
+.tag{border:1px solid var(--line);border-radius:4px;padding:3px 8px;color:var(--copper)}
+h1{font:normal clamp(24px,5vw,36px)/1.14 Georgia,serif;letter-spacing:-.8px;margin:23px 0 7px}
+p{margin:6px 0}
+.sub,footer,.legend,small{font-size:12px;color:var(--mute)}
+.facts{margin:18px 0;gap:0;background:var(--soft);border-radius:7px;display:grid;grid-template-columns:repeat(3,1fr)}
+.facts div{padding:10px 14px;min-width:0}
+.facts div+div{border-left:1px solid var(--line)}
+.facts b{font-size:19px;font-weight:550;display:block;letter-spacing:-.5px}
+nav{border-bottom:1px solid var(--line);gap:20px}
+button{cursor:pointer;color:var(--mute);background:none;border:0;font-family:inherit;font-size:13px;font-weight:600;padding:10px 0;border-bottom:2px solid transparent}
+button[aria-pressed=true]{border-color:var(--green);color:var(--green)}
+button:hover{color:var(--green)}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+section{padding:18px 0 8px}
+.eyebrow{color:var(--green)}
+.chart{margin:13px 0 18px}
+.track{height:30px;position:relative;background:linear-gradient(transparent 49%,var(--line) 49% 53%,transparent 53%),repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 25%)}
+.zero,.band,.dot{position:absolute}
+.zero{height:100%;border-left:1px dashed var(--mute)}
+.band{top:11px;height:8px;background:var(--green);opacity:.5;border-radius:2px}
+.dot{top:8px;width:14px;height:14px;transform:translateX(-50%);border:2px solid var(--paper);background:var(--green);border-radius:50%}
+.mono,.facts b{font-variant-numeric:tabular-nums}
+.mono{font-family:Consolas,monospace;font-size:13px}
+.rescale{background:var(--soft);border-radius:8px;padding:12px 14px;margin:14px 0}
+.rescale select,.rescale input{font:inherit;color:var(--ink);background:var(--paper);border:1px solid #bacac2;border-radius:5px;padding:6px;max-width:100%}
+.rescale select{flex:1;min-width:135px}
+.rescale input{width:82px}
+.rescale label{display:flex;align-items:center;gap:5px}
+.rescale output{display:block;font-size:15px;margin-top:10px}
+details{border-top:1px solid var(--line);padding:11px 0}
+summary{cursor:pointer;font-weight:600}
+details p{font-size:13px}
+aside{border-left:3px solid var(--green);padding:6px 12px;margin:12px 0;background:var(--soft)}
+footer{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+@media(max-width:440px){.facts div{padding:9px 7px}.facts b{font-size:16px}.row{gap:2px}nav{gap:14px}}
+</style>
+<main>
+<header><div class="logo"><i></i>Lattice</div><span class="tag" id="mode">Research</span></header>
+<div id="intro" aria-live="polite"><p>Waiting for study results…</p></div>
+<nav aria-label="Evidence views"></nav>
+<section></section>
+<footer><span>Data by CoinGecko API</span><span>Historical association only</span></footer>
+</main>
+<script>
+const find = selector => document.querySelector(selector);
+function add(parent, tag, text, cls) {
+  const el = document.createElement(tag);
+  if (text != null) el.textContent = text;
+  if (cls) el.className = cls;
+  parent.append(el);
+  return el;
+}
+const fmt = value => Number.isFinite(value) ? String(+value.toPrecision(4)) : '—';
+const day = iso => iso?.slice(0,10) || '—';
+const panel = find('section');
+function chart(rows) {
+  const extent = Math.max(...rows.flatMap(r => r.ci.map(Math.abs))) || 1;
+  const pos = x => 50 + 46*x/extent;
+  for (const row of rows) {
+    const box = add(panel,'div',null,'chart');
+    const head = add(box,'div',null,'row');
+    add(head,'strong',row.name);
+    add(head,'span',fmt(row.estimate)+'  ['+row.ci.map(fmt).join(', ')+']','mono');
+    const track = add(box,'div',null,'track');
+    track.setAttribute('aria-hidden','true');
+    add(track,'i',null,'zero').style.left = pos(0)+'%';
+    const band = add(track,'i',null,'band');
+    band.style.left = pos(row.ci[0])+'%';
+    band.style.width = (pos(row.ci[1])-pos(row.ci[0]))+'%';
+    add(track,'i',null,'dot').style.left = pos(row.estimate)+'%';
+    const foot = add(box,'div',null,'row sub');
+    add(foot,'span',row.unit+' · scale ±'+fmt(extent));
+    add(foot,'span','p = '+fmt(row.p),'mono');
+  }
+}
+function render({mode,snapshotAt,result:r}) {
+  const intro = find('#intro'), nav = find('nav');
+  intro.replaceChildren(); nav.replaceChildren(); panel.replaceChildren();
+  find('#mode').textContent = mode === 'fixtures' ? 'Sample data' : snapshotAt ? 'Snapshot · '+day(snapshotAt) : mode === 'live' ? 'Live' : 'Mode unconfirmed';
+  const e = r.estimates, m = r.seriesMetadata || {}, p = r.params;
+  const label = id => m[id]?.label || id?.toUpperCase();
+  const unit = id => m[id]?.unit || 'unit';
+  const y = e.spec?.y || p.y;
+  add(intro,'h1',e.spec ? (label(y) || 'Outcome').split(',')[0]+' sensitivity' : (p.metric === 'beta' ? 'Beta' : 'Correlation')+' across windows');
+  add(intro,'div',day(r.range.from)+' — '+day(r.range.to)+'  ·  '+(e.spec ? e.spec.estimator+' · '+e.spec.hacLags+' lags' : label(p.x)+' / '+label(y)),'sub');
+  if (r.refusal || (!e.fit && !e.latest)) {
+    add(panel,'aside',r.refusal?.reason || 'No estimates available for this sample.');
+    return;
+  }
+  const facts = add(intro,'div',null,'facts');
+  const values = e.fit ? [['Observations',e.fit.n],['R²',fmt(e.fit.r2)],['Adjusted R²',fmt(e.fit.adjR2)]] :
+    [['Previous',fmt(e.latest.previous.estimate)],['Current',fmt(e.latest.current.estimate)],['Change',fmt(e.latest.change)]];
+  for (const [key,val] of values) {
+    const item = add(facts,'div'); add(item,'small',key); add(item,'b',val);
+  }
+  function detail(name, lines) {
+    const body = add(panel,'details'); add(body,'summary',name);
+    lines.filter(Boolean).forEach(line => add(body,'p',line));
+  }
+  function rescale(drivers) {
+    if (!drivers.length) return;
+    const box = add(panel,'div',null,'rescale');
+    add(box,'p','Rescale an estimate','eyebrow');
+    const controls = add(box,'div',null,'row');
+    const select = add(controls,'select');
+    select.setAttribute('aria-label','Driver');
+    for (const c of drivers) add(select,'option',c.label);
+    const label = add(controls,'label','Change');
+    const delta = add(label,'input');
+    delta.type = 'number'; delta.step = 'any'; delta.value = '1';
+    const suffix = add(label,'span');
+    const output = add(box,'output',null,'mono');
+    add(box,'small','Holding other inputs fixed. The interval describes the slope, not a forecast.');
+    function update() {
+      const c = drivers[select.selectedIndex];
+      const x = delta.valueAsNumber;
+      suffix.textContent = unit(c.term);
+      const bounds = [c.ciLow*x,c.ciHigh*x].sort((a,b)=>a-b);
+      output.textContent = [c.estimate*x,...bounds].every(Number.isFinite)
+        ? labelText(c.estimate*x)+' · 95% interval '+bounds.map(labelText).join(' to ')
+        : 'Enter a finite change.';
+    }
+    function labelText(v) { return fmt(v)+' '+unit(y); }
+    select.onchange = () => { delta.value='1'; update(); };
+    delta.oninput = update;
+    update();
+  }
+  const views = {
+    Estimates() {
+      add(panel,'div','Estimate and 95% confidence interval','eyebrow');
+      add(panel,'p','The dashed line marks zero. '+(e.fit ? 'Each driver uses its own scale.' : 'Both periods use the same scale.'),'sub');
+      if (e.fit) {
+        const drivers = e.coefficients.filter(c => c.term !== 'intercept');
+        for (const c of drivers) {
+          chart([{...c,name:c.label,ci:[c.ciLow,c.ciHigh],unit:unit(y)+' per '+unit(c.term)}]);
+        }
+        rescale(drivers);
+      } else {
+        const t = e.latest;
+        chart(['previous','current'].map(key => ({...t[key],name:key === 'previous' ? 'Previous' : 'Current',
+          unit:day(t[key].from)+' — '+day(t[key].to)})));
+        add(panel,'p','Change · '+fmt(t.change)+'  ['+t.ci.map(fmt).join(', ')+']  ·  p = '+fmt(t.p),'mono');
+      }
+      add(panel,'aside',e.finding);
+      add(panel,'p','Statistical verdict · '+(r.verdict || 'Unavailable').replaceAll('_',' '),'sub');
+    },
+    Checks() {
+      add(panel,'p',r.method.model+' · '+r.method.version,'eyebrow');
+      if (r.rerunComparison) {
+        const c = r.rerunComparison;
+        add(panel,'aside','Data '+(c.dataHashMatches?'match':'changed')+' · Code '+(c.codeVersionMatches?'matches':'changed'));
+      }
+      for (const d of e.diagnostics || []) detail(d.label,[d.detail,'Statistic '+fmt(d.stat)+' · p = '+fmt(d.p)]);
+      for (const a of r.method.assumptions || []) detail(a.name,[a.detail]);
+      if (p.workspaceQ != null) add(panel,'p','Workspace q = '+fmt(+p.workspaceQ)+' · '+p.workspaceTestCount+' tests');
+    },
+    Sources() {
+      if (snapshotAt) add(panel,'p','Captured '+snapshotAt);
+      for (const s of r.provenance) detail(s.source.toUpperCase()+' · '+day(s.asOf),
+        [s.endpoint,'Fetched '+s.fetchedAt,'As of '+s.asOf,...s.cleaning.map(c=>c.detail)]);
+      detail('Reproducibility',[p.reproducibilityKey,p.codeVersion,p.dataHash]);
+    }
+  };
+  for (const [title,show] of Object.entries(views)) {
+    const button = add(nav,'button',title);
+    button.onclick = () => {
+      for (const b of nav.children) b.setAttribute('aria-pressed',String(b===button));
+      panel.replaceChildren(); show();
+    };
+  }
+  nav.firstChild.click();
+}
+const send = message => parent.postMessage({jsonrpc:'2.0',...message},'*');
+if (parent !== window) {
+  window.addEventListener('message', event => {
+    if (event.source !== parent || event.data?.jsonrpc !== '2.0') return;
+    const msg = event.data;
+    if (msg.id === 1 && msg.result) {
+      send({method:'ui/notifications/initialized',params:{}});
+      new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{height:find('main').offsetHeight}})).observe(find('main'));
+    }
+    if (msg.method === 'ui/notifications/tool-result') {
+      if (msg.params.structuredContent?.result) render(msg.params.structuredContent);
+      else find('#intro').textContent = 'Study unavailable. See the tool response for details.';
+    }
+  });
+  send({id:1,method:'ui/initialize',params:{appInfo:{name:'Lattice',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
+}
+</script>
+</html>
