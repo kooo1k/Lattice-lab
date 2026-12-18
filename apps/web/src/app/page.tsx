@@ -9,7 +9,7 @@ import recordingIndex from '../../public/recorded/index.json';
 
 export const metadata = {
   title: 'Lattice · Test market claims',
-  description: 'Lattice is a browser app for testing claims on cleaned CoinGecko, Solana and Federal Reserve data. It records what holds up.',
+  description: 'Explore how Bitcoin moves with rates, reserves and the dollar. Inspect the evidence, then take the same research inputs into your AI workspace with MCP.',
 };
 
 const { snapshotAt } = recordingIndex;
@@ -17,18 +17,18 @@ const example = landingEvidence();
 
 const steps = [
   {
-    title: 'State the claim',
-    text: 'Choose a cause, effect and sample. “NVDAx weekend moves predict NVIDIA’s Monday gap.”',
+    title: 'Choose your inputs',
+    text: 'Start with Bitcoin returns. Pick a sample and the macro variables you want to study.',
     icon: <path d="M5 19h4L20 8l-4-4L5 15v4Zm9-13 4 4M4 5h5M4 9h2" />,
   },
   {
-    title: 'Lattice checks it',
-    text: 'Lattice aligns data, checks for structural breaks and uses robust errors, placebo shuffles, walk-forward forecasts and real Solana pool costs.',
+    title: 'Inspect the estimates',
+    text: 'Compare rolling sensitivity with the full sample. Check the confidence intervals, assumptions and source records.',
     icon: <path d="m3 7 2 2 4-5M12 7h9M3 16l2 2 4-5M12 16h9" />,
   },
   {
-    title: 'Get a recorded verdict',
-    text: 'See what holds and what breaks. Anyone can re-run the ledger entry.',
+    title: 'Continue your research',
+    text: 'Export the study or copy the regression inputs into your MCP client. Lattice records each new fit in the research ledger.',
     icon: <path d="M6 3h12a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 16a2 2 0 0 1 2-2h14M9 10l2 2 5-5" />,
   },
 ];
@@ -143,11 +143,11 @@ export default function Landing() {
         <section className="lp-hero" aria-labelledby="lp-title">
           <div className="lp-wrap lp-pitch">
             <p className="lp-eyebrow">Beta · For crypto funds whose returns move with macro</p>
-            <h1 id="lp-title">Test a market claim <span>before you trade.</span></h1>
+            <h1 id="lp-title">Test a market claim. <span>Inspect the evidence.</span></h1>
             <p className="lp-lead">{metadata.description}</p>
             <div className="lp-actions">
-              <OpenWorkstation />
-              <a href="#how-it-works" className="lp-cta lp-secondary">See how it works</a>
+              <Link href="/research" className="lp-cta lp-primary">Explore Bitcoin &amp; macro →</Link>
+              <Link prefetch={false} href="/app/weekend" className="lp-cta lp-secondary">Open the workstation</Link>
             </div>
           </div>
         </section>
